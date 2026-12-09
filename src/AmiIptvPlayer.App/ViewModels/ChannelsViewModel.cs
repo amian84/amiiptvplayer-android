@@ -173,6 +173,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 GroupNames.Add(group);
             }
 
+            // A newly loaded playlist always starts on "Todos", even when the
+            // previously selected group is no longer in the list.
+            SelectedGroupName = AllGroupsLabel;
+            SelectedGroup = null;
+
             ApplyFilter();
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)

@@ -31,7 +31,8 @@
 - El filtro por grupo es un `Picker` de una fila en `ChannelListView`, con
   `GroupNames` (`"Todos"` primero) y `SelectedGroupName` en
   `ChannelsViewModel`; `SelectedGroup` sigue siendo la única fuente de
-  verdad del filtro. Los iconos de la barra inferior son SVG `MauiImage`
+  verdad del filtro. Al cargar una lista, el Picker vuelve siempre a
+  `"Todos"`. Los iconos de la barra inferior son SVG `MauiImage`
   (`Resources/Images/`) referenciados desde `AppShell.xaml`.
 - Antes de entregar: self-grep DN-01…DN-19, `dotnet build`,
   `dotnet format --verify-no-changes` y `dotnet test`.
