@@ -1,6 +1,6 @@
 namespace AmiIptvPlayer.App.Views.Controls;
 
-public partial class ChannelListView : ContentView
+public sealed partial class ChannelListView : ContentView
 {
     public ChannelListView()
     {

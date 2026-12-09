@@ -2,7 +2,7 @@ using AmiIptvPlayer.App.Views;
 
 namespace AmiIptvPlayer.App;
 
-public partial class AppShell : Shell
+public sealed partial class AppShell : Shell
 {
     public AppShell()
     {

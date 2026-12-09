@@ -1,6 +1,6 @@
 namespace AmiIptvPlayer.App;
 
-public partial class App : Microsoft.Maui.Controls.Application
+public sealed partial class App : Microsoft.Maui.Controls.Application
 {
     public App()
     {
