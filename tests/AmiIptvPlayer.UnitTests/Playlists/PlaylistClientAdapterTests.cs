@@ -1,10 +1,13 @@
 using System.Net;
 using AmiIptvParser;
+using AmiIptvPlayer.Application.Playlists;
+using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Infrastructure.Playlists;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
 
 namespace AmiIptvPlayer.UnitTests.Playlists;
 
@@ -26,18 +29,21 @@ public sealed class PlaylistClientAdapterTests : IDisposable
     {
         PlaylistClientAdapter adapter = CreateAdapter(SampleM3U);
 
-        M3uPlaylist playlist = await adapter.LoadAsync(
+        ParsedPlaylist playlist = await adapter.LoadAsync(
             new Uri("https://example.com/playlist.m3u"),
             "AmiIptvPlayer/1.0 (Android)",
             CancellationToken.None);
 
-        playlist.Entries.Length.Should().Be(2);
+        playlist.Entries.Should().HaveCount(2);
         playlist.Entries[0].Title.Should().Be("News One");
+        playlist.Entries[0].Kind.Should().Be(DomainContentKind.Live);
         playlist.Entries[1].Group.Should().Be("Sports");
+        playlist.Groups.Should().BeEquivalentTo("News", "Sports");
+        playlist.EpgUrl.Should().BeNull();
     }
 
     [Fact]
-    public async Task Should_ThrowPlaylistFormatException_When_ResponseIsHtml()
+    public async Task Should_ThrowInvalidPlaylistFormat_When_ResponseIsHtml()
     {
         PlaylistClientAdapter adapter = CreateAdapter("<html><body>Not found</body></html>");
 
@@ -46,7 +52,29 @@ public sealed class PlaylistClientAdapterTests : IDisposable
             "AmiIptvPlayer/1.0 (Android)",
             CancellationToken.None);
 
-        await act.Should().ThrowAsync<PlaylistFormatException>();
+        await act.Should().ThrowAsync<InvalidPlaylistFormatException>();
+    }
+
+    [Fact]
+    public async Task Should_LoadPlaylistFromText_When_TextIsValid()
+    {
+        PlaylistClientAdapter adapter = CreateAdapter(SampleM3U);
+
+        ParsedPlaylist playlist = await adapter.LoadFromTextAsync(SampleM3U, CancellationToken.None);
+
+        playlist.Entries.Should().HaveCount(2);
+        playlist.Entries[0].Title.Should().Be("News One");
+        playlist.Entries[1].Group.Should().Be("Sports");
+    }
+
+    [Fact]
+    public async Task Should_ThrowInvalidPlaylistFormat_When_TextIsNotAPlaylist()
+    {
+        PlaylistClientAdapter adapter = CreateAdapter(SampleM3U);
+
+        Func<Task> act = async () => await adapter.LoadFromTextAsync("<html>Not found</html>", CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidPlaylistFormatException>();
     }
 
     private PlaylistClientAdapter CreateAdapter(string body)
