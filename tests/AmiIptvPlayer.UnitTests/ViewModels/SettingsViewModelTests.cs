@@ -2,7 +2,9 @@ using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Errors;
 using AmiIptvPlayer.Domain.Models;
+using AmiIptvPlayer.Domain.Results;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -30,6 +32,7 @@ public sealed class SettingsViewModelTests
     private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
     private readonly IHistoryStore _historyStore = Substitute.For<IHistoryStore>();
     private readonly IAppSettingsStore _appSettingsStore = Substitute.For<IAppSettingsStore>();
+    private readonly IEpgService _epgService = Substitute.For<IEpgService>();
 
     private SettingsViewModel CreateViewModel()
     {
@@ -41,6 +44,8 @@ public sealed class SettingsViewModelTests
         _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([ChannelUri]);
         _historyStore.GetRecentAsync(Arg.Any<CancellationToken>()).Returns([ChannelUri, new Uri("https://example.test/other.m3u8")]);
         _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(false);
+        _epgService.GetEpgUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
+        _epgService.GetLastUpdatedAsync(Arg.Any<CancellationToken>()).Returns((DateTimeOffset?)null);
         return new SettingsViewModel(new SettingsViewModelDependencies(
             service,
             _playlistStore,
@@ -48,7 +53,8 @@ public sealed class SettingsViewModelTests
             _historyStore,
             _appSettingsStore,
             NullLogger<SettingsViewModel>.Instance,
-            "1.0.0"));
+            "1.0.0",
+            _epgService));
     }
 
     [Fact]
@@ -76,6 +82,34 @@ public sealed class SettingsViewModelTests
         await viewModel.LoadCommand.ExecuteAsync(null);
 
         viewModel.StatusMessage.Should().Be("The settings could not be loaded.");
+    }
+
+    [Fact]
+    public async Task Should_SaveAndRefreshEpg_When_SaveEpgUrlIsInvoked()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        var guide = new EpgGuide(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
+        _epgService.SaveEpgUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
+        _epgService.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Result.Success<EpgGuide>(guide));
+        viewModel.EpgUrl = "https://example.test/epg.xml";
+
+        await viewModel.SaveEpgUrlCommand.ExecuteAsync(null);
+
+        await _epgService.Received(1).SaveEpgUrlAsync("https://example.test/epg.xml", Arg.Any<CancellationToken>());
+        viewModel.EpgStatusMessage.Should().Be("EPG actualizada.");
+    }
+
+    [Fact]
+    public async Task Should_ShowError_When_SaveEpgUrlFails()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _epgService.SaveEpgUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(new DomainError("epg.invalid_url", "The EPG URL is not valid.")));
+        viewModel.EpgUrl = "not-a-url";
+
+        await viewModel.SaveEpgUrlCommand.ExecuteAsync(null);
+
+        viewModel.EpgStatusMessage.Should().Be("The EPG URL is not valid.");
     }
 
     [Fact]

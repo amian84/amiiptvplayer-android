@@ -1,10 +1,47 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             xmlns:controls="clr-namespace:AmiIptvPlayer.App.Views.Controls"
              xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
              x:Class="AmiIptvPlayer.App.Views.MoviesPage"
              x:DataType="viewmodels:ChannelsViewModel"
-             Title="Películas">
-  <controls:ChannelListView />
+             Title="Cine">
+  <ScrollView Padding="12">
+    <VerticalStackLayout Spacing="12">
+      <CollectionView x:Name="SectionsView" ItemsSource="{Binding MovieSections}">
+        <CollectionView.ItemTemplate>
+          <DataTemplate x:DataType="viewmodels:ContentSection">
+            <VerticalStackLayout Spacing="6" Padding="0,0,0,12">
+              <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                <Label Grid.Column="0" Text="{Binding Title}" FontAttributes="Bold" FontSize="18" />
+              </Grid>
+              <CollectionView ItemsSource="{Binding Items}" HeightRequest="210">
+                <CollectionView.ItemsLayout>
+                  <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+                </CollectionView.ItemsLayout>
+                <CollectionView.ItemTemplate>
+                  <DataTemplate x:DataType="viewmodels:ChannelItemViewModel">
+                    <VerticalStackLayout WidthRequest="120" Spacing="4">
+                      <VerticalStackLayout.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding ShowInfoCommand}"
+                                              CommandParameter="{Binding .}" />
+                      </VerticalStackLayout.GestureRecognizers>
+                      <Border BackgroundColor="Black" StrokeShape="RoundRectangle 8,8,8,8" HeightRequest="170">
+                        <Image Source="{Binding LogoUrl}" Aspect="AspectFill" />
+                      </Border>
+                      <Label Text="{Binding Title}" FontSize="12" LineBreakMode="TailTruncation" MaxLines="2" />
+                    </VerticalStackLayout>
+                  </DataTemplate>
+                </CollectionView.ItemTemplate>
+              </CollectionView>
+            </VerticalStackLayout>
+          </DataTemplate>
+        </CollectionView.ItemTemplate>
+      </CollectionView>
+      <Label Text="Sin películas en esta lista. Las carátulas y los nombres son los que trae la lista M3U; sin TMDB no hay valoraciones ni géneros."
+             IsVisible="{Binding HasNoMovieSections}"
+             TextColor="{DynamicResource SecondaryTextColor}"
+             FontSize="12" />
+      <Label Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
+    </VerticalStackLayout>
+  </ScrollView>
 </ContentPage>

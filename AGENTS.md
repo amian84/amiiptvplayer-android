@@ -34,6 +34,34 @@
   verdad del filtro. Al cargar una lista, el Picker vuelve siempre a
   `"Todos"`. Los iconos de la barra inferior son SVG `MauiImage`
   (`Resources/Images/`) referenciados desde `AppShell.xaml`.
+- Navegación por menú lateral (`Flyout` en `AppShell.xaml`): Inicio
+  (`HomePage`), Favoritos, Canales, Cine (`MoviesPage`), Series
+  (`SeriesPage`), Guía (`GuidePage`) y Ajustes, con la versión en el pie
+  del menú. Sin inicio de sesión ni pestañas inferiores.
+- Inicio (`HomePage`) reutiliza el `ChannelsViewModel` singleton: reproductor
+  en línea (`InlineSource`, vacío con "Canal no seleccionado"), grupos en
+  fila horizontal con `SelectedGroupName`, logos de canal que reproducen
+  arriba (`PlayInlineCommand`) y carruseles Ahora TV / Películas / Series.
+  En horizontal el reproductor va a la izquierda y el contenido a la
+  derecha (`OnSizeAllocated` en `HomePage.xaml.cs`).
+- EPG (XMLTV): `IEpgService` / `IXmlTvParser` / `IEpgGuideStore` en
+  Application/Infrastructure; la URL se guarda en Ajustes
+  (`SettingsViewModel`: guardar carga la guía, refrescar la vuelve a
+  descargar). Si la lista trae `url-tvg` y no hay EPG en caché, se carga
+  de ahí al cargar la lista. Sin EPG, cada canal muestra "Sin EPG —
+  configúrala en Ajustes."; con EPG pero sin programa para el canal,
+  "EPG no disponible para este canal.". El botón "ⓘ" de cada canal abre
+  la ficha con el programa actual y ofrece reproducir.
+- Cine y Series usan solo los datos del M3U (nombre y carátula si la trae):
+  secciones Top 10, Recientes y hasta 3 grupos. Sin TMDB, sin matching,
+  sin campo de clave TMDB.
+- Favoritos tiene submenú Canales / Películas / Series
+  (`FavouriteKind` en `ChannelsViewModel`).
+- Guía (`GuideViewModel`): parrilla por horas (ventana -30 min / +4 h),
+  grupos arriba, ficha del programa abajo y play solo si se emite ahora.
+- Reproductor (`PlayerPage`): al aparecer fuerza horizontal a pantalla
+  completa en Android (`MainActivity.SetPlayerFullscreen`) y lo restaura
+  al salir.
 - Antes de entregar: self-grep DN-01…DN-19, `dotnet build`,
   `dotnet format --verify-no-changes` y `dotnet test`.
 

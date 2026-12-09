@@ -11,4 +11,5 @@ public sealed record SettingsViewModelDependencies(
     IHistoryStore HistoryStore,
     IAppSettingsStore AppSettingsStore,
     ILogger<SettingsViewModel> Logger,
-    string AppVersion);
+    string AppVersion,
+    IEpgService EpgService);

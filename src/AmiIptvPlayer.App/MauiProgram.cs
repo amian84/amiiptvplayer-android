@@ -26,8 +26,6 @@ public static class MauiProgram
         builder.Services.AddSingleton<IThemeApplier, MauiThemeApplier>();
         builder.Services.AddSingleton<IAppSettingsStore, PreferenceAppSettingsStore>();
         builder.Services.AddSingleton<ChannelsViewModelDependencies>();
-        // AppVersion is a plain string, so the record needs a factory:
-        // the container cannot resolve it on its own.
         builder.Services.AddSingleton(sp => new SettingsViewModelDependencies(
             sp.GetRequiredService<PlaylistService>(),
             sp.GetRequiredService<IPlaylistStore>(),
@@ -35,15 +33,20 @@ public static class MauiProgram
             sp.GetRequiredService<IHistoryStore>(),
             sp.GetRequiredService<IAppSettingsStore>(),
             sp.GetRequiredService<ILogger<SettingsViewModel>>(),
-            AppInfo.VersionString));
+            AppInfo.VersionString,
+            sp.GetRequiredService<IEpgService>()));
         builder.Services.AddSingleton<ChannelsViewModel>();
         builder.Services.AddSingleton<PlayerViewModel>();
+        builder.Services.AddTransient<GuideViewModel>();
         builder.Services.AddTransient<AddPlaylistViewModel>();
         builder.Services.AddTransient<SettingsViewModel>();
         builder.Services.AddTransient<ThemesViewModel>();
+        builder.Services.AddTransient<HomePage>();
         builder.Services.AddTransient<ChannelsPage>();
         builder.Services.AddTransient<FavouritesPage>();
         builder.Services.AddTransient<MoviesPage>();
+        builder.Services.AddTransient<SeriesPage>();
+        builder.Services.AddTransient<GuidePage>();
         builder.Services.AddTransient<PlayerPage>();
         builder.Services.AddTransient<AddPlaylistPage>();
         builder.Services.AddTransient<SettingsPage>();

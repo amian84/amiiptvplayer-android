@@ -40,6 +40,7 @@ public sealed class ChannelsViewModelTests
     private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
     private readonly IHistoryStore _historyStore = Substitute.For<IHistoryStore>();
     private readonly IAppSettingsStore _appSettingsStore = Substitute.For<IAppSettingsStore>();
+    private readonly IEpgService _epgService = Substitute.For<IEpgService>();
     private readonly PlayerViewModel _player = new(NullLogger<PlayerViewModel>.Instance);
 
     private ChannelsViewModel CreateViewModel(IPlaylistLoader? loader = null)
@@ -55,6 +56,7 @@ public sealed class ChannelsViewModelTests
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
         _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([SportUri]);
         _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns((EpgGuide?)null);
         return new ChannelsViewModel(new ChannelsViewModelDependencies(
             service,
             _playlistStore,
@@ -62,7 +64,9 @@ public sealed class ChannelsViewModelTests
             _historyStore,
             _player,
             _appSettingsStore,
-            NullLogger<ChannelsViewModel>.Instance));
+            NullLogger<ChannelsViewModel>.Instance,
+            _epgService,
+            TimeProvider.System));
     }
 
     [Fact]
@@ -253,6 +257,75 @@ public sealed class ChannelsViewModelTests
         viewModel.ShowFavouritesOnly.Should().BeTrue();
         viewModel.VisibleChannels.Should().HaveCount(1);
         viewModel.VisibleChannels[0].Title.Should().Be("Sport One");
+    }
+
+    [Fact]
+    public async Task Should_FilterFavouritesByKind_When_FavouriteKindIsMovie()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([SportUri, MovieUri]);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.EnterFavouritesTabAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleChannels.Should().HaveCount(1);
+        viewModel.VisibleChannels[0].Title.Should().Be("Sport One");
+
+        viewModel.FavouriteKind = DomainContentKind.Movie;
+
+        viewModel.VisibleChannels.Should().HaveCount(1);
+        viewModel.VisibleChannels[0].Title.Should().Be("Movie One");
+    }
+
+    [Fact]
+    public async Task Should_BuildMovieSections_When_PlaylistIsLoaded()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.MovieSections.Should().ContainSingle(section => section.Title == "Top 10");
+        viewModel.MovieSections.First(section => section.Title == "Top 10").Items.Should().ContainSingle(item => item.Title == "Movie One");
+        viewModel.HasNoSeriesSections.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_ReturnEpgUnavailable_When_BuildChannelInfoHasNoProgramme()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+
+        (string title, string message) = ChannelsViewModel.BuildChannelInfo(channel);
+
+        title.Should().Be("News One");
+        message.Should().Be("EPG no disponible.");
+        channel.EpgStatusText.Should().Be("Sin EPG — configúrala en Ajustes.");
+    }
+
+    [Fact]
+    public async Task Should_SetInlineSource_When_PlayInlineIsInvoked()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+
+        viewModel.PlayInlineCommand.Execute(channel);
+
+        viewModel.InlineChannel.Should().Be(channel);
+        viewModel.InlineSource.Should().NotBeNull();
+        viewModel.InlineNowPlaying.Should().Be("News One");
+        viewModel.HasInlineChannel.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_SetEpisodeKind_When_EnteringSeriesTab()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        await viewModel.EnterSeriesTabAsync(TestContext.Current.CancellationToken);
+
+        viewModel.FilterKind.Should().Be(DomainContentKind.Episode);
+        viewModel.VisibleChannels.Should().BeEmpty();
     }
 
     [Fact]

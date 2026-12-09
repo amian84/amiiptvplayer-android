@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
+             x:Class="AmiIptvPlayer.App.Views.HomePage"
+             x:DataType="viewmodels:ChannelsViewModel"
+             Title="Inicio">
+  <Grid x:Name="RootGrid" RowDefinitions="Auto,*" ColumnDefinitions="*" Padding="12" RowSpacing="8">
+    <Border x:Name="PlayerArea"
+            Grid.Row="0"
+            Grid.Column="0"
+            BackgroundColor="Black"
+            StrokeShape="RoundRectangle 12,12,12,12"
+            HeightRequest="220">
+      <Grid>
+        <toolkit:MediaElement x:Name="InlinePlayer"
+                              Source="{Binding InlineSource}"
+                              ShouldAutoPlay="True"
+                              ShouldShowPlaybackControls="True"
+                              Aspect="AspectFit" />
+        <Label Text="Canal no seleccionado"
+               IsVisible="{Binding HasNoInlineChannel}"
+               TextColor="White"
+               FontSize="18"
+               HorizontalOptions="Center"
+               VerticalOptions="Center" />
+      </Grid>
+    </Border>
+    <ScrollView x:Name="ContentScroll" Grid.Row="1" Grid.Column="0">
+      <VerticalStackLayout Spacing="12">
+        <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+          <Label Grid.Column="0" Text="{Binding InlineNowPlaying}" FontAttributes="Bold" FontSize="16" LineBreakMode="TailTruncation" />
+          <Button Grid.Column="1"
+                  Text="Pantalla completa"
+                  IsVisible="{Binding HasInlineChannel}"
+                  Command="{Binding PlayInlineFullscreenCommand}" />
+        </Grid>
+        <Label Text="Canales" FontAttributes="Bold" FontSize="18" />
+        <CollectionView ItemsSource="{Binding GroupNames}"
+                        SelectedItem="{Binding SelectedGroupName}"
+                        SelectionMode="Single"
+                        HeightRequest="44">
+          <CollectionView.ItemsLayout>
+            <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+          </CollectionView.ItemsLayout>
+          <CollectionView.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <Border WidthRequest="110"
+                      Padding="10,6"
+                      BackgroundColor="{DynamicResource CardBackgroundColor}"
+                      StrokeShape="RoundRectangle 20,20,20,20">
+                <VisualStateManager.VisualStateGroups>
+                  <VisualStateGroup x:Name="CommonStates">
+                    <VisualState x:Name="Normal" />
+                    <VisualState x:Name="Selected">
+                      <VisualState.Setters>
+                        <Setter Property="BackgroundColor" Value="{DynamicResource AccentColor}" />
+                      </VisualState.Setters>
+                    </VisualState>
+                  </VisualStateGroup>
+                </VisualStateManager.VisualStateGroups>
+                <Label Text="{Binding .}"
+                       HorizontalOptions="Center"
+                       VerticalOptions="Center"
+                       LineBreakMode="TailTruncation"
+                       MaxLines="1" />
+              </Border>
+            </DataTemplate>
+          </CollectionView.ItemTemplate>
+        </CollectionView>
+        <CollectionView x:Name="LogoChannels"
+                        ItemsSource="{Binding VisibleChannels}"
+                        HeightRequest="76">
+          <CollectionView.ItemsLayout>
+            <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+          </CollectionView.ItemsLayout>
+          <CollectionView.ItemTemplate>
+            <DataTemplate x:DataType="viewmodels:ChannelItemViewModel">
+              <Border WidthRequest="72"
+                      HeightRequest="72"
+                      Padding="6"
+                      BackgroundColor="{DynamicResource CardBackgroundColor}"
+                      StrokeShape="RoundRectangle 12,12,12,12">
+                <Border.GestureRecognizers>
+                  <TapGestureRecognizer Command="{Binding PlayInlineCommand}"
+                                        CommandParameter="{Binding .}" />
+                </Border.GestureRecognizers>
+                <Image Source="{Binding LogoUrl}" Aspect="AspectFit" />
+              </Border>
+            </DataTemplate>
+          </CollectionView.ItemTemplate>
+        </CollectionView>
+        <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+          <Label Grid.Column="0" Text="Ahora TV" FontAttributes="Bold" FontSize="18" />
+          <Button Grid.Column="1" Text="Ver todo" BackgroundColor="Transparent" TextColor="{DynamicResource AccentColor}" Command="{Binding GoToChannelsCommand}" />
+        </Grid>
+        <CollectionView ItemsSource="{Binding NowPlayingItems}" HeightRequest="110">
+          <CollectionView.ItemsLayout>
+            <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+          </CollectionView.ItemsLayout>
+          <CollectionView.ItemTemplate>
+            <DataTemplate x:DataType="viewmodels:ChannelItemViewModel">
+              <Border WidthRequest="180"
+                      Padding="10"
+                      BackgroundColor="{DynamicResource CardBackgroundColor}"
+                      StrokeShape="RoundRectangle 12,12,12,12">
+                <Border.GestureRecognizers>
+                  <TapGestureRecognizer Command="{Binding PlayInlineCommand}"
+                                        CommandParameter="{Binding .}" />
+                </Border.GestureRecognizers>
+                <VerticalStackLayout Spacing="4">
+                  <Image Source="{Binding LogoUrl}" HeightRequest="36" WidthRequest="64" Aspect="AspectFit" HorizontalOptions="Start" />
+                  <Label Text="{Binding Title}" FontAttributes="Bold" LineBreakMode="TailTruncation" MaxLines="1" />
+                  <Label Text="{Binding CurrentProgrammeTitle}" FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" LineBreakMode="TailTruncation" MaxLines="1" />
+                </VerticalStackLayout>
+              </Border>
+            </DataTemplate>
+          </CollectionView.ItemTemplate>
+        </CollectionView>
+        <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+          <Label Grid.Column="0" Text="Películas" FontAttributes="Bold" FontSize="18" />
+          <Button Grid.Column="1" Text="Ver todo" BackgroundColor="Transparent" TextColor="{DynamicResource AccentColor}" Command="{Binding GoToMoviesCommand}" />
+        </Grid>
+        <CollectionView x:Name="MovieCarousel"
+                        ItemsSource="{Binding TopMovies}"
+                        HeightRequest="210">
+          <CollectionView.ItemsLayout>
+            <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+          </CollectionView.ItemsLayout>
+          <CollectionView.ItemTemplate>
+            <DataTemplate x:DataType="viewmodels:ChannelItemViewModel">
+              <VerticalStackLayout WidthRequest="120" Spacing="4">
+                <VerticalStackLayout.GestureRecognizers>
+                  <TapGestureRecognizer Command="{Binding ShowInfoCommand}"
+                                        CommandParameter="{Binding .}" />
+                </VerticalStackLayout.GestureRecognizers>
+                <Border BackgroundColor="Black" StrokeShape="RoundRectangle 8,8,8,8" HeightRequest="170">
+                  <Image Source="{Binding LogoUrl}" Aspect="AspectFill" />
+                </Border>
+                <Label Text="{Binding Title}" FontSize="12" LineBreakMode="TailTruncation" MaxLines="2" />
+              </VerticalStackLayout>
+            </DataTemplate>
+          </CollectionView.ItemTemplate>
+        </CollectionView>
+        <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+          <Label Grid.Column="0" Text="Series" FontAttributes="Bold" FontSize="18" />
+          <Button Grid.Column="1" Text="Ver todo" BackgroundColor="Transparent" TextColor="{DynamicResource AccentColor}" Command="{Binding GoToSeriesCommand}" />
+        </Grid>
+        <CollectionView x:Name="SeriesCarousel"
+                        ItemsSource="{Binding TopSeries}"
+                        HeightRequest="210">
+          <CollectionView.ItemsLayout>
+            <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+          </CollectionView.ItemsLayout>
+          <CollectionView.ItemTemplate>
+            <DataTemplate x:DataType="viewmodels:ChannelItemViewModel">
+              <VerticalStackLayout WidthRequest="120" Spacing="4">
+                <VerticalStackLayout.GestureRecognizers>
+                  <TapGestureRecognizer Command="{Binding ShowInfoCommand}"
+                                        CommandParameter="{Binding .}" />
+                </VerticalStackLayout.GestureRecognizers>
+                <Border BackgroundColor="Black" StrokeShape="RoundRectangle 8,8,8,8" HeightRequest="170">
+                  <Image Source="{Binding LogoUrl}" Aspect="AspectFill" />
+                </Border>
+                <Label Text="{Binding Title}" FontSize="12" LineBreakMode="TailTruncation" MaxLines="2" />
+              </VerticalStackLayout>
+            </DataTemplate>
+          </CollectionView.ItemTemplate>
+        </CollectionView>
+        <Label Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
+        <VerticalStackLayout IsVisible="{Binding HasNoPlaylist}" Spacing="8">
+          <Label Text="Todavía no tienes ninguna lista. Añade una lista M3U para ver los canales." />
+          <Button Text="Añadir lista" Command="{Binding GoToAddPlaylistCommand}" />
+        </VerticalStackLayout>
+      </VerticalStackLayout>
+    </ScrollView>
+  </Grid>
+</ContentPage>

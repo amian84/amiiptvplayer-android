@@ -2,9 +2,26 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:controls="clr-namespace:AmiIptvPlayer.App.Views.Controls"
+             xmlns:domain="clr-namespace:AmiIptvPlayer.Domain.Models;assembly=AmiIptvPlayer.Domain"
              xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
              x:Class="AmiIptvPlayer.App.Views.FavouritesPage"
              x:DataType="viewmodels:ChannelsViewModel"
              Title="Favoritos">
-  <controls:ChannelListView />
+  <Grid RowDefinitions="Auto,*" Padding="12" RowSpacing="8">
+    <Grid Grid.Row="0" ColumnDefinitions="*,*,*" ColumnSpacing="8">
+      <Button Grid.Column="0"
+              Text="Canales"
+              Command="{Binding SetFavouriteKindCommand}"
+              CommandParameter="{x:Static domain:ContentKind.Live}" />
+      <Button Grid.Column="1"
+              Text="Películas"
+              Command="{Binding SetFavouriteKindCommand}"
+              CommandParameter="{x:Static domain:ContentKind.Movie}" />
+      <Button Grid.Column="2"
+              Text="Series"
+              Command="{Binding SetFavouriteKindCommand}"
+              CommandParameter="{x:Static domain:ContentKind.Episode}" />
+    </Grid>
+    <controls:ChannelListView Grid.Row="1" />
+  </Grid>
 </ContentPage>

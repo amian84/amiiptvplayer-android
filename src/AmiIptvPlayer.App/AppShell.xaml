@@ -3,26 +3,49 @@
        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
        xmlns:views="clr-namespace:AmiIptvPlayer.App.Views"
        x:Class="AmiIptvPlayer.App.AppShell"
-       Shell.TabBarBackgroundColor="{DynamicResource PageBackgroundColor}"
-       Shell.TabBarTitleColor="{DynamicResource SecondaryTextColor}"
-       Shell.TabBarUnselectedColor="{DynamicResource SecondaryTextColor}"
-       Shell.TabBarForegroundColor="{DynamicResource AccentColor}">
-  <TabBar>
+       FlyoutBackgroundColor="{DynamicResource PageBackgroundColor}"
+       Shell.FlyoutBehavior="Flyout">
+  <FlyoutItem Title="Inicio" Icon="home.svg">
     <ShellContent Title="Inicio"
-                  Route="ChannelsPage"
-                  Icon="home.svg"
-                  ContentTemplate="{DataTemplate views:ChannelsPage}" />
+                  Route="HomePage"
+                  ContentTemplate="{DataTemplate views:HomePage}" />
+  </FlyoutItem>
+  <FlyoutItem Title="Favoritos" Icon="star.svg">
     <ShellContent Title="Favoritos"
                   Route="FavouritesPage"
-                  Icon="star.svg"
                   ContentTemplate="{DataTemplate views:FavouritesPage}" />
-    <ShellContent Title="Películas"
+  </FlyoutItem>
+  <FlyoutItem Title="Canales" Icon="tv.svg">
+    <ShellContent Title="Canales"
+                  Route="ChannelsPage"
+                  ContentTemplate="{DataTemplate views:ChannelsPage}" />
+  </FlyoutItem>
+  <FlyoutItem Title="Cine" Icon="movie.svg">
+    <ShellContent Title="Cine"
                   Route="MoviesPage"
-                  Icon="movie.svg"
                   ContentTemplate="{DataTemplate views:MoviesPage}" />
+  </FlyoutItem>
+  <FlyoutItem Title="Series" Icon="series.svg">
+    <ShellContent Title="Series"
+                  Route="SeriesPage"
+                  ContentTemplate="{DataTemplate views:SeriesPage}" />
+  </FlyoutItem>
+  <FlyoutItem Title="Guía" Icon="guide.svg">
+    <ShellContent Title="Guía"
+                  Route="GuidePage"
+                  ContentTemplate="{DataTemplate views:GuidePage}" />
+  </FlyoutItem>
+  <FlyoutItem Title="Ajustes" Icon="settings.svg">
     <ShellContent Title="Ajustes"
                   Route="SettingsPage"
-                  Icon="settings.svg"
                   ContentTemplate="{DataTemplate views:SettingsPage}" />
-  </TabBar>
+  </FlyoutItem>
+  <Shell.FlyoutFooter>
+    <VerticalStackLayout Padding="16">
+      <Label x:Name="VersionLabel"
+             Text="Versión 1.0.0"
+             TextColor="{DynamicResource SecondaryTextColor}"
+             FontSize="12" />
+    </VerticalStackLayout>
+  </Shell.FlyoutFooter>
 </Shell>

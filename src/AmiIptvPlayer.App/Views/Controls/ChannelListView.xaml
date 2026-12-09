@@ -15,7 +15,8 @@
     <ActivityIndicator Grid.Row="2"
                        IsRunning="{Binding IsBusy}"
                        IsVisible="{Binding IsBusy}" />
-    <CollectionView Grid.Row="3"
+    <CollectionView x:Name="ChannelsCollection"
+                    Grid.Row="3"
                     ItemsSource="{Binding VisibleChannels}"
                     SelectedItem="{Binding SelectedChannel}"
                     SelectionMode="Single">
@@ -30,18 +31,52 @@
                   Margin="0,0,0,8"
                   BackgroundColor="{DynamicResource CardBackgroundColor}"
                   StrokeShape="RoundRectangle 12,12,12,12">
-            <Grid ColumnDefinitions="48,*,Auto,Auto" ColumnSpacing="10">
+            <Grid ColumnDefinitions="48,*,Auto,Auto,Auto" ColumnSpacing="10">
               <Image Grid.Column="0"
                      Source="{Binding LogoUrl}"
                      HeightRequest="48"
                      WidthRequest="48"
                      Aspect="AspectFit" />
               <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
-                <Label Text="{Binding Title}" FontAttributes="Bold" />
+                <Label Text="{Binding Title}"
+                       FontAttributes="Bold"
+                       LineBreakMode="TailTruncation"
+                       MaxLines="1" />
                 <Label Text="{Binding Group}" TextColor="{DynamicResource SecondaryTextColor}" FontSize="12" />
-                <Label Text="{Binding KindLabel}" TextColor="{DynamicResource SecondaryTextColor}" FontSize="12" />
+                <Grid ColumnDefinitions="64,*" ColumnSpacing="8" IsVisible="{Binding HasEpgProgramme}">
+                  <Border Grid.Column="0"
+                          BackgroundColor="Black"
+                          StrokeShape="RoundRectangle 4,4,4,4"
+                          HeightRequest="36"
+                          WidthRequest="64">
+                    <Image Source="{Binding EpgIconUrl}" Aspect="AspectFill" />
+                  </Border>
+                  <Label Grid.Column="1"
+                         Text="{Binding CurrentProgrammeTitle}"
+                         FontSize="12"
+                         LineBreakMode="TailTruncation"
+                         MaxLines="1"
+                         VerticalOptions="Center" />
+                </Grid>
+                <Label Text="{Binding EpgStatusText}"
+                       IsVisible="{Binding ShowEpgStatus}"
+                       TextColor="{DynamicResource SecondaryTextColor}"
+                       FontSize="12"
+                       LineBreakMode="TailTruncation"
+                       MaxLines="1" />
+                <ProgressBar Progress="{Binding EpgProgress}"
+                             IsVisible="{Binding HasEpgProgramme}"
+                             ProgressColor="{DynamicResource AccentColor}" />
               </VerticalStackLayout>
-              <Label Grid.Column="2"
+              <Button Grid.Column="2"
+                      Text="ⓘ"
+                      Command="{Binding ShowInfoCommand}"
+                      CommandParameter="{Binding .}"
+                      BackgroundColor="Transparent"
+                      TextColor="{DynamicResource AccentColor}"
+                      Padding="6"
+                      VerticalOptions="Center" />
+              <Label Grid.Column="3"
                      Text="EN VIVO"
                      IsVisible="{Binding IsLive}"
                      BackgroundColor="{DynamicResource LiveBadgeColor}"
@@ -50,7 +85,7 @@
                      FontAttributes="Bold"
                      Padding="6,3"
                      VerticalOptions="Center" />
-              <Button Grid.Column="3"
+              <Button Grid.Column="4"
                       Text="★"
                       Command="{Binding ToggleFavouriteCommand}"
                       CommandParameter="{Binding .}"

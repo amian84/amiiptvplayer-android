@@ -32,6 +32,19 @@
         <Label Grid.Column="0" Text="Restablecer filtros al cambiar de pestaña" VerticalOptions="Center" />
         <Switch Grid.Column="1" IsToggled="{Binding ResetFiltersOnTabChange}" />
       </Grid>
+      <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
+        <VerticalStackLayout Spacing="8">
+          <Label Text="Guía de TV (EPG)" FontAttributes="Bold" />
+          <Label Text="URL del EPG (XMLTV, url-tvg). Al guardarla se carga la guía." FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
+          <Entry Placeholder="https://ejemplo.test/epg.xml" Text="{Binding EpgUrl}" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+            <Button Grid.Column="0" Text="Guardar EPG" Command="{Binding SaveEpgUrlCommand}" />
+            <Button Grid.Column="1" Text="Refrescar EPG" Command="{Binding RefreshEpgCommand}" />
+          </Grid>
+          <Label Text="{Binding EpgStatusMessage}" />
+          <Label Text="{Binding EpgLastUpdated}" FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
+        </VerticalStackLayout>
+      </Border>
       <Button Text="Mis listas" Command="{Binding GoToPlaylistsCommand}" />
       <Button Text="Temas" Command="{Binding GoToThemesCommand}" />
       <Button Text="Favoritos" Command="{Binding GoToFavouritesCommand}" />

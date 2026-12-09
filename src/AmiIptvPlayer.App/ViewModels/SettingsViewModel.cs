@@ -17,6 +17,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IHistoryStore _historyStore;
     private readonly IAppSettingsStore _appSettingsStore;
     private readonly ILogger<SettingsViewModel> _logger;
+    private readonly IEpgService _epgService;
     private bool _loadingSettings;
 
     public SettingsViewModel(SettingsViewModelDependencies dependencies)
@@ -29,6 +30,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _appSettingsStore = dependencies.AppSettingsStore;
         _logger = dependencies.Logger;
         _appVersion = dependencies.AppVersion;
+        _epgService = dependencies.EpgService;
     }
 
     [ObservableProperty]
@@ -51,6 +53,17 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private string _appVersion = string.Empty;
+
+    // EPG: URL configurable por el usuario (url-tvg). Al guardarla se
+    // carga la EPG; también se puede refrescar desde aquí.
+    [ObservableProperty]
+    private string _epgUrl = string.Empty;
+
+    [ObservableProperty]
+    private string? _epgStatusMessage;
+
+    [ObservableProperty]
+    private string? _epgLastUpdated;
 
     [RelayCommand]
     private async Task LoadAsync(CancellationToken cancellationToken)
@@ -83,11 +96,67 @@ public sealed partial class SettingsViewModel : ObservableObject
 
             FavouriteCount = (await _favouriteStore.GetAllAsync(cancellationToken)).Count;
             HistoryCount = (await _historyStore.GetRecentAsync(cancellationToken)).Count;
+
+            EpgUrl = await _epgService.GetEpgUrlAsync(cancellationToken) ?? string.Empty;
+            DateTimeOffset? lastUpdated = await _epgService.GetLastUpdatedAsync(cancellationToken);
+            EpgLastUpdated = lastUpdated is null ? "EPG no cargada." : $"EPG actualizada: {lastUpdated:dd/MM/yyyy HH:mm}.";
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             StatusMessage = "The settings could not be loaded.";
             LogLoadFailed(ex);
+        }
+    }
+
+    [RelayCommand]
+    private async Task SaveEpgUrlAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            Result saved = await _epgService.SaveEpgUrlAsync(string.IsNullOrWhiteSpace(EpgUrl) ? null : EpgUrl.Trim(), cancellationToken);
+            if (saved.IsFailure)
+            {
+                EpgStatusMessage = saved.DomainError?.Message ?? "The EPG URL could not be saved.";
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(EpgUrl))
+            {
+                EpgStatusMessage = "URL de EPG borrada.";
+                EpgLastUpdated = "EPG no cargada.";
+                return;
+            }
+
+            EpgStatusMessage = "URL de EPG guardada. Cargando la guía…";
+            await RefreshEpgAsync(cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            EpgStatusMessage = "The EPG URL could not be saved.";
+            LogSaveEpgUrlFailed(ex);
+        }
+    }
+
+    [RelayCommand]
+    private async Task RefreshEpgAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            Result<EpgGuide> result = await _epgService.RefreshAsync(cancellationToken);
+            if (result is { IsSuccess: true, Value: not null })
+            {
+                EpgStatusMessage = "EPG actualizada.";
+                EpgLastUpdated = $"EPG actualizada: {result.Value.LoadedAt:dd/MM/yyyy HH:mm}.";
+            }
+            else
+            {
+                EpgStatusMessage = result.DomainError?.Message ?? "The EPG could not be refreshed.";
+            }
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            EpgStatusMessage = "The EPG could not be refreshed.";
+            LogRefreshEpgFailed(ex);
         }
     }
 
@@ -205,4 +274,10 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [LoggerMessage(EventId = 5, Level = LogLevel.Error, Message = "Failed to navigate to the themes page.")]
     private partial void LogNavigateToThemesFailed(Exception exception);
+
+    [LoggerMessage(EventId = 6, Level = LogLevel.Error, Message = "Failed to save the EPG URL.")]
+    private partial void LogSaveEpgUrlFailed(Exception exception);
+
+    [LoggerMessage(EventId = 7, Level = LogLevel.Error, Message = "Failed to refresh the EPG.")]
+    private partial void LogRefreshEpgFailed(Exception exception);
 }

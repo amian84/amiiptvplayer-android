@@ -7,6 +7,7 @@ public sealed partial class AppShell : Shell
     public AppShell()
     {
         InitializeComponent();
+        VersionLabel.Text = $"Versión {AppInfo.VersionString}";
         Routing.RegisterRoute(nameof(PlayerPage), typeof(PlayerPage));
         Routing.RegisterRoute(nameof(AddPlaylistPage), typeof(AddPlaylistPage));
         Routing.RegisterRoute(nameof(ThemesPage), typeof(ThemesPage));
