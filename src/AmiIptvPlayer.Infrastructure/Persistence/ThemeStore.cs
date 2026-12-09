@@ -7,9 +7,10 @@ public sealed class ThemeStore : IThemeStore
 {
     private readonly JsonFileStore<ThemeChoice> _store;
 
-    public ThemeStore()
+    public ThemeStore(JsonFileStore<ThemeChoice> store)
     {
-        _store = new JsonFileStore<ThemeChoice>("theme.json");
+        ArgumentNullException.ThrowIfNull(store);
+        _store = store;
     }
 
     public Task<ThemeChoice?> GetAsync(CancellationToken cancellationToken) =>

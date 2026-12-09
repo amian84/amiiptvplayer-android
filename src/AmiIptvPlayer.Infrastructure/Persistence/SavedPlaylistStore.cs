@@ -8,11 +8,12 @@ public sealed class SavedPlaylistStore : IPlaylistStore
     private readonly JsonFileStore<SavedPlaylistsFile> _store;
     private readonly TimeProvider _timeProvider;
 
-    public SavedPlaylistStore(TimeProvider timeProvider)
+    public SavedPlaylistStore(TimeProvider timeProvider, JsonFileStore<SavedPlaylistsFile> store)
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(store);
         _timeProvider = timeProvider;
-        _store = new JsonFileStore<SavedPlaylistsFile>("playlists.json");
+        _store = store;
     }
 
     public async Task<IReadOnlyList<SavedPlaylist>> GetAllAsync(CancellationToken cancellationToken)

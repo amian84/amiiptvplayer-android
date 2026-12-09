@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace AmiIptvPlayer.Infrastructure.Persistence;
 
-internal sealed class JsonFileStore<T>
+public sealed class JsonFileStore<T>
 {
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -13,13 +13,10 @@ internal sealed class JsonFileStore<T>
 
     private readonly string _filePath;
 
-    public JsonFileStore(string fileName)
+    public JsonFileStore(string filePath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
-        string folder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "AmiIptvPlayer");
-        _filePath = Path.Combine(folder, fileName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        _filePath = filePath;
     }
 
     public async Task<T?> ReadAsync(CancellationToken cancellationToken)

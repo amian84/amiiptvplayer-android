@@ -8,9 +8,10 @@ public sealed class HistoryStore : IHistoryStore
 
     private readonly JsonFileStore<List<string>> _store;
 
-    public HistoryStore()
+    public HistoryStore(JsonFileStore<List<string>> store)
     {
-        _store = new JsonFileStore<List<string>>("history.json");
+        ArgumentNullException.ThrowIfNull(store);
+        _store = store;
     }
 
     public async Task<IReadOnlyList<Uri>> GetRecentAsync(CancellationToken cancellationToken)
@@ -18,7 +19,10 @@ public sealed class HistoryStore : IHistoryStore
         List<string>? stored = await _store.ReadAsync(cancellationToken);
         return stored is null
             ? []
-            : stored.Select(value => new Uri(value)).ToList();
+            : stored
+                .Select(TryParseUri)
+                .OfType<Uri>()
+                .ToList();
     }
 
     public async Task AddAsync(Uri streamUrl, CancellationToken cancellationToken)
@@ -43,4 +47,8 @@ public sealed class HistoryStore : IHistoryStore
             await _store.WriteAsync([], cancellationToken);
         }
     }
+
+    // Corrupt stored values are skipped instead of failing the whole read.
+    private static Uri? TryParseUri(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) ? uri : null;
 }

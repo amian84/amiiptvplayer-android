@@ -6,9 +6,10 @@ public sealed class FavouriteStore : IFavouriteStore
 {
     private readonly JsonFileStore<List<string>> _store;
 
-    public FavouriteStore()
+    public FavouriteStore(JsonFileStore<List<string>> store)
     {
-        _store = new JsonFileStore<List<string>>("favourites.json");
+        ArgumentNullException.ThrowIfNull(store);
+        _store = store;
     }
 
     public async Task<IReadOnlyList<Uri>> GetAllAsync(CancellationToken cancellationToken)
@@ -16,14 +17,10 @@ public sealed class FavouriteStore : IFavouriteStore
         List<string>? stored = await _store.ReadAsync(cancellationToken);
         return stored is null
             ? []
-            : stored.Select(value => new Uri(value)).ToList();
-    }
-
-    public async Task<bool> IsFavouriteAsync(Uri streamUrl, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(streamUrl);
-        List<string>? stored = await _store.ReadAsync(cancellationToken);
-        return stored is not null && stored.Contains(streamUrl.AbsoluteUri);
+            : stored
+                .Select(TryParseUri)
+                .OfType<Uri>()
+                .ToList();
     }
 
     public async Task AddAsync(Uri streamUrl, CancellationToken cancellationToken)
@@ -46,4 +43,8 @@ public sealed class FavouriteStore : IFavouriteStore
             await _store.WriteAsync(stored, cancellationToken);
         }
     }
+
+    // Corrupt stored values are skipped instead of failing the whole read.
+    private static Uri? TryParseUri(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) ? uri : null;
 }
