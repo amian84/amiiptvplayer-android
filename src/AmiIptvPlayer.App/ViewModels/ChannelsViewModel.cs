@@ -34,9 +34,14 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _logger = dependencies.Logger;
     }
 
+    public const string AllGroupsLabel = "Todos";
+
     public ObservableCollection<ChannelItemViewModel> VisibleChannels { get; } = [];
 
-    public ObservableCollection<GroupItemViewModel> Groups { get; } = [];
+    public ObservableCollection<string> GroupNames { get; } = [];
+
+    [ObservableProperty]
+    private string _selectedGroupName = AllGroupsLabel;
 
     [ObservableProperty]
     private string _searchText = string.Empty;
@@ -118,7 +123,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     {
         FilterKind = null;
         ShowFavouritesOnly = false;
-        SelectedGroup = null;
+        SelectedGroupName = AllGroupsLabel;
         SearchText = string.Empty;
         ApplyFilter();
     }
@@ -161,11 +166,17 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 _allChannels.Add(item);
             }
 
-            Groups.Clear();
+            GroupNames.Clear();
+            GroupNames.Add(AllGroupsLabel);
             foreach (string group in playlist.Groups)
             {
-                Groups.Add(new GroupItemViewModel(group, SelectGroupCommand));
+                GroupNames.Add(group);
             }
+
+            // A newly loaded playlist always starts on "Todos", even when the
+            // previously selected group is no longer in the list.
+            SelectedGroupName = AllGroupsLabel;
+            SelectedGroup = null;
 
             ApplyFilter();
         }
@@ -210,13 +221,6 @@ public sealed partial class ChannelsViewModel : ObservableObject
         {
             VisibleChannels.Add(item);
         }
-    }
-
-    [RelayCommand]
-    private void SelectGroup(string? group)
-    {
-        SelectedGroup = group;
-        ApplyFilter();
     }
 
     private async Task SelectChannelAsync(ChannelItemViewModel channel, CancellationToken cancellationToken)
@@ -294,7 +298,25 @@ public sealed partial class ChannelsViewModel : ObservableObject
             _ => ErrorMessage = "The channel could not be played.");
     }
 
-    partial void OnSelectedGroupChanged(string? value) => ApplyFilter();
+    partial void OnSelectedGroupChanged(string? value)
+    {
+        string name = value ?? AllGroupsLabel;
+        if (name != SelectedGroupName)
+        {
+            SelectedGroupName = name;
+        }
+
+        ApplyFilter();
+    }
+
+    partial void OnSelectedGroupNameChanged(string value)
+    {
+        string? group = string.IsNullOrWhiteSpace(value) || value == AllGroupsLabel ? null : value;
+        if (group != SelectedGroup)
+        {
+            SelectedGroup = group;
+        }
+    }
 
     partial void OnShowFavouritesOnlyChanged(bool value) => ApplyFilter();
 

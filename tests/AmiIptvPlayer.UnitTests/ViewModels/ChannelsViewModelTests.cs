@@ -27,6 +27,13 @@ public sealed class ChannelsViewModelTests
         ["News", "Movies", "Sports"],
         null);
 
+    private static readonly ParsedPlaylist ReloadedParsed = new(
+        [
+            new ParsedPlaylistEntry(1, "News One", NewsUri, null, "News", DomainContentKind.Live, null, null),
+        ],
+        ["News"],
+        null);
+
     private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
 
     private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
@@ -80,6 +87,78 @@ public sealed class ChannelsViewModelTests
 
         viewModel.VisibleChannels.Should().HaveCount(1);
         viewModel.VisibleChannels[0].Title.Should().Be("Sport One");
+        viewModel.SelectedGroupName.Should().Be("Sports");
+    }
+
+    [Fact]
+    public async Task Should_ListTodosFirst_When_PlaylistIsLoaded()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.GroupNames.Should().ContainInOrder("Todos", "News", "Movies", "Sports");
+        viewModel.SelectedGroupName.Should().Be("Todos");
+        viewModel.SelectedGroup.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_FilterByGroup_When_SelectedGroupNameIsSet()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.SelectedGroupName = "Sports";
+
+        viewModel.SelectedGroup.Should().Be("Sports");
+        viewModel.VisibleChannels.Should().HaveCount(1);
+        viewModel.VisibleChannels[0].Title.Should().Be("Sport One");
+    }
+
+    [Fact]
+    public async Task Should_ShowAllChannels_When_SelectedGroupNameIsTodos()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        viewModel.SelectedGroupName = "Sports";
+
+        viewModel.SelectedGroupName = "Todos";
+
+        viewModel.SelectedGroup.Should().BeNull();
+        viewModel.VisibleChannels.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Should_ReturnToTodos_When_ResetFilterIsCalled()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        viewModel.SelectedGroupName = "Sports";
+
+        viewModel.ResetFilter();
+
+        viewModel.SelectedGroupName.Should().Be("Todos");
+        viewModel.SelectedGroup.Should().BeNull();
+        viewModel.VisibleChannels.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Should_ReturnToTodos_When_PlaylistIsReloaded()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(SampleParsed, ReloadedParsed);
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        viewModel.SelectedGroupName = "Sports";
+
+        await viewModel.ReloadAsync(TestContext.Current.CancellationToken);
+
+        viewModel.GroupNames.Should().ContainInOrder("Todos", "News");
+        viewModel.SelectedGroupName.Should().Be("Todos");
+        viewModel.SelectedGroup.Should().BeNull();
+        viewModel.VisibleChannels.Should().HaveCount(1);
+        viewModel.VisibleChannels[0].Title.Should().Be("News One");
     }
 
     [Fact]

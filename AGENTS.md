@@ -25,10 +25,15 @@
   `xunit.runner.visualstudio`).
 - XAML: bindings compilados. Cada página y cada `DataTemplate` llevan
   `x:DataType`; los comandos de un item viven en el ViewModel del item
-  (`ChannelItemViewModel`, `GroupItemViewModel`,
-  `SavedPlaylistItemViewModel`), y la selección de un `CollectionView` se
+  (`ChannelItemViewModel`, `SavedPlaylistItemViewModel`), y la selección de un `CollectionView` se
   hace con `SelectedItem` + el parcial `OnSelected<Prop>Changed`, nunca con
   `BindingContext.X` desde una plantilla (XamlC no lo resuelve).
+- El filtro por grupo es un `Picker` de una fila en `ChannelListView`, con
+  `GroupNames` (`"Todos"` primero) y `SelectedGroupName` en
+  `ChannelsViewModel`; `SelectedGroup` sigue siendo la única fuente de
+  verdad del filtro. Al cargar una lista, el Picker vuelve siempre a
+  `"Todos"`. Los iconos de la barra inferior son SVG `MauiImage`
+  (`Resources/Images/`) referenciados desde `AppShell.xaml`.
 - Antes de entregar: self-grep DN-01…DN-19, `dotnet build`,
   `dotnet format --verify-no-changes` y `dotnet test`.
 

@@ -16,6 +16,10 @@
   <ItemGroup>
     <MauiIcon Include="Resources\AppIcon\appiconfg.svg" Color="#121212" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#121212" BaseSize="128,128" />
+    <MauiImage Include="Resources\Images\home.svg" />
+    <MauiImage Include="Resources\Images\star.svg" />
+    <MauiImage Include="Resources\Images\movie.svg" />
+    <MauiImage Include="Resources\Images\settings.svg" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\AmiIptvPlayer.Application\AmiIptvPlayer.Application.csproj" />

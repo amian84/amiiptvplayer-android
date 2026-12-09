@@ -10,15 +10,19 @@
   <TabBar>
     <ShellContent Title="Inicio"
                   Route="ChannelsPage"
+                  Icon="home.svg"
                   ContentTemplate="{DataTemplate views:ChannelsPage}" />
     <ShellContent Title="Favoritos"
                   Route="FavouritesPage"
+                  Icon="star.svg"
                   ContentTemplate="{DataTemplate views:FavouritesPage}" />
     <ShellContent Title="Películas"
                   Route="MoviesPage"
+                  Icon="movie.svg"
                   ContentTemplate="{DataTemplate views:MoviesPage}" />
     <ShellContent Title="Ajustes"
                   Route="SettingsPage"
+                  Icon="settings.svg"
                   ContentTemplate="{DataTemplate views:SettingsPage}" />
   </TabBar>
 </Shell>
