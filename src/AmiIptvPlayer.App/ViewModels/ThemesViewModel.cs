@@ -1,20 +1,26 @@
 using System.Collections.ObjectModel;
+using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Themes;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Domain.Results;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Extensions.Logging;
 
 namespace AmiIptvPlayer.App.ViewModels;
 
 public sealed partial class ThemesViewModel : ObservableObject
 {
     private readonly ThemeService _themeService;
+    private readonly ILogger<ThemesViewModel> _logger;
+    private bool _syncingPresetSelection;
 
-    public ThemesViewModel(ThemeService themeService)
+    public ThemesViewModel(ThemeService themeService, ILogger<ThemesViewModel> logger)
     {
         ArgumentNullException.ThrowIfNull(themeService);
+        ArgumentNullException.ThrowIfNull(logger);
         _themeService = themeService;
+        _logger = logger;
     }
 
     public ObservableCollection<ThemePresetDefinition> Presets { get; } = new(ThemePresets.All);
@@ -40,18 +46,27 @@ public sealed partial class ThemesViewModel : ObservableObject
     [RelayCommand]
     private async Task LoadAsync(CancellationToken cancellationToken)
     {
-        Result<ThemeChoice> result = await _themeService.GetCurrentAsync(cancellationToken);
-        if (result.IsFailure || result.Value is null)
+        try
         {
-            ErrorMessage = result.DomainError?.Message ?? "The theme could not be loaded.";
-            return;
-        }
+            Result<ThemeChoice> result = await _themeService.GetCurrentAsync(cancellationToken);
+            if (result.IsFailure || result.Value is null)
+            {
+                ErrorMessage = result.DomainError?.Message ?? "The theme could not be loaded.";
+                return;
+            }
 
-        ThemeChoice current = result.Value;
-        SelectedPreset = current.Preset;
-        CustomHex = current.CustomHex ?? string.Empty;
-        IsDark = current.IsDark;
-        PreviewAccentHex = current.AccentHex;
+            ThemeChoice current = result.Value;
+            SelectedPreset = current.Preset;
+            CustomHex = current.CustomHex ?? string.Empty;
+            IsDark = current.IsDark;
+            PreviewAccentHex = current.AccentHex;
+            SyncSelectedPresetDefinition(current);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            ErrorMessage = "The theme could not be loaded.";
+            LogLoadFailed(ex);
+        }
     }
 
     private async Task SelectPresetAsync(ThemePresetDefinition preset, CancellationToken cancellationToken)
@@ -68,13 +83,16 @@ public sealed partial class ThemesViewModel : ObservableObject
 
     partial void OnSelectedPresetDefinitionChanged(ThemePresetDefinition? value)
     {
-        if (value is null)
+        if (value is null || _syncingPresetSelection)
         {
             return;
         }
 
         SelectedPresetDefinition = null;
-        _ = SelectPresetAsync(value, CancellationToken.None);
+        _ = SafeFireAndForget.RunAsync(
+            SelectPresetAsync(value, CancellationToken.None),
+            _logger,
+            _ => ErrorMessage = "The theme could not be applied.");
     }
 
     [RelayCommand]
@@ -87,31 +105,72 @@ public sealed partial class ThemesViewModel : ObservableObject
     [RelayCommand]
     private async Task ResetAsync(CancellationToken cancellationToken)
     {
-        Result<ThemeChoice> result = await _themeService.ResetAsync(cancellationToken);
-        if (result.IsFailure || result.Value is null)
+        try
         {
-            ErrorMessage = result.DomainError?.Message ?? "The theme could not be reset.";
-            return;
-        }
+            Result<ThemeChoice> result = await _themeService.ResetAsync(cancellationToken);
+            if (result.IsFailure || result.Value is null)
+            {
+                ErrorMessage = result.DomainError?.Message ?? "The theme could not be reset.";
+                return;
+            }
 
-        ThemeChoice current = result.Value;
-        SelectedPreset = current.Preset;
-        CustomHex = string.Empty;
-        IsDark = current.IsDark;
-        PreviewAccentHex = current.AccentHex;
-        ErrorMessage = null;
+            ThemeChoice current = result.Value;
+            SelectedPreset = current.Preset;
+            CustomHex = string.Empty;
+            IsDark = current.IsDark;
+            PreviewAccentHex = current.AccentHex;
+            ErrorMessage = null;
+            SyncSelectedPresetDefinition(current);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            ErrorMessage = "The theme could not be reset.";
+            LogResetFailed(ex);
+        }
     }
 
     private async Task ApplyAsync(ThemeChoice choice, CancellationToken cancellationToken)
     {
-        Result<ThemeChoice> result = await _themeService.ApplyAsync(choice, cancellationToken);
-        if (result.IsFailure || result.Value is null)
+        try
         {
-            ErrorMessage = result.DomainError?.Message ?? "The theme could not be applied.";
-            return;
-        }
+            Result<ThemeChoice> result = await _themeService.ApplyAsync(choice, cancellationToken);
+            if (result.IsFailure || result.Value is null)
+            {
+                ErrorMessage = result.DomainError?.Message ?? "The theme could not be applied.";
+                return;
+            }
 
-        PreviewAccentHex = result.Value.AccentHex;
-        ErrorMessage = null;
+            PreviewAccentHex = result.Value.AccentHex;
+            ErrorMessage = null;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            ErrorMessage = "The theme could not be applied.";
+            LogApplyFailed(ex);
+        }
     }
+
+    // Shows the stored preset as selected without re-applying the theme:
+    // the flag keeps OnSelectedPresetDefinitionChanged from firing a save.
+    private void SyncSelectedPresetDefinition(ThemeChoice current)
+    {
+        _syncingPresetSelection = true;
+        try
+        {
+            SelectedPresetDefinition = Presets.FirstOrDefault(p => p.Preset == current.Preset);
+        }
+        finally
+        {
+            _syncingPresetSelection = false;
+        }
+    }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the current theme.")]
+    private partial void LogLoadFailed(Exception exception);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "Failed to reset the theme.")]
+    private partial void LogResetFailed(Exception exception);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "Failed to apply the theme.")]
+    private partial void LogApplyFailed(Exception exception);
 }

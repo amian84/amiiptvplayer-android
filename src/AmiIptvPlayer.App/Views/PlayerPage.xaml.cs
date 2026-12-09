@@ -2,7 +2,7 @@ using AmiIptvPlayer.App.ViewModels;
 
 namespace AmiIptvPlayer.App.Views;
 
-public partial class PlayerPage : ContentPage
+public sealed partial class PlayerPage : ContentPage
 {
     public PlayerPage(PlayerViewModel viewModel)
     {

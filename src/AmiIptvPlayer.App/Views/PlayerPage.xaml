@@ -6,7 +6,7 @@
              x:Class="AmiIptvPlayer.App.Views.PlayerPage"
              x:DataType="viewmodels:PlayerViewModel"
              Title="Reproductor">
-  <Grid RowDefinitions="*,Auto,Auto,2*" Padding="12" RowSpacing="8">
+  <Grid RowDefinitions="*,Auto,Auto,2*,Auto" Padding="12" RowSpacing="8">
     <toolkit:MediaElement x:Name="PlayerElement"
                           Grid.Row="0"
                           Source="{Binding CurrentSource}"
@@ -54,5 +54,8 @@
         </DataTemplate>
       </CollectionView.ItemTemplate>
     </CollectionView>
+    <Label Grid.Row="4"
+           Text="{Binding ErrorMessage}"
+           TextColor="{DynamicResource LiveBadgeColor}" />
   </Grid>
 </ContentPage>

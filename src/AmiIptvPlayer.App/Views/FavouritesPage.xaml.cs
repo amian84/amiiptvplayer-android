@@ -1,24 +1,27 @@
+using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
+using Microsoft.Extensions.Logging;
 
 namespace AmiIptvPlayer.App.Views;
 
-public partial class FavouritesPage : ContentPage
+public sealed partial class FavouritesPage : ContentPage
 {
     private readonly ChannelsViewModel _viewModel;
+    private readonly ILogger<FavouritesPage> _logger;
 
-    public FavouritesPage(ChannelsViewModel viewModel)
+    public FavouritesPage(ChannelsViewModel viewModel, ILogger<FavouritesPage> logger)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
+        ArgumentNullException.ThrowIfNull(logger);
         InitializeComponent();
         _viewModel = viewModel;
+        _logger = logger;
         BindingContext = viewModel;
     }
 
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        _viewModel.FilterKind = null;
-        _viewModel.ShowFavouritesOnly = true;
-        _ = _viewModel.InitializeAsync();
+        _ = SafeFireAndForget.RunAsync(_viewModel.EnterFavouritesTabAsync(), _logger);
     }
 }

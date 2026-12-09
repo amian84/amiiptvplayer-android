@@ -1,0 +1,14 @@
+using AmiIptvPlayer.Application.Playlists;
+using AmiIptvPlayer.Application.Ports;
+using Microsoft.Extensions.Logging;
+
+namespace AmiIptvPlayer.App.ViewModels;
+
+public sealed record ChannelsViewModelDependencies(
+    PlaylistService PlaylistService,
+    IPlaylistStore PlaylistStore,
+    IFavouriteStore FavouriteStore,
+    IHistoryStore HistoryStore,
+    PlayerViewModel PlayerViewModel,
+    IAppSettingsStore AppSettingsStore,
+    ILogger<ChannelsViewModel> Logger);

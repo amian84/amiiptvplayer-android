@@ -1,0 +1,201 @@
+using AmiIptvPlayer.App.ViewModels;
+using AmiIptvPlayer.Application.Options;
+using AmiIptvPlayer.Application.Playlists;
+using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Models;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Xunit;
+using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
+
+namespace AmiIptvPlayer.UnitTests.ViewModels;
+
+public sealed class ChannelsViewModelTests
+{
+    private static readonly Uri NewsUri = new("https://example.test/news-one.m3u8");
+    private static readonly Uri MovieUri = new("https://example.test/movie-one.mp4");
+    private static readonly Uri SportUri = new("https://example.test/sport-one.m3u8");
+    private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
+
+    private static readonly ParsedPlaylist SampleParsed = new(
+        [
+            new ParsedPlaylistEntry(1, "News One", NewsUri, null, "News", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "Movie One", MovieUri, null, "Movies", DomainContentKind.Movie, null, null),
+            new ParsedPlaylistEntry(3, "Sport One", SportUri, null, "Sports", DomainContentKind.Live, null, null),
+        ],
+        ["News", "Movies", "Sports"],
+        null);
+
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+
+    private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
+    private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
+    private readonly IHistoryStore _historyStore = Substitute.For<IHistoryStore>();
+    private readonly IAppSettingsStore _appSettingsStore = Substitute.For<IAppSettingsStore>();
+    private readonly PlayerViewModel _player = new(NullLogger<PlayerViewModel>.Instance);
+
+    private ChannelsViewModel CreateViewModel(IPlaylistLoader? loader = null)
+    {
+        IPlaylistLoader effectiveLoader = loader ?? Substitute.For<IPlaylistLoader>();
+        if (loader is null)
+        {
+            effectiveLoader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        }
+
+        var service = new PlaylistService(effectiveLoader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
+        _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([SportUri]);
+        _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(true);
+        return new ChannelsViewModel(new ChannelsViewModelDependencies(
+            service,
+            _playlistStore,
+            _favouriteStore,
+            _historyStore,
+            _player,
+            _appSettingsStore,
+            NullLogger<ChannelsViewModel>.Instance));
+    }
+
+    [Fact]
+    public async Task Should_FilterBySearchText_When_SearchTextIsSet()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.SearchText = "news";
+
+        viewModel.VisibleChannels.Should().HaveCount(1);
+        viewModel.VisibleChannels[0].Title.Should().Be("News One");
+    }
+
+    [Fact]
+    public async Task Should_FilterByGroup_When_GroupIsSelected()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.SelectedGroup = "Sports";
+
+        viewModel.VisibleChannels.Should().HaveCount(1);
+        viewModel.VisibleChannels[0].Title.Should().Be("Sport One");
+    }
+
+    [Fact]
+    public async Task Should_ShowOnlyFavourites_When_ShowFavouritesOnlyIsTrue()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.ShowFavouritesOnly = true;
+
+        viewModel.VisibleChannels.Should().HaveCount(1);
+        viewModel.VisibleChannels[0].Title.Should().Be("Sport One");
+    }
+
+    [Fact]
+    public async Task Should_FilterByMovieKind_When_FilterKindIsMovie()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.FilterKind = DomainContentKind.Movie;
+
+        viewModel.VisibleChannels.Should().HaveCount(1);
+        viewModel.VisibleChannels[0].Title.Should().Be("Movie One");
+    }
+
+    [Fact]
+    public async Task Should_AddFavourite_When_ToggleFavouriteIsInvokedOnNonFavourite()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+
+        await viewModel.ToggleFavouriteCommand.ExecuteAsync(channel);
+
+        channel.IsFavourite.Should().BeTrue();
+        await _favouriteStore.Received(1).AddAsync(NewsUri, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_RemoveFavourite_When_ToggleFavouriteIsInvokedOnFavourite()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels.First(item => item.Title == "Sport One");
+
+        await viewModel.ToggleFavouriteCommand.ExecuteAsync(channel);
+
+        channel.IsFavourite.Should().BeFalse();
+        await _favouriteStore.Received(1).RemoveAsync(SportUri, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_PlayChannelAndRecordHistory_When_ChannelIsSelected()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+
+        viewModel.SelectedChannel = channel;
+        await WaitUntilAsync(() => _player.CurrentChannel is not null);
+
+        _player.CurrentChannel.Should().Be(channel);
+        await _historyStore.Received(1).AddAsync(NewsUri, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_ResetFilters_When_EnteringFavouritesTabAndResetIsEnabled()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        viewModel.SearchText = "news";
+
+        await viewModel.EnterFavouritesTabAsync(TestContext.Current.CancellationToken);
+
+        viewModel.SearchText.Should().BeEmpty();
+        viewModel.ShowFavouritesOnly.Should().BeTrue();
+        viewModel.VisibleChannels.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task Should_PreserveFilters_When_EnteringFavouritesTabAndResetIsDisabled()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(false);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        viewModel.SearchText = "sport";
+
+        await viewModel.EnterFavouritesTabAsync(TestContext.Current.CancellationToken);
+
+        viewModel.SearchText.Should().Be("sport");
+        viewModel.ShowFavouritesOnly.Should().BeTrue();
+        viewModel.VisibleChannels.Should().HaveCount(1);
+        viewModel.VisibleChannels[0].Title.Should().Be("Sport One");
+    }
+
+    [Fact]
+    public async Task Should_SetErrorMessage_When_PlaylistLoadThrows()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<ParsedPlaylist>(new InvalidOperationException("boom")));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.ErrorMessage.Should().NotBeNull();
+    }
+
+    // Bounded condition polling for the fire-and-forget selection path:
+    // no wall-clock waits, the loop only yields until the task completes.
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        for (int i = 0; i < 100 && !condition(); i++)
+        {
+            await Task.Yield();
+        }
+    }
+}

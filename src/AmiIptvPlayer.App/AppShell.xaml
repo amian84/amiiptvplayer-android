@@ -17,8 +17,8 @@
     <ShellContent Title="Películas"
                   Route="MoviesPage"
                   ContentTemplate="{DataTemplate views:MoviesPage}" />
-    <ShellContent Title="Perfil"
-                  Route="ProfilePage"
-                  ContentTemplate="{DataTemplate views:ProfilePage}" />
+    <ShellContent Title="Ajustes"
+                  Route="SettingsPage"
+                  ContentTemplate="{DataTemplate views:SettingsPage}" />
   </TabBar>
 </Shell>
