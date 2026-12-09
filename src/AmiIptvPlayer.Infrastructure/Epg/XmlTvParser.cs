@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Xml;
 using System.Xml.Linq;
 using AmiIptvPlayer.Application.Ports;
@@ -9,8 +10,13 @@ namespace AmiIptvPlayer.Infrastructure.Epg;
 // Parses XMLTV documents into domain types. Channel ids are normalized the
 // same way the playlist parser normalizes tvg-ids (trimmed, lower-case), so
 // they match Channel.TvgId without further mapping.
+// Gzip-compressed documents (".xml.gz", e.g. open-epg.com) are detected by
+// their magic bytes (0x1F 0x8B) and decompressed before parsing, so callers
+// do not need to know whether the URL serves plain XML or gzip.
 public sealed class XmlTvParser : IXmlTvParser
 {
+    private static readonly byte[] GzipMagicBytes = [0x1F, 0x8B];
+
     private readonly TimeProvider _timeProvider;
 
     public XmlTvParser(TimeProvider timeProvider)
@@ -27,7 +33,8 @@ public sealed class XmlTvParser : IXmlTvParser
         XDocument document;
         try
         {
-            document = XDocument.Load(xmlStream);
+            using Stream readableStream = GetReadableStream(xmlStream);
+            document = XDocument.Load(readableStream);
         }
         catch (XmlException ex)
         {
@@ -61,6 +68,32 @@ public sealed class XmlTvParser : IXmlTvParser
                 group => (IReadOnlyList<EpgProgramme>)group.OrderBy(programme => programme.Start).ToList());
 
         return new EpgGuide(byChannel, _timeProvider.GetUtcNow());
+    }
+
+    // Detects gzip by its first two bytes and decompresses it; plain XML
+    // passes through untouched. Non-seekable streams (e.g. an HTTP response
+    // stream) are buffered into a MemoryStream first so the magic bytes can
+    // be read without losing them.
+    private static Stream GetReadableStream(Stream xmlStream)
+    {
+        Stream bufferedStream = xmlStream;
+        if (!xmlStream.CanSeek)
+        {
+            var copy = new MemoryStream();
+            xmlStream.CopyTo(copy);
+            copy.Position = 0;
+            bufferedStream = copy;
+        }
+
+        Span<byte> header = stackalloc byte[GzipMagicBytes.Length];
+        int read = bufferedStream.Read(header);
+        bufferedStream.Position = 0;
+        if (read == GzipMagicBytes.Length && header.SequenceEqual(GzipMagicBytes))
+        {
+            return new GZipStream(bufferedStream, CompressionMode.Decompress, leaveOpen: false);
+        }
+
+        return bufferedStream;
     }
 
     private static EpgProgramme? ParseProgramme(XElement element)

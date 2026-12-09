@@ -47,7 +47,9 @@
 - EPG (XMLTV): `IEpgService` / `IXmlTvParser` / `IEpgGuideStore` en
   Application/Infrastructure; la URL se guarda en Ajustes
   (`SettingsViewModel`: guardar carga la guía, refrescar la vuelve a
-  descargar). Si la lista trae `url-tvg` y no hay EPG en caché, se carga
+  descargar). Los documentos `.xml.gz` se detectan por sus magic bytes
+  (0x1F 0x8B) y se descomprimen en `XmlTvParser` antes de parsear, así
+  que valen URLs `.xml` y `.xml.gz` (p. ej. open-epg.com/spain.xml.gz). Si la lista trae `url-tvg` y no hay EPG en caché, se carga
   de ahí al cargar la lista. Sin EPG, cada canal muestra "Sin EPG —
   configúrala en Ajustes."; con EPG pero sin programa para el canal,
   "EPG no disponible para este canal.". El botón "ⓘ" de cada canal abre

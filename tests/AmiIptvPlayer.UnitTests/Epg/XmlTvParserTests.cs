@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Infrastructure.Epg;
@@ -156,10 +157,72 @@ public sealed class XmlTvParserTests
         act.Should().Throw<InvalidDataException>();
     }
 
+    [Fact]
+    public void Should_ParseProgrammes_When_XmlIsGzipped()
+    {
+        var parser = new XmlTvParser(new FixedTimeProvider(FixedNow));
+
+        EpgGuide guide = ParseGzipped(parser, SampleXmlTv);
+
+        guide.GetProgrammes("news.one").Should().HaveCount(2);
+        guide.GetProgrammes("news.one")[0].Title.Should().Be("Evening News");
+    }
+
+    [Fact]
+    public void Should_ParseProgrammes_When_GzippedStreamIsNotSeekable()
+    {
+        var parser = new XmlTvParser(new FixedTimeProvider(FixedNow));
+
+        using var gzipped = new MemoryStream();
+        using (var gzip = new GZipStream(gzipped, CompressionMode.Compress, leaveOpen: true))
+        {
+            gzip.Write(Encoding.UTF8.GetBytes(SampleXmlTv));
+        }
+
+        gzipped.Position = 0;
+        EpgGuide guide = parser.Parse(new NonSeekableStream(gzipped), CancellationToken.None);
+
+        guide.GetProgrammes("news.one").Should().HaveCount(2);
+        guide.GetProgrammes("news.one")[0].Title.Should().Be("Evening News");
+    }
+
     private static EpgGuide Parse(XmlTvParser parser, string xml)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         return parser.Parse(stream, CancellationToken.None);
+    }
+
+    private static EpgGuide ParseGzipped(XmlTvParser parser, string xml)
+    {
+        using var gzipped = new MemoryStream();
+        using (var gzip = new GZipStream(gzipped, CompressionMode.Compress, leaveOpen: true))
+        {
+            gzip.Write(Encoding.UTF8.GetBytes(xml));
+        }
+
+        gzipped.Position = 0;
+        return parser.Parse(gzipped, CancellationToken.None);
+    }
+
+    private sealed class NonSeekableStream : Stream
+    {
+        private readonly Stream _inner;
+
+        public NonSeekableStream(Stream inner)
+        {
+            _inner = inner;
+        }
+
+        public override bool CanRead => _inner.CanRead;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => _inner.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private sealed class FixedTimeProvider : TimeProvider
