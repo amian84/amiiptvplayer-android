@@ -1,11 +1,14 @@
+using System.Net.Http;
 using AmiIptvPlayer.Application.DependencyInjection;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Domain.Models;
+using AmiIptvPlayer.Infrastructure.Epg;
 using AmiIptvPlayer.Infrastructure.Persistence;
 using AmiIptvPlayer.Infrastructure.Playlists;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Logging;
 
 namespace AmiIptvPlayer.Infrastructure.DependencyInjection;
 
@@ -31,6 +34,20 @@ public static class InfrastructureExtensions
             new ThemeStore(new JsonFileStore<ThemeChoice>(LocalFilePath("theme.json"))));
         services.AddSingleton<IHistoryStore>(_ =>
             new HistoryStore(new JsonFileStore<List<string>>(LocalFilePath("history.json"))));
+        services.AddHttpClient("Epg").AddStandardResilienceHandler(handler =>
+        {
+            handler.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(30);
+        });
+        services.AddSingleton<IXmlTvParser, XmlTvParser>();
+        services.AddSingleton<IEpgGuideStore>(_ =>
+            new EpgGuideStore(new JsonFileStore<EpgGuideFile>(LocalFilePath("epg.json"))));
+        services.AddSingleton<IEpgService>(provider =>
+            new EpgService(
+                provider.GetRequiredService<IHttpClientFactory>(),
+                provider.GetRequiredService<IXmlTvParser>(),
+                provider.GetRequiredService<IEpgGuideStore>(),
+                new JsonFileStore<string>(LocalFilePath("epg-url.json")),
+                provider.GetRequiredService<ILogger<EpgService>>()));
         return services;
     }
 
