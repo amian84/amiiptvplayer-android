@@ -80,6 +80,58 @@ public sealed class ChannelsViewModelTests
 
         viewModel.VisibleChannels.Should().HaveCount(1);
         viewModel.VisibleChannels[0].Title.Should().Be("Sport One");
+        viewModel.SelectedGroupName.Should().Be("Sports");
+    }
+
+    [Fact]
+    public async Task Should_ListTodosFirst_When_PlaylistIsLoaded()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.GroupNames.Should().ContainInOrder("Todos", "News", "Movies", "Sports");
+        viewModel.SelectedGroupName.Should().Be("Todos");
+        viewModel.SelectedGroup.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_FilterByGroup_When_SelectedGroupNameIsSet()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.SelectedGroupName = "Sports";
+
+        viewModel.SelectedGroup.Should().Be("Sports");
+        viewModel.VisibleChannels.Should().HaveCount(1);
+        viewModel.VisibleChannels[0].Title.Should().Be("Sport One");
+    }
+
+    [Fact]
+    public async Task Should_ShowAllChannels_When_SelectedGroupNameIsTodos()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        viewModel.SelectedGroupName = "Sports";
+
+        viewModel.SelectedGroupName = "Todos";
+
+        viewModel.SelectedGroup.Should().BeNull();
+        viewModel.VisibleChannels.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Should_ReturnToTodos_When_ResetFilterIsCalled()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        viewModel.SelectedGroupName = "Sports";
+
+        viewModel.ResetFilter();
+
+        viewModel.SelectedGroupName.Should().Be("Todos");
+        viewModel.SelectedGroup.Should().BeNull();
+        viewModel.VisibleChannels.Should().HaveCount(3);
     }
 
     [Fact]

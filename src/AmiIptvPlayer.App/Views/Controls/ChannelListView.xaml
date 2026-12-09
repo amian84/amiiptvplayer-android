@@ -8,26 +8,10 @@
     <SearchBar Grid.Row="0"
                Placeholder="Buscar canales"
                Text="{Binding SearchText}" />
-    <FlexLayout Grid.Row="1"
-                Wrap="Wrap"
-                Direction="Row"
-                AlignItems="Start">
-      <Button Text="Todos"
-              Command="{Binding SelectGroupCommand}"
-              CommandParameter="{x:Null}"
-              Margin="0,0,6,6" />
-      <BindableLayout.ItemsSource>
-        <Binding Path="Groups" />
-      </BindableLayout.ItemsSource>
-      <BindableLayout.ItemTemplate>
-        <DataTemplate x:DataType="viewmodels:GroupItemViewModel">
-          <Button Text="{Binding Name}"
-                  Command="{Binding SelectCommand}"
-                  CommandParameter="{Binding Name}"
-                  Margin="0,0,6,6" />
-        </DataTemplate>
-      </BindableLayout.ItemTemplate>
-    </FlexLayout>
+    <Picker Grid.Row="1"
+            Title="Grupo"
+            ItemsSource="{Binding GroupNames}"
+            SelectedItem="{Binding SelectedGroupName}" />
     <ActivityIndicator Grid.Row="2"
                        IsRunning="{Binding IsBusy}"
                        IsVisible="{Binding IsBusy}" />
