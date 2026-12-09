@@ -74,6 +74,20 @@ public sealed class ThemeServiceTests
     }
 
     [Fact]
+    public async Task Should_NormalizeCustomHexToNull_When_PresetIsNotCustom()
+    {
+        IThemeStore store = Substitute.For<IThemeStore>();
+        IThemeApplier applier = Substitute.For<IThemeApplier>();
+        ThemeService service = CreateService(store, applier);
+
+        Result<ThemeChoice> result = await service.ApplyAsync(new ThemeChoice(ThemePreset.Blue, "#FF0000", true), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.CustomHex.Should().BeNull();
+        result.Value.AccentHex.Should().Be("#3B82F6");
+    }
+
+    [Fact]
     public async Task Should_ReturnDefault_When_NoThemeIsStored()
     {
         IThemeStore store = Substitute.For<IThemeStore>();
