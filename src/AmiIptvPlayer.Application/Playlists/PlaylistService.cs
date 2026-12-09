@@ -1,0 +1,152 @@
+using AmiIptvPlayer.Application.Options;
+using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Errors;
+using AmiIptvPlayer.Domain.Models;
+using AmiIptvPlayer.Domain.Results;
+using Microsoft.Extensions.Logging;
+
+namespace AmiIptvPlayer.Application.Playlists;
+
+public sealed partial class PlaylistService
+{
+    private readonly IPlaylistLoader _loader;
+    private readonly PlaylistOptions _options;
+    private readonly ILogger<PlaylistService> _logger;
+
+    public PlaylistService(IPlaylistLoader loader, PlaylistOptions options, ILogger<PlaylistService> logger)
+    {
+        ArgumentNullException.ThrowIfNull(loader);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(logger);
+        _loader = loader;
+        _options = options;
+        _logger = logger;
+    }
+
+    public Task<Result<Playlist>> LoadAsync(Uri playlistUri, CancellationToken cancellationToken) =>
+        LoadCoreAsync(playlistUri, _options.DefaultUserAgent, cancellationToken);
+
+    public Task<Result<Playlist>> LoadSavedAsync(SavedPlaylist playlist, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(playlist);
+        return LoadCoreAsync(playlist.Url, playlist.UserAgent, cancellationToken);
+    }
+
+    private async Task<Result<Playlist>> LoadCoreAsync(Uri playlistUri, string userAgent, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(playlistUri);
+        ArgumentException.ThrowIfNullOrWhiteSpace(userAgent);
+
+        if (!playlistUri.IsAbsoluteUri)
+        {
+            return Result.Failure<Playlist>(PlaylistErrors.InvalidUrl);
+        }
+
+        try
+        {
+            ParsedPlaylist parsed = await _loader.LoadAsync(playlistUri, userAgent, cancellationToken);
+            return Result.Success(Map(parsed, playlistUri));
+        }
+        catch (InvalidPlaylistFormatException ex)
+        {
+            LogInvalidPlaylist(_logger, playlistUri.Host, ex);
+            return Result.Failure<Playlist>(PlaylistErrors.InvalidFormat(ex.Message));
+        }
+        catch (HttpRequestException ex)
+        {
+            LogDownloadFailed(_logger, playlistUri.Host, ex);
+            return Result.Failure<Playlist>(PlaylistErrors.DownloadFailed(ex.Message));
+        }
+        catch (OperationCanceledException ex)
+        {
+            LogLoadCancelled(_logger, playlistUri.Host, ex);
+            return cancellationToken.IsCancellationRequested
+                ? Result.Failure<Playlist>(PlaylistErrors.Cancelled)
+                : Result.Failure<Playlist>(PlaylistErrors.DownloadFailed("The request timed out."));
+        }
+        catch (UriFormatException ex)
+        {
+            LogInvalidPlaylist(_logger, playlistUri.Host, ex);
+            return Result.Failure<Playlist>(PlaylistErrors.InvalidFormat(ex.Message));
+        }
+        catch (ArgumentException ex)
+        {
+            LogInvalidPlaylist(_logger, playlistUri.Host, ex);
+            return Result.Failure<Playlist>(PlaylistErrors.InvalidFormat(ex.Message));
+        }
+    }
+
+    public async Task<Result<Playlist>> LoadFromTextAsync(string text, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        try
+        {
+            ParsedPlaylist parsed = await _loader.LoadFromTextAsync(text, cancellationToken);
+            return Result.Success(Map(parsed, null));
+        }
+        catch (InvalidPlaylistFormatException ex)
+        {
+            LogInvalidTextPlaylist(_logger, ex);
+            return Result.Failure<Playlist>(PlaylistErrors.InvalidFormat(ex.Message));
+        }
+        catch (OperationCanceledException ex)
+        {
+            LogTextLoadCancelled(_logger, ex);
+            return Result.Failure<Playlist>(PlaylistErrors.Cancelled);
+        }
+        catch (UriFormatException ex)
+        {
+            LogInvalidTextPlaylist(_logger, ex);
+            return Result.Failure<Playlist>(PlaylistErrors.InvalidFormat(ex.Message));
+        }
+        catch (ArgumentException ex)
+        {
+            LogInvalidTextPlaylist(_logger, ex);
+            return Result.Failure<Playlist>(PlaylistErrors.InvalidFormat(ex.Message));
+        }
+    }
+
+    private static Playlist Map(ParsedPlaylist parsed, Uri? baseUri)
+    {
+        var channels = parsed.Entries
+            .Select(entry => MapEntry(entry, baseUri))
+            .ToList();
+
+        return new Playlist(channels, parsed.Groups, parsed.EpgUrl);
+    }
+
+    private static Channel MapEntry(ParsedPlaylistEntry entry, Uri? baseUri)
+    {
+        Uri streamUrl = entry.Url.IsAbsoluteUri || baseUri is null
+            ? entry.Url
+            : new Uri(baseUri, entry.Url);
+
+        return new Channel(
+            entry.Number,
+            entry.Title,
+            streamUrl,
+            entry.LogoUrl,
+            entry.Group,
+            entry.Kind,
+            entry.TvgId,
+            entry.Duration);
+    }
+
+    // Only the host is logged: playlist URLs can carry credentials
+    // (Xtream user/password or signed URLs) in their userinfo or query.
+    [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Playlist {PlaylistHost} is not a valid M3U playlist")]
+    private static partial void LogInvalidPlaylist(ILogger logger, string playlistHost, Exception exception);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Playlist {PlaylistHost} could not be downloaded")]
+    private static partial void LogDownloadFailed(ILogger logger, string playlistHost, Exception exception);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "Playlist {PlaylistHost} load was cancelled")]
+    private static partial void LogLoadCancelled(ILogger logger, string playlistHost, Exception exception);
+
+    [LoggerMessage(EventId = 4, Level = LogLevel.Warning, Message = "The provided text is not a valid M3U playlist")]
+    private static partial void LogInvalidTextPlaylist(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 5, Level = LogLevel.Warning, Message = "Playlist load from text was cancelled")]
+    private static partial void LogTextLoadCancelled(ILogger logger, Exception exception);
+}

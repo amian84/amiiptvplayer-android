@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
+             x:Class="AmiIptvPlayer.App.Views.Controls.ChannelListView"
+             x:DataType="viewmodels:ChannelsViewModel">
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Padding="12" RowSpacing="8">
+    <SearchBar Grid.Row="0"
+               Placeholder="Buscar canales"
+               Text="{Binding SearchText}" />
+    <FlexLayout Grid.Row="1"
+                Wrap="Wrap"
+                Direction="Row"
+                AlignItems="Start">
+      <Button Text="Todos"
+              Command="{Binding SelectGroupCommand}"
+              CommandParameter="{x:Null}"
+              Margin="0,0,6,6" />
+      <BindableLayout.ItemsSource>
+        <Binding Path="Groups" />
+      </BindableLayout.ItemsSource>
+      <BindableLayout.ItemTemplate>
+        <DataTemplate x:DataType="viewmodels:GroupItemViewModel">
+          <Button Text="{Binding Name}"
+                  Command="{Binding SelectCommand}"
+                  CommandParameter="{Binding Name}"
+                  Margin="0,0,6,6" />
+        </DataTemplate>
+      </BindableLayout.ItemTemplate>
+    </FlexLayout>
+    <ActivityIndicator Grid.Row="2"
+                       IsRunning="{Binding IsBusy}"
+                       IsVisible="{Binding IsBusy}" />
+    <CollectionView Grid.Row="3"
+                    ItemsSource="{Binding VisibleChannels}"
+                    SelectedItem="{Binding SelectedChannel}"
+                    SelectionMode="Single">
+      <CollectionView.EmptyView>
+        <Label Text="No hay canales todavía. Añade una lista para empezar."
+               HorizontalOptions="Center"
+               VerticalOptions="Center" />
+      </CollectionView.EmptyView>
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="viewmodels:ChannelItemViewModel">
+          <Border Padding="10"
+                  Margin="0,0,0,8"
+                  BackgroundColor="{DynamicResource CardBackgroundColor}"
+                  StrokeShape="RoundRectangle 12,12,12,12">
+            <Grid ColumnDefinitions="48,*,Auto,Auto" ColumnSpacing="10">
+              <Image Grid.Column="0"
+                     Source="{Binding LogoUrl}"
+                     HeightRequest="48"
+                     WidthRequest="48"
+                     Aspect="AspectFit" />
+              <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                <Label Text="{Binding Title}" FontAttributes="Bold" />
+                <Label Text="{Binding Group}" TextColor="{DynamicResource SecondaryTextColor}" FontSize="12" />
+                <Label Text="{Binding KindLabel}" TextColor="{DynamicResource SecondaryTextColor}" FontSize="12" />
+              </VerticalStackLayout>
+              <Label Grid.Column="2"
+                     Text="EN VIVO"
+                     IsVisible="{Binding IsLive}"
+                     BackgroundColor="{DynamicResource LiveBadgeColor}"
+                     TextColor="White"
+                     FontSize="11"
+                     FontAttributes="Bold"
+                     Padding="6,3"
+                     VerticalOptions="Center" />
+              <Button Grid.Column="3"
+                      Text="★"
+                      Command="{Binding ToggleFavouriteCommand}"
+                      CommandParameter="{Binding .}"
+                      BackgroundColor="Transparent"
+                      TextColor="{DynamicResource AccentColor}"
+                      Padding="6"
+                      VerticalOptions="Center" />
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
+    <Label Grid.Row="4"
+           Text="{Binding ErrorMessage}"
+           TextColor="{DynamicResource LiveBadgeColor}">
+      <Label.Triggers>
+        <DataTrigger TargetType="Label" Binding="{Binding ErrorMessage}" Value="{x:Null}">
+          <Setter Property="IsVisible" Value="False" />
+        </DataTrigger>
+      </Label.Triggers>
+    </Label>
+    <VerticalStackLayout Grid.Row="5"
+                         IsVisible="{Binding HasNoPlaylist}"
+                         Spacing="8">
+      <Label Text="Todavía no tienes ninguna lista. Añade una lista M3U para ver los canales." />
+      <Button Text="Añadir lista"
+              Command="{Binding GoToAddPlaylistCommand}" />
+    </VerticalStackLayout>
+  </Grid>
+</ContentView>

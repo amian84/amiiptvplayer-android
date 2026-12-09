@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>AmiIptvPlayer.UnitTests</AssemblyName>
+    <RootNamespace>AmiIptvPlayer.UnitTests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- Tests run in-process with Microsoft.Testing.Platform (no VSTest testhost). -->
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+    <!-- CA1707: test names use the mandated Should_<Outcome>_When_<Condition> convention. -->
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AmiIptvPlayer.Application\AmiIptvPlayer.Application.csproj" />
+    <ProjectReference Include="..\..\src\AmiIptvPlayer.Infrastructure\AmiIptvPlayer.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The view-models live in the MAUI head (net10.0-android) and cannot be
+    project-referenced from this net10.0 test host. Their sources are compiled
+    here, linked, against the net10.0 targets of the MAUI packages, so the
+    same files are tested. They navigate by Shell route name, never by page
+    type, which keeps them free of the Views assembly. -->
+    <Compile Include="..\..\src\AmiIptvPlayer.App\ViewModels\**\*.cs" Link="Linked\ViewModels\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\AmiIptvPlayer.App\Services\SafeFireAndForget.cs" Link="Linked\Services\SafeFireAndForget.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="AmiIptvParser" />
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="CommunityToolkit.Maui.MediaElement" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.Http" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Maui.Controls.Core" />
+    <PackageReference Include="Microsoft.Maui.Essentials" />
+    <PackageReference Include="Microsoft.Testing.Platform" />
+    <PackageReference Include="NSubstitute" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+</Project>

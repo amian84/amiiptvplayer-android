@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>AmiIptvPlayer.Infrastructure</AssemblyName>
+    <RootNamespace>AmiIptvPlayer.Infrastructure</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AmiIptvPlayer.Application\AmiIptvPlayer.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="AmiIptvParser" />
+    <PackageReference Include="Microsoft.Extensions.Http" />
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+</Project>
