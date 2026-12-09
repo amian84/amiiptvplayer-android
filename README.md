@@ -64,7 +64,8 @@ tests/
 - **Reproductor:** `MediaElement` a pantalla completa con la lista de canales.
 - **Añadir lista:** URL M3U, User-Agent, timeout y actualización al iniciar;
   listas guardadas en local.
-- **Perfil:** nombre, estadísticas (canales, favoritos, historial), menú.
+- **Ajustes:** estadísticas (canales, favoritos, historial), listas guardadas,
+  ajuste «Restablecer filtros al cambiar de pestaña» y menú.
 - **Temas:** modo oscuro/claro, 6 colores de acento predefinidos
   (verde azulado, azul, morado, rojo, naranja, verde) y color personalizado
   con paleta y código hex. La elección se guarda en local y se aplica al
@@ -89,8 +90,6 @@ repositorio de trabajo) sobre los archivos tocados.
   global de las opciones.
 - La lista de canales en horizontal del reproductor está en vertical en esta
   versión; el panel lateral en apaisado es trabajo pendiente.
-- No hay pruebas de los almacenamientos JSON locales: `JsonFileStore`
-  escribe bajo `LocalApplicationData` y aún no acepta una ruta inyectable.
 
 ## Licencia
 
