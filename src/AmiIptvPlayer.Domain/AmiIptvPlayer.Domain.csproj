@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>AmiIptvPlayer.Domain</AssemblyName>
+    <RootNamespace>AmiIptvPlayer.Domain</RootNamespace>
+  </PropertyGroup>
+</Project>

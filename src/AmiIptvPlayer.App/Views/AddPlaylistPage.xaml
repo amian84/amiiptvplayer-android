@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
+             x:Class="AmiIptvPlayer.App.Views.AddPlaylistPage"
+             x:DataType="viewmodels:AddPlaylistViewModel"
+             Title="Añadir lista">
+  <ScrollView>
+    <VerticalStackLayout Padding="16" Spacing="12">
+      <Label Text="Añadir lista" FontSize="22" FontAttributes="Bold" />
+      <Label Text="URL de la lista M3U" />
+      <Entry Placeholder="https://example.com/playlist.m3u"
+             Text="{Binding PlaylistUrl}"
+             Keyboard="Url" />
+      <Label Text="Nombre (opcional)" />
+      <Entry Placeholder="Mi lista"
+             Text="{Binding PlaylistName}" />
+      <Label Text="User-Agent" />
+      <Entry Text="{Binding UserAgent}" />
+      <Label Text="Timeout (segundos)" />
+      <Entry Text="{Binding TimeoutSeconds}"
+             Keyboard="Numeric" />
+      <HorizontalStackLayout Spacing="8" VerticalOptions="Center">
+        <Label Text="Actualizar al iniciar" VerticalOptions="Center" />
+        <Switch IsToggled="{Binding RefreshOnStart}" />
+      </HorizontalStackLayout>
+      <Button Text="Cargar lista"
+              Command="{Binding SaveAndLoadCommand}" />
+      <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
+      <Label Text="{Binding StatusMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
+      <Label Text="Listas guardadas" FontSize="18" FontAttributes="Bold" />
+      <CollectionView ItemsSource="{Binding SavedPlaylists}" SelectionMode="None">
+        <CollectionView.ItemTemplate>
+          <DataTemplate x:DataType="viewmodels:SavedPlaylistItemViewModel">
+            <Border Padding="10"
+                    Margin="0,0,0,8"
+                    BackgroundColor="{DynamicResource CardBackgroundColor}"
+                    StrokeShape="RoundRectangle 12,12,12,12">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                  <Label Text="{Binding Name}" FontAttributes="Bold" />
+                  <Label Text="{Binding Url}" TextColor="{DynamicResource SecondaryTextColor}" FontSize="12" />
+                </VerticalStackLayout>
+                <Button Grid.Column="1"
+                        Text="Activa"
+                        Command="{Binding SetActiveCommand}"
+                        CommandParameter="{Binding SavedPlaylist}"
+                        Padding="8,4" />
+                <Button Grid.Column="2"
+                        Text="Borrar"
+                        Command="{Binding DeleteCommand}"
+                        CommandParameter="{Binding SavedPlaylist}"
+                        BackgroundColor="{DynamicResource LiveBadgeColor}"
+                        Padding="8,4" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </CollectionView.ItemTemplate>
+      </CollectionView>
+    </VerticalStackLayout>
+  </ScrollView>
+</ContentPage>
