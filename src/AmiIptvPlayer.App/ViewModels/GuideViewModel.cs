@@ -18,6 +18,11 @@ public sealed partial class GuideViewModel : ObservableObject
     private readonly ILogger<GuideViewModel> _logger;
     private bool _initialized;
 
+    // Igual que en ChannelsViewModel: mientras se navega al reproductor,
+    // un segundo toque se ignora para no apilar dos PlayerPage con dos
+    // MediaElement sonando a la vez. Se libera en finally.
+    private bool _navigatingToPlayer;
+
     public GuideViewModel(
         ChannelsViewModel channelsViewModel,
         IEpgService epgService,
@@ -96,6 +101,9 @@ public sealed partial class GuideViewModel : ObservableObject
         StatusMessage = "Cargando guía…";
         try
         {
+            // Cede una vez para que el spinner se pinte aunque la guía
+            // ya esté cacheada y la reconstrucción sea instantánea.
+            await Task.Yield();
             await _channelsViewModel.InitializeAsync(cancellationToken);
             GroupNames.Clear();
             foreach (string group in _channelsViewModel.GroupNames)
@@ -216,6 +224,12 @@ public sealed partial class GuideViewModel : ObservableObject
             return;
         }
 
+        if (_navigatingToPlayer)
+        {
+            return;
+        }
+
+        _navigatingToPlayer = true;
         try
         {
             ChannelItemViewModel channel = SelectedProgramme.Channel;
@@ -226,6 +240,10 @@ public sealed partial class GuideViewModel : ObservableObject
         {
             StatusMessage = "The channel could not be played.";
             LogPlayFailed(ex);
+        }
+        finally
+        {
+            _navigatingToPlayer = false;
         }
     }
 

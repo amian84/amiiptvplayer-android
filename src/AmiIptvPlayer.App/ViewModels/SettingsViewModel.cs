@@ -65,6 +65,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     private string? _statusMessage;
 
     [ObservableProperty]
+    private bool _isBusy;
+
+    [ObservableProperty]
     private string _appVersion = string.Empty;
 
     // EPG: URL configurable por el usuario (url-tvg). Al guardarla se
@@ -88,8 +91,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task LoadAsync(CancellationToken cancellationToken)
     {
+        // Ajustes es una vista ligera, pero el spinner se ve igualmente
+        // al aparecer: se activa y se cede una vez antes de cargar.
+        IsBusy = true;
         try
         {
+            await Task.Yield();
             bool resetFilters = await _appSettingsStore.GetResetFiltersOnTabChangeAsync(cancellationToken);
             bool hideSeparators = await _appSettingsStore.GetHideSeparatorsAsync(cancellationToken);
             bool groupChannels = await _appSettingsStore.GetGroupChannelsAsync(cancellationToken);
@@ -131,6 +138,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             StatusMessage = "The settings could not be loaded.";
             LogLoadFailed(ex);
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 

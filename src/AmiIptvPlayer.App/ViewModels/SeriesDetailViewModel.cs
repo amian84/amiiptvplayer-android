@@ -38,6 +38,9 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
     [ObservableProperty]
     private string _summary = string.Empty;
 
+    [ObservableProperty]
+    private bool _isBusy;
+
     public ObservableCollection<SeriesSeasonViewModel> Seasons { get; } = [];
 
     public bool HasNoSeasons => Seasons.Count == 0;
@@ -45,6 +48,23 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
     // Resumen "N episodios · M temporadas", con singular cuando toca.
     public static string BuildSummary(int episodeCount, int seasonCount) =>
         $"{episodeCount} {(episodeCount == 1 ? "episodio" : "episodios")} · {seasonCount} {(seasonCount == 1 ? "temporada" : "temporadas")}";
+
+    // Entrada con spinner al navegar al detalle: se activa y se cede
+    // una vez para que se pinte aunque la serie ya esté en memoria;
+    // al terminar se baja siempre.
+    public async Task LoadSeriesAsync(string? seriesKey)
+    {
+        IsBusy = true;
+        try
+        {
+            await Task.Yield();
+            LoadSeries(seriesKey);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
 
     public void LoadSeries(string? seriesKey)
     {

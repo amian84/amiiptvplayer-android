@@ -61,6 +61,13 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // filtro: ResetFilter aplica una sola vez al final.
     private bool _suppressFilterApply;
 
+    // Mientras se navega al reproductor, un segundo toque (en otro canal,
+    // en «Pantalla completa» o en la ficha) se ignora: sin este guard dos
+    // GoToAsync concurrentes apilan dos PlayerPage, cada una con su propio
+    // MediaElement sonando a la vez. Se libera en finally, también cuando
+    // la navegación falla.
+    private bool _navigatingToPlayer;
+
     public ChannelsViewModel(ChannelsViewModelDependencies dependencies)
     {
         ArgumentNullException.ThrowIfNull(dependencies);
@@ -175,93 +182,112 @@ public sealed partial class ChannelsViewModel : ObservableObject
         await InitializeAsync(cancellationToken);
     }
 
-    public async Task EnterHomeTabAsync(CancellationToken cancellationToken = default)
+    public Task EnterHomeTabAsync(CancellationToken cancellationToken = default) =>
+        EnterTabAsync(async token =>
+        {
+            if (await RefreshDisplaySettingsAsync(token))
+            {
+                BuildHomeCarousels();
+                BuildSections();
+            }
+
+            if (await ShouldResetFiltersAsync(token))
+            {
+                ResetFilter();
+            }
+
+            FilterKind = null;
+            ShowFavouritesOnly = false;
+        }, cancellationToken);
+
+    public Task EnterChannelsTabAsync(CancellationToken cancellationToken = default) =>
+        EnterTabAsync(async token =>
+        {
+            if (await RefreshDisplaySettingsAsync(token))
+            {
+                BuildHomeCarousels();
+                BuildSections();
+            }
+
+            if (await ShouldResetFiltersAsync(token))
+            {
+                ResetFilter();
+            }
+        }, cancellationToken);
+
+    public Task EnterFavouritesTabAsync(CancellationToken cancellationToken = default) =>
+        EnterTabAsync(async token =>
+        {
+            if (await RefreshDisplaySettingsAsync(token))
+            {
+                BuildHomeCarousels();
+                BuildSections();
+            }
+
+            if (await ShouldResetFiltersAsync(token))
+            {
+                ResetFilter();
+            }
+
+            FilterKind = null;
+            ShowFavouritesOnly = true;
+            FavouriteKind = ContentKind.Live;
+        }, cancellationToken);
+
+    public Task EnterMoviesTabAsync(CancellationToken cancellationToken = default) =>
+        EnterTabAsync(async token =>
+        {
+            if (await RefreshDisplaySettingsAsync(token))
+            {
+                BuildHomeCarousels();
+                BuildSections();
+            }
+
+            if (await ShouldResetFiltersAsync(token))
+            {
+                ResetFilter();
+            }
+
+            ShowFavouritesOnly = false;
+            FilterKind = ContentKind.Movie;
+        }, cancellationToken);
+
+    public Task EnterSeriesTabAsync(CancellationToken cancellationToken = default) =>
+        EnterTabAsync(async token =>
+        {
+            if (await RefreshDisplaySettingsAsync(token))
+            {
+                BuildHomeCarousels();
+                BuildSections();
+            }
+
+            if (await ShouldResetFiltersAsync(token))
+            {
+                ResetFilter();
+            }
+
+            ShowFavouritesOnly = false;
+            FilterKind = ContentKind.Episode;
+        }, cancellationToken);
+
+    // Entrada común a cada pestaña: el spinner se activa al aparecer y
+    // se cede una vez para que se pinte aunque la vista ya esté cacheada
+    // e instantánea; al terminar la preparación se baja siempre. Sin
+    // Task.Delay: solo el trabajo real y una cesión.
+    private async Task EnterTabAsync(Func<CancellationToken, Task> prepare, CancellationToken cancellationToken)
     {
-        if (await RefreshDisplaySettingsAsync(cancellationToken))
+        ArgumentNullException.ThrowIfNull(prepare);
+        IsBusy = true;
+        try
         {
-            BuildHomeCarousels();
-            BuildSections();
+            await Task.Yield();
+            await prepare(cancellationToken);
+            await InitializeAsync(cancellationToken);
         }
-
-        if (await ShouldResetFiltersAsync(cancellationToken))
+        finally
         {
-            ResetFilter();
+            IsBusy = false;
         }
-
-        FilterKind = null;
-        ShowFavouritesOnly = false;
-        await InitializeAsync(cancellationToken);
-    }
-
-    public async Task EnterChannelsTabAsync(CancellationToken cancellationToken = default)
-    {
-        if (await RefreshDisplaySettingsAsync(cancellationToken))
-        {
-            BuildHomeCarousels();
-            BuildSections();
-        }
-
-        if (await ShouldResetFiltersAsync(cancellationToken))
-        {
-            ResetFilter();
-        }
-
-        await InitializeAsync(cancellationToken);
-    }
-
-    public async Task EnterFavouritesTabAsync(CancellationToken cancellationToken = default)
-    {
-        if (await RefreshDisplaySettingsAsync(cancellationToken))
-        {
-            BuildHomeCarousels();
-            BuildSections();
-        }
-
-        if (await ShouldResetFiltersAsync(cancellationToken))
-        {
-            ResetFilter();
-        }
-
-        FilterKind = null;
-        ShowFavouritesOnly = true;
-        FavouriteKind = ContentKind.Live;
-        await InitializeAsync(cancellationToken);
-    }
-
-    public async Task EnterMoviesTabAsync(CancellationToken cancellationToken = default)
-    {
-        if (await RefreshDisplaySettingsAsync(cancellationToken))
-        {
-            BuildHomeCarousels();
-            BuildSections();
-        }
-
-        if (await ShouldResetFiltersAsync(cancellationToken))
-        {
-            ResetFilter();
-        }
-
-        ShowFavouritesOnly = false;
-        FilterKind = ContentKind.Movie;
-        await InitializeAsync(cancellationToken);
-    }
-
-    public async Task EnterSeriesTabAsync(CancellationToken cancellationToken = default)
-    {
-        if (await RefreshDisplaySettingsAsync(cancellationToken))
-        {
-            BuildHomeCarousels();
-            BuildSections();
-        }
-
-        if (await ShouldResetFiltersAsync(cancellationToken))
-        {
-            ResetFilter();
-        }
-
-        ShowFavouritesOnly = false;
-        FilterKind = ContentKind.Episode;
-        await InitializeAsync(cancellationToken);
     }
 
     // Restablece el filtro una sola vez: mientras se cambian las
@@ -358,8 +384,17 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     private void BuildHomeCarousels()
     {
+        // «Ahora TV» con la misma agrupación de canales repetidos que
+        // Canales (ChannelGrouping.GroupKey y el ajuste «Agrupar canales
+        // repetidos»): "La 1 HD 1080" y "La 1 HD" son una sola tarjeta y
+        // al clicar sale el popup de variantes, igual que en Canales.
+        // Sin agrupación, cada variante sale suelta, como antes.
+        var nowPlaying = DisplayableItems()
+            .Where(item => item.Channel.Kind is ContentKind.Live)
+            .ToList();
+        nowPlaying = _groupChannels ? GroupItems(nowPlaying) : UngroupItems(nowPlaying);
         NowPlayingItems.Clear();
-        foreach (ChannelItemViewModel item in DisplayableItems().Where(item => item.Channel.Kind is ContentKind.Live).Take(20))
+        foreach (ChannelItemViewModel item in nowPlaying.Take(20))
         {
             NowPlayingItems.Add(item);
         }
@@ -398,6 +433,35 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _hideSeparators
             ? _allChannels.Where(item => !ChannelSeparators.IsSeparator(item.Title))
             : _allChannels;
+
+    // Películas para el «Ver todo» de Cine: todas las de la lista o las
+    // de un grupo, ordenadas alfabéticamente por título (sin distinguir
+    // mayúsculas ni tildes). Comparte el filtrado de Canales: sin el
+    // ajuste de separadores activado, los separadores quedan fuera. El
+    // grupo es el nombre del grupo o "Todos" (null) para todas.
+    public IReadOnlyList<ChannelItemViewModel> GetMoviesSorted(string? groupName)
+    {
+        IEnumerable<ChannelItemViewModel> query = DisplayableItems()
+            .Where(item => item.Channel.Kind is ContentKind.Movie);
+        if (!string.IsNullOrWhiteSpace(groupName) && groupName != AllGroupsLabel)
+        {
+            query = query.Where(item => item.Group == groupName);
+        }
+
+        return query.OrderBy(item => item.Title, TitleSorting.Comparer).ToList();
+    }
+
+    // Grupos que tienen al menos una película, en el orden de la lista
+    // ("Todos" no se incluye aquí: lo añade quien muestra el Picker).
+    public IReadOnlyList<string> MovieGroupNames() =>
+        DisplayableItems()
+            .Where(item => item.Channel.Kind is ContentKind.Movie)
+            .Select(item => item.Group)
+            .OfType<string>()
+            .Where(group => !string.IsNullOrWhiteSpace(group))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(group => GroupNames.IndexOf(group))
+            .ToList();
 
     private static void AddSections(ObservableCollection<ContentSection> sections, List<ChannelItemViewModel> items)
     {
@@ -1259,6 +1323,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private async Task SelectChannelAsync(ChannelItemViewModel channel, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channel);
+        if (_navigatingToPlayer)
+        {
+            return;
+        }
+
+        _navigatingToPlayer = true;
         try
         {
             ChannelItemViewModel? toPlay = await ResolveVariantAsync(channel, cancellationToken);
@@ -1275,6 +1345,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
         {
             ErrorMessage = "The channel could not be played.";
             LogPlayChannelFailed(ex);
+        }
+        finally
+        {
+            _navigatingToPlayer = false;
         }
     }
 
@@ -1358,6 +1432,20 @@ public sealed partial class ChannelsViewModel : ObservableObject
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             ErrorMessage = "The movies page could not be opened.";
+            LogNavigateFailed(ex);
+        }
+    }
+
+    [RelayCommand]
+    private async Task GoToMoviesAllAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Shell.Current.GoToAsync("MoviesAllPage");
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            ErrorMessage = "The movies list could not be opened.";
             LogNavigateFailed(ex);
         }
     }

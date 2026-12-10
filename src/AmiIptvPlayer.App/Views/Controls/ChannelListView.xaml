@@ -45,13 +45,16 @@
                        LineBreakMode="TailTruncation"
                        MaxLines="1" />
                 <Label Text="{Binding Group}" TextColor="{DynamicResource SecondaryTextColor}" FontSize="12" />
-                <Grid ColumnDefinitions="120,*" ColumnSpacing="8" IsVisible="{Binding HasEpgProgramme}">
+                <Grid ColumnDefinitions="160,*" ColumnSpacing="8" IsVisible="{Binding HasEpgProgramme}">
                   <Border Grid.Column="0"
                           BackgroundColor="Black"
                           StrokeShape="RoundRectangle 4,4,4,4"
-                          HeightRequest="72"
-                          WidthRequest="120">
-                    <Image Source="{Binding EpgIconUrl}" Aspect="AspectFill" />
+                          HeightRequest="90"
+                          WidthRequest="160">
+                    <Image Source="{Binding EpgIconUrl}"
+                           HeightRequest="90"
+                           WidthRequest="160"
+                           Aspect="AspectFill" />
                   </Border>
                   <Label Grid.Column="1"
                          Text="{Binding CurrentProgrammeTitle}"

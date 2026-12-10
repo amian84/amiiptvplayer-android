@@ -19,7 +19,12 @@ public static class MauiProgram
         MauiAppBuilder builder = MauiApp.CreateBuilder();
         builder
             .UseMauiApp<App>()
-            .UseMauiCommunityToolkitMediaElement(true);
+            // Sin servicio en primer plano de Android: con true el
+            // MediaElement publica la notificación «Ami IPTV se está
+            // ejecutando» (sesión multimedia de ExoPlayer) aunque no
+            // suene nada. Decisión de David (pauta 21): que no aparezca
+            // en ningún caso, ni reproduciendo ni en pausa.
+            .UseMauiCommunityToolkitMediaElement(false);
 
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure();
@@ -41,6 +46,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<ChannelsViewModel>();
         builder.Services.AddSingleton<PlayerViewModel>();
         builder.Services.AddTransient<SeriesDetailViewModel>();
+        builder.Services.AddTransient<MoviesAllViewModel>();
         builder.Services.AddTransient<GuideViewModel>();
         builder.Services.AddTransient<AddPlaylistViewModel>();
         builder.Services.AddTransient<SettingsViewModel>();
@@ -49,6 +55,7 @@ public static class MauiProgram
         builder.Services.AddTransient<ChannelsPage>();
         builder.Services.AddTransient<FavouritesPage>();
         builder.Services.AddTransient<MoviesPage>();
+        builder.Services.AddTransient<MoviesAllPage>();
         builder.Services.AddTransient<SeriesPage>();
         builder.Services.AddTransient<SeriesDetailPage>();
         builder.Services.AddTransient<GuidePage>();

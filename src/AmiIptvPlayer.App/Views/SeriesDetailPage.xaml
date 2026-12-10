@@ -7,6 +7,14 @@
              Title="{Binding Title}">
   <ScrollView Padding="12">
     <VerticalStackLayout Spacing="12">
+      <VerticalStackLayout Spacing="8"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsBusy}">
+        <ActivityIndicator IsRunning="{Binding IsBusy}" />
+        <Label Text="Cargando serie…"
+               HorizontalOptions="Center"
+               TextColor="{DynamicResource SecondaryTextColor}" />
+      </VerticalStackLayout>
       <HorizontalStackLayout Spacing="12">
         <Border BackgroundColor="Black" StrokeShape="RoundRectangle 8,8,8,8" HeightRequest="170" WidthRequest="120">
           <Image Source="{Binding LogoUrl}" Aspect="AspectFill" />

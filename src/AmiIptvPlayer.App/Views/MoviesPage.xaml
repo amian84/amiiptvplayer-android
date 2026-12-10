@@ -7,6 +7,14 @@
              Title="Cine">
   <ScrollView Padding="12">
     <VerticalStackLayout Spacing="12">
+      <VerticalStackLayout Spacing="8"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsBusy}">
+        <ActivityIndicator IsRunning="{Binding IsBusy}" />
+        <Label Text="Cargando películas…"
+               HorizontalOptions="Center"
+               TextColor="{DynamicResource SecondaryTextColor}" />
+      </VerticalStackLayout>
       <CollectionView x:Name="SectionsView" ItemsSource="{Binding MovieSections}">
         <CollectionView.ItemTemplate>
           <DataTemplate x:DataType="viewmodels:ContentSection">
@@ -41,6 +49,9 @@
              IsVisible="{Binding HasNoMovieSections}"
              TextColor="{DynamicResource SecondaryTextColor}"
              FontSize="12" />
+      <Button Text="Ver todo"
+              Command="{Binding GoToMoviesAllCommand}"
+              HorizontalOptions="Fill" />
       <Label Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
     </VerticalStackLayout>
   </ScrollView>

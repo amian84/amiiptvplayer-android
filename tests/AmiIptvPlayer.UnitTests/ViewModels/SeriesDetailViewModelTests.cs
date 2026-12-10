@@ -118,6 +118,20 @@ public sealed class SeriesDetailViewModelTests
         detail.Seasons.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Should_ShowSpinner_When_LoadingSeriesAsync()
+    {
+        ChannelsViewModel channels = await CreateChannelsViewModelAsync();
+        var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
+
+        Task loading = detail.LoadSeriesAsync(channels.SeriesGroups[0].Key);
+
+        detail.IsBusy.Should().BeTrue();
+        await loading;
+        detail.IsBusy.Should().BeFalse();
+        detail.Title.Should().Be("Sausage Party: Foodtopia");
+    }
+
     [Theory]
     [InlineData(1, 1, "1 episodio · 1 temporada")]
     [InlineData(1, 2, "1 episodio · 2 temporadas")]

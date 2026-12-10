@@ -7,6 +7,14 @@
              Title="Ajustes">
   <ScrollView>
     <VerticalStackLayout Padding="16" Spacing="14" HorizontalOptions="Fill">
+      <VerticalStackLayout Spacing="8"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsBusy}">
+        <ActivityIndicator IsRunning="{Binding IsBusy}" />
+        <Label Text="Cargando ajustes…"
+               HorizontalOptions="Center"
+               TextColor="{DynamicResource SecondaryTextColor}" />
+      </VerticalStackLayout>
       <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
         <Border Grid.Column="0" Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
           <VerticalStackLayout HorizontalOptions="Center">

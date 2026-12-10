@@ -6,8 +6,17 @@
              x:Class="AmiIptvPlayer.App.Views.SeriesPage"
              x:DataType="viewmodels:ChannelsViewModel"
              Title="Series">
-  <Grid RowDefinitions="*,Auto,Auto" Padding="12" RowSpacing="8">
-    <CollectionView Grid.Row="0"
+  <Grid RowDefinitions="Auto,*,Auto,Auto" Padding="12" RowSpacing="8">
+    <VerticalStackLayout Grid.Row="0"
+                         Spacing="8"
+                         HorizontalOptions="Center"
+                         IsVisible="{Binding IsBusy}">
+      <ActivityIndicator IsRunning="{Binding IsBusy}" />
+      <Label Text="Cargando series…"
+             HorizontalOptions="Center"
+             TextColor="{DynamicResource SecondaryTextColor}" />
+    </VerticalStackLayout>
+    <CollectionView Grid.Row="1"
                     ItemsSource="{Binding SeriesGroups}"
                     SelectedItem="{Binding SelectedSeriesGroup}"
                     SelectionMode="Single">
@@ -47,11 +56,11 @@
         </DataTemplate>
       </CollectionView.ItemTemplate>
     </CollectionView>
-    <Label Grid.Row="1"
+    <Label Grid.Row="2"
            Text="Sin series en esta lista. Las carátulas y los nombres son los que trae la lista M3U; sin TMDB no hay valoraciones ni géneros."
            IsVisible="{Binding HasNoSeriesGroups}"
            TextColor="{DynamicResource SecondaryTextColor}"
            FontSize="12" />
-    <Label Grid.Row="2" Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
+    <Label Grid.Row="3" Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
   </Grid>
 </ContentPage>

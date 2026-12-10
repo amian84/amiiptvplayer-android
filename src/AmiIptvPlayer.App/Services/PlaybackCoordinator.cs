@@ -24,6 +24,14 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
             throw new ArgumentOutOfRangeException(nameof(target), target, "Playback requires a target.");
         }
 
+        // El mismo canal ya está sonando en este reproductor: no se
+        // re-emite el cambio (un segundo Play no reinicia el stream ni
+        // deja dos reproducciones; p. ej. doble toque en el mismo canal).
+        if (IsPlaying && ActiveTarget == target && CurrentChannel == channel)
+        {
+            return;
+        }
+
         CurrentChannel = channel;
         ActiveTarget = target;
         IsPlaying = true;

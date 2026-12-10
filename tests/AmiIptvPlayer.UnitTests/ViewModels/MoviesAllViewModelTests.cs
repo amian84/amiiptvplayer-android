@@ -1,0 +1,187 @@
+using AmiIptvPlayer.App.Services;
+using AmiIptvPlayer.App.ViewModels;
+using AmiIptvPlayer.Application.Options;
+using AmiIptvPlayer.Application.Playlists;
+using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Models;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Xunit;
+using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
+
+namespace AmiIptvPlayer.UnitTests.ViewModels;
+
+public sealed class MoviesAllViewModelTests
+{
+    private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+
+    private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
+    private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
+    private readonly IHistoryStore _historyStore = Substitute.For<IHistoryStore>();
+    private readonly IAppSettingsStore _appSettingsStore = Substitute.For<IAppSettingsStore>();
+    private readonly IEpgService _epgService = Substitute.For<IEpgService>();
+    private readonly IEpgMatchStore _epgMatchStore = Substitute.For<IEpgMatchStore>();
+    private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
+    private readonly IChannelVariantPicker _variantPicker = Substitute.For<IChannelVariantPicker>();
+
+    private MoviesAllViewModel CreateViewModel(IPlaylistLoader? loader = null)
+    {
+        IPlaylistLoader effectiveLoader = loader ?? Substitute.For<IPlaylistLoader>();
+        if (loader is null)
+        {
+            effectiveLoader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
+                [
+                    new ParsedPlaylistEntry(1, "Zorro", new Uri("https://example.test/zorro.mp4"), null, "Cine", DomainContentKind.Movie, null, null),
+                    new ParsedPlaylistEntry(2, "Águila", new Uri("https://example.test/aguila.mp4"), null, "Cine", DomainContentKind.Movie, null, null),
+                    new ParsedPlaylistEntry(3, "banana", new Uri("https://example.test/banana.mp4"), null, "Comedia", DomainContentKind.Movie, null, null),
+                    new ParsedPlaylistEntry(4, "Casa", new Uri("https://example.test/casa.mp4"), null, "Comedia", DomainContentKind.Movie, null, null),
+                    new ParsedPlaylistEntry(5, "News One", new Uri("https://example.test/news.m3u8"), null, "News", DomainContentKind.Live, null, null),
+                ],
+                ["Cine", "Comedia", "News"],
+                null));
+        }
+
+        var service = new PlaylistService(effectiveLoader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
+        _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
+        _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
+        _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var playbackCoordinator = new PlaybackCoordinator();
+        var player = new PlayerViewModel(playbackCoordinator, NullLogger<PlayerViewModel>.Instance);
+        var channels = new ChannelsViewModel(new ChannelsViewModelDependencies(
+            service,
+            _playlistStore,
+            _favouriteStore,
+            _historyStore,
+            player,
+            _appSettingsStore,
+            NullLogger<ChannelsViewModel>.Instance,
+            _epgService,
+            _epgMatchStore,
+            TimeProvider.System,
+            _epgDiagnosticsStore,
+            _variantPicker,
+            playbackCoordinator));
+        return new MoviesAllViewModel(channels, NullLogger<MoviesAllViewModel>.Instance);
+    }
+
+    [Fact]
+    public async Task Should_OrderMoviesAlphabetically_When_EnteringAllMovies()
+    {
+        MoviesAllViewModel viewModel = CreateViewModel();
+
+        await viewModel.EnterAsync(TestContext.Current.CancellationToken);
+
+        // En "Todas": orden alfabético sin distinguir mayúsculas ni
+        // tildes; el canal en directo no es una película y queda fuera.
+        viewModel.VisibleMovies.Select(item => item.Title)
+            .Should().ContainInOrder("Águila", "banana", "Casa", "Zorro");
+        viewModel.HasNoMovies.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_OrderMoviesAlphabetically_When_FilteredByGroup()
+    {
+        MoviesAllViewModel viewModel = CreateViewModel();
+        await viewModel.EnterAsync(TestContext.Current.CancellationToken);
+
+        viewModel.SelectedMovieGroupName = "Comedia";
+
+        viewModel.VisibleMovies.Select(item => item.Title).Should().ContainInOrder("banana", "Casa");
+
+        viewModel.SelectedMovieGroupName = "Cine";
+
+        viewModel.VisibleMovies.Select(item => item.Title).Should().ContainInOrder("Águila", "Zorro");
+    }
+
+    [Fact]
+    public async Task Should_ListMovieGroupsWithTodosFirst_When_EnteringAllMovies()
+    {
+        MoviesAllViewModel viewModel = CreateViewModel();
+
+        await viewModel.EnterAsync(TestContext.Current.CancellationToken);
+
+        // Solo los grupos con películas, en el orden de la lista, con
+        // "Todos" primero; el grupo de canales ("News") queda fuera.
+        viewModel.MovieGroupNames.Should().ContainInOrder("Todos", "Cine", "Comedia");
+        viewModel.SelectedMovieGroupName.Should().Be("Todos");
+    }
+
+    [Fact]
+    public async Task Should_ShowFirstPageAndLoadMore_When_MoreThanTwentyMovies()
+    {
+        var entries = new List<ParsedPlaylistEntry>(45);
+        for (int i = 1; i <= 45; i++)
+        {
+            entries.Add(new ParsedPlaylistEntry(
+                i,
+                $"Película {i:00}",
+                new Uri($"https://example.test/pelicula-{i:00}.mp4"),
+                null,
+                "Cine",
+                DomainContentKind.Movie,
+                null,
+                null));
+        }
+
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new ParsedPlaylist(entries, ["Cine"], null));
+        MoviesAllViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.EnterAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleMovies.Should().HaveCount(ChannelsViewModel.VisiblePageSize);
+        viewModel.VisibleMovies[0].Title.Should().Be("Película 01");
+        viewModel.VisibleMovies[19].Title.Should().Be("Película 20");
+
+        viewModel.LoadMoreMoviesCommand.Execute(null);
+
+        viewModel.VisibleMovies.Should().HaveCount(40);
+        viewModel.VisibleMovies[39].Title.Should().Be("Película 40");
+
+        viewModel.LoadMoreMoviesCommand.Execute(null);
+
+        viewModel.VisibleMovies.Should().HaveCount(45);
+
+        viewModel.LoadMoreMoviesCommand.Execute(null);
+
+        viewModel.VisibleMovies.Should().HaveCount(45);
+    }
+
+    [Fact]
+    public async Task Should_ShowSpinner_When_EnteringAllMovies()
+    {
+        MoviesAllViewModel viewModel = CreateViewModel();
+
+        Task entering = viewModel.EnterAsync(TestContext.Current.CancellationToken);
+
+        // El spinner está activo durante la preparación, aunque la lista
+        // ya esté cacheada, y se baja al terminar sin quedarse en true.
+        viewModel.IsBusy.Should().BeTrue();
+        await entering;
+        viewModel.IsBusy.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_ShowNoMovies_When_ListHasNoMovies()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
+            [new ParsedPlaylistEntry(1, "News One", new Uri("https://example.test/news.m3u8"), null, "News", DomainContentKind.Live, null, null)],
+            ["News"],
+            null));
+        MoviesAllViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.EnterAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleMovies.Should().BeEmpty();
+        viewModel.HasNoMovies.Should().BeTrue();
+        viewModel.MovieGroupNames.Should().ContainSingle(group => group == "Todos");
+    }
+}

@@ -1,4 +1,6 @@
+using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
+using Microsoft.Extensions.Logging;
 
 namespace AmiIptvPlayer.App.Views;
 
@@ -8,13 +10,16 @@ namespace AmiIptvPlayer.App.Views;
 public sealed partial class SeriesDetailPage : ContentPage
 {
     private readonly SeriesDetailViewModel _viewModel;
+    private readonly ILogger<SeriesDetailPage> _logger;
     private string? _seriesKey;
 
-    public SeriesDetailPage(SeriesDetailViewModel viewModel)
+    public SeriesDetailPage(SeriesDetailViewModel viewModel, ILogger<SeriesDetailPage> logger)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
+        ArgumentNullException.ThrowIfNull(logger);
         InitializeComponent();
         _viewModel = viewModel;
+        _logger = logger;
         BindingContext = viewModel;
     }
 
@@ -24,7 +29,7 @@ public sealed partial class SeriesDetailPage : ContentPage
         set
         {
             _seriesKey = value;
-            _viewModel.LoadSeries(value);
+            _ = SafeFireAndForget.RunAsync(_viewModel.LoadSeriesAsync(value), _logger);
         }
     }
 }

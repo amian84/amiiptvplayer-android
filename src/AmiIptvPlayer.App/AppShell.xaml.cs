@@ -12,5 +12,6 @@ public sealed partial class AppShell : Shell
         Routing.RegisterRoute(nameof(AddPlaylistPage), typeof(AddPlaylistPage));
         Routing.RegisterRoute(nameof(ThemesPage), typeof(ThemesPage));
         Routing.RegisterRoute(nameof(SeriesDetailPage), typeof(SeriesDetailPage));
+        Routing.RegisterRoute(nameof(MoviesAllPage), typeof(MoviesAllPage));
     }
 }

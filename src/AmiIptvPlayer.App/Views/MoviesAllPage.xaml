@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
+             x:Class="AmiIptvPlayer.App.Views.MoviesAllPage"
+             x:DataType="viewmodels:MoviesAllViewModel"
+             Title="Todas las películas">
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Padding="12" RowSpacing="8">
+    <Picker Grid.Row="0"
+            Title="Grupo"
+            ItemsSource="{Binding MovieGroupNames}"
+            SelectedItem="{Binding SelectedMovieGroupName}" />
+    <VerticalStackLayout Grid.Row="1"
+                         Spacing="8"
+                         HorizontalOptions="Center"
+                         IsVisible="{Binding IsBusy}">
+      <ActivityIndicator IsRunning="{Binding IsBusy}" />
+      <Label Text="Cargando películas…"
+             HorizontalOptions="Center"
+             TextColor="{DynamicResource SecondaryTextColor}" />
+    </VerticalStackLayout>
+    <CollectionView Grid.Row="2"
+                    ItemsSource="{Binding VisibleMovies}"
+                    RemainingItemsThreshold="5"
+                    RemainingItemsThresholdReachedCommand="{Binding LoadMoreMoviesCommand}">
+      <CollectionView.EmptyView>
+        <Label Text="Sin películas en esta lista."
+               HorizontalOptions="Center"
+               VerticalOptions="Center" />
+      </CollectionView.EmptyView>
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="viewmodels:ChannelItemViewModel">
+          <Border Padding="10"
+                  Margin="0,0,0,8"
+                  BackgroundColor="{DynamicResource CardBackgroundColor}"
+                  StrokeShape="RoundRectangle 12,12,12,12">
+            <Border.GestureRecognizers>
+              <TapGestureRecognizer Command="{Binding ShowInfoCommand}"
+                                    CommandParameter="{Binding .}" />
+            </Border.GestureRecognizers>
+            <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="10">
+              <Border Grid.Column="0"
+                      BackgroundColor="Black"
+                      StrokeShape="RoundRectangle 8,8,8,8"
+                      HeightRequest="96"
+                      WidthRequest="64">
+                <Image Source="{Binding LogoUrl}" Aspect="AspectFill" />
+              </Border>
+              <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                <Label Text="{Binding Title}"
+                       FontAttributes="Bold"
+                       LineBreakMode="TailTruncation"
+                       MaxLines="2" />
+                <Label Text="{Binding Group}"
+                       TextColor="{DynamicResource SecondaryTextColor}"
+                       FontSize="12" />
+              </VerticalStackLayout>
+              <Label Grid.Column="2"
+                     Text="›"
+                     FontSize="24"
+                     TextColor="{DynamicResource SecondaryTextColor}"
+                     VerticalOptions="Center" />
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
+    <Label Grid.Row="3"
+           Text="Sin películas en esta lista. Las carátulas y los nombres son los que trae la lista M3U; sin TMDB no hay valoraciones ni géneros."
+           IsVisible="{Binding HasNoMovies}"
+           TextColor="{DynamicResource SecondaryTextColor}"
+           FontSize="12" />
+    <Label Grid.Row="4" Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
+  </Grid>
+</ContentPage>

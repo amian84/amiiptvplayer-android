@@ -254,6 +254,70 @@ public sealed class ChannelsViewModelTests
     }
 
     [Fact]
+    public async Task Should_PlayOnlyFirstChannel_When_TwoChannelsAreSelectedInQuickSuccession()
+    {
+        // Sin guard, dos toques rápidos apilan dos PlayerPage y suenan dos
+        // MediaElement a la vez. La primera selección se bloquea en el
+        // picker de variantes; la segunda debe ignorarse.
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "News One HD", NewsUri, null, "News", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "News One HD 1080", new Uri("https://example.test/news-one-1080.m3u8"), null, "News", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(3, "Sport One", SportUri, null, "Sports", DomainContentKind.Live, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        var picked = new TaskCompletionSource<Channel?>();
+        bool pickerCalled = false;
+        _variantPicker.PickVariantAsync(Arg.Any<IReadOnlyList<Channel>>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                pickerCalled = true;
+                return picked.Task;
+            });
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        ChannelItemViewModel grouped = viewModel.VisibleChannels.First(channel => channel.Title == "News One HD");
+        grouped.Variants.Should().HaveCount(2);
+        ChannelItemViewModel sport = viewModel.VisibleChannels.First(channel => channel.Title == "Sport One");
+
+        viewModel.SelectedChannel = grouped;
+        await WaitUntilAsync(() => pickerCalled);
+
+        viewModel.SelectedChannel = sport;
+        for (int i = 0; i < 50; i++)
+        {
+            await Task.Yield();
+        }
+
+        picked.SetResult(grouped.Variants![0].Channel);
+        await WaitUntilAsync(() => _player.CurrentChannel is not null);
+
+        _player.CurrentChannel.Should().Be(grouped.Variants[0]);
+        await _historyStore.Received(1).AddAsync(NewsUri, Arg.Any<CancellationToken>());
+        await _historyStore.DidNotReceive().AddAsync(SportUri, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_PlaySecondChannel_When_FirstSelectionNavigationFails()
+    {
+        // El guard se libera en finally: si la navegación falla (en los
+        // tests no hay Shell), el siguiente toque vuelve a reproducir.
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel news = viewModel.VisibleChannels.First(channel => channel.Title == "News One");
+        ChannelItemViewModel sport = viewModel.VisibleChannels.First(channel => channel.Title == "Sport One");
+
+        viewModel.SelectedChannel = news;
+        await WaitUntilAsync(() => _player.CurrentChannel == news);
+
+        viewModel.SelectedChannel = sport;
+        await WaitUntilAsync(() => _player.CurrentChannel == sport);
+
+        _player.CurrentChannel.Should().Be(sport);
+    }
+
+    [Fact]
     public async Task Should_ResetFilters_When_EnteringFavouritesTabAndResetIsEnabled()
     {
         ChannelsViewModel viewModel = CreateViewModel();
@@ -326,13 +390,15 @@ public sealed class ChannelsViewModelTests
 
         viewModel.SeriesGroups.Should().HaveCount(2);
         viewModel.HasNoSeriesGroups.Should().BeFalse();
-        viewModel.SeriesGroups[0].Title.Should().Be("Sausage Party: Foodtopia");
-        viewModel.SeriesGroups[0].EpisodeCount.Should().Be(3);
-        viewModel.SeriesGroups[0].SeasonCount.Should().Be(2);
-        viewModel.SeriesGroups[0].LogoUrl.Should().Be("https://example.test/sausage.png");
-        viewModel.SeriesGroups[0].Seasons.Select(season => season.Label).Should().ContainInOrder("Temporada 1", "Temporada 2");
-        viewModel.SeriesGroups[1].Title.Should().Be("Queen of the South");
-        viewModel.SeriesGroups[1].Seasons.Should().ContainSingle(season => season.Label == "Temporada 4");
+        // Las series salen ordenadas alfabéticamente por título.
+        viewModel.SeriesGroups[0].Title.Should().Be("Queen of the South");
+        viewModel.SeriesGroups[0].EpisodeCount.Should().Be(1);
+        viewModel.SeriesGroups[0].Seasons.Should().ContainSingle(season => season.Label == "Temporada 4");
+        viewModel.SeriesGroups[1].Title.Should().Be("Sausage Party: Foodtopia");
+        viewModel.SeriesGroups[1].EpisodeCount.Should().Be(3);
+        viewModel.SeriesGroups[1].SeasonCount.Should().Be(2);
+        viewModel.SeriesGroups[1].LogoUrl.Should().Be("https://example.test/sausage.png");
+        viewModel.SeriesGroups[1].Seasons.Select(season => season.Label).Should().ContainInOrder("Temporada 1", "Temporada 2");
     }
 
     [Fact]
@@ -1014,6 +1080,118 @@ public sealed class ChannelsViewModelTests
         await _variantPicker.DidNotReceive().PickVariantAsync(
             Arg.Any<IReadOnlyList<Channel>>(),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_GroupNowPlaying_When_GroupChannelsIsEnabled()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "La 1 HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "La 1 HD", MovieUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(3, "Antena 3 HD", SportUri, null, "Spain", DomainContentKind.Live, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        // «La 1 HD 1080» y «La 1 HD» son una sola tarjeta en Ahora TV.
+        viewModel.NowPlayingItems.Should().HaveCount(2);
+        viewModel.NowPlayingItems[0].Title.Should().Be("La 1 HD 1080");
+        viewModel.NowPlayingItems[0].Variants.Should().HaveCount(2);
+        viewModel.NowPlayingItems[1].Title.Should().Be("Antena 3 HD");
+        viewModel.NowPlayingItems[1].Variants.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_NotGroupNowPlaying_When_GroupChannelsIsDisabled()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "La 1 HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "La 1 HD", MovieUri, null, "Spain", DomainContentKind.Live, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+        _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(false);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.NowPlayingItems.Should().HaveCount(2);
+        viewModel.NowPlayingItems.Should().OnlyContain(item => item.Variants == null);
+    }
+
+    [Fact]
+    public async Task Should_PickVariant_When_GroupedNowPlayingItemIsPlayedInline()
+    {
+        var secondUri = new Uri("https://example.test/la1-hd.m3u8");
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "La 1 HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "La 1 HD", secondUri, null, "Spain", DomainContentKind.Live, null, null)));
+        _variantPicker.PickVariantAsync(Arg.Any<IReadOnlyList<Channel>>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => callInfo.ArgAt<IReadOnlyList<Channel>>(0)[1]);
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel representative = viewModel.NowPlayingItems.Should().ContainSingle().Subject;
+
+        viewModel.PlayInlineCommand.Execute(representative);
+
+        viewModel.InlineChannel.Should().Be(viewModel.AllChannels[1]);
+        await _variantPicker.Received(1).PickVariantAsync(
+            Arg.Is<IReadOnlyList<Channel>>(variants => variants.Count == 2),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_SortMoviesAlphabetically_When_GetMoviesSortedIsCalled()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "Zorro", NewsUri, null, "Cine", DomainContentKind.Movie, null, null),
+            new ParsedPlaylistEntry(2, "Águila", MovieUri, null, "Cine", DomainContentKind.Movie, null, null),
+            new ParsedPlaylistEntry(3, "banana", SportUri, null, "Comedia", DomainContentKind.Movie, null, null),
+            new ParsedPlaylistEntry(4, "Casa", PlaylistUri, null, "Comedia", DomainContentKind.Movie, null, null),
+            new ParsedPlaylistEntry(5, "News One", new Uri("https://example.test/news.m3u8"), null, "News", DomainContentKind.Live, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        // Todas: orden alfabético sin distinguir mayúsculas ni tildes.
+        viewModel.GetMoviesSorted(null).Select(item => item.Title)
+            .Should().ContainInOrder("Águila", "banana", "Casa", "Zorro");
+        viewModel.GetMoviesSorted("Todos").Select(item => item.Title)
+            .Should().ContainInOrder("Águila", "banana", "Casa", "Zorro");
+        // Dentro de cada grupo: también alfabético.
+        viewModel.GetMoviesSorted("Comedia").Select(item => item.Title)
+            .Should().ContainInOrder("banana", "Casa");
+        viewModel.MovieGroupNames().Should().ContainInOrder("Cine", "Comedia");
+    }
+
+    [Theory]
+    [InlineData(nameof(ChannelsViewModel.EnterHomeTabAsync))]
+    [InlineData(nameof(ChannelsViewModel.EnterChannelsTabAsync))]
+    [InlineData(nameof(ChannelsViewModel.EnterFavouritesTabAsync))]
+    [InlineData(nameof(ChannelsViewModel.EnterMoviesTabAsync))]
+    [InlineData(nameof(ChannelsViewModel.EnterSeriesTabAsync))]
+    public async Task Should_ShowSpinner_When_EnteringTab(string enterMethod)
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        Func<CancellationToken, Task> enter = enterMethod switch
+        {
+            nameof(ChannelsViewModel.EnterHomeTabAsync) => viewModel.EnterHomeTabAsync,
+            nameof(ChannelsViewModel.EnterChannelsTabAsync) => viewModel.EnterChannelsTabAsync,
+            nameof(ChannelsViewModel.EnterFavouritesTabAsync) => viewModel.EnterFavouritesTabAsync,
+            nameof(ChannelsViewModel.EnterMoviesTabAsync) => viewModel.EnterMoviesTabAsync,
+            nameof(ChannelsViewModel.EnterSeriesTabAsync) => viewModel.EnterSeriesTabAsync,
+            _ => throw new InvalidOperationException($"Unknown tab entry: {enterMethod}"),
+        };
+
+        Task entering = enter(TestContext.Current.CancellationToken);
+
+        // El spinner está activo durante la preparación, aunque la vista
+        // ya esté cacheada, y se baja al terminar sin quedarse en true.
+        viewModel.IsBusy.Should().BeTrue();
+        await entering;
+        viewModel.IsBusy.Should().BeFalse();
     }
 
     [Fact]

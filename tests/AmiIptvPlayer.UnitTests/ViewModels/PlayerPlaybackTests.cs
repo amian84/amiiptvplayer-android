@@ -270,4 +270,73 @@ public sealed class PlayerPlaybackTests
         viewModel.InlineChannel.Should().Be(channel);
         SourceUri(viewModel.InlineSource).Should().Be(NewsUri);
     }
+
+    // Pauta 23 (singleton a nivel de ViewModel): reproducir en Canales
+    // (pantalla completa) y luego el mismo canal en Inicio (en línea)
+    // deja una sola reproducción: la fuente de pantalla completa se
+    // vacía, solo queda la fuente en línea y un solo objetivo activo.
+    [Fact]
+    public async Task Should_KeepSingleInlinePlayback_When_FullscreenChannelPlaysInlineAfterwards()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        int raised = 0;
+        coordinator.PlaybackChanged += (_, _) => raised++;
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        await player.PlayChannelAsync(channel, TestContext.Current.CancellationToken);
+
+        viewModel.PlayInlineCommand.Execute(channel);
+
+        raised.Should().Be(2);
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+        coordinator.CurrentChannel.Should().Be(channel);
+        coordinator.IsPlaying.Should().BeTrue();
+        player.CurrentSource.Should().BeNull();
+        SourceUri(viewModel.InlineSource).Should().Be(NewsUri);
+    }
+
+    // Pauta 23: doble toque en el mismo canal de Inicio no duplica la
+    // reproducción: el coordinador no emite un segundo cambio y la
+    // fuente en línea sigue siendo una sola.
+    [Fact]
+    public async Task Should_NotDuplicatePlayback_When_PlayInlineIsCalledTwiceForSameChannel()
+    {
+        (ChannelsViewModel viewModel, _, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        int raised = 0;
+        coordinator.PlaybackChanged += (_, _) => raised++;
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        viewModel.PlayInlineCommand.Execute(channel);
+
+        viewModel.PlayInlineCommand.Execute(channel);
+
+        raised.Should().Be(1);
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+        coordinator.CurrentChannel.Should().Be(channel);
+        SourceUri(viewModel.InlineSource).Should().Be(NewsUri);
+    }
+
+    // Pauta 23: salir de Inicio (pausa) y volver (reanudar) no duplica
+    // la reproducción: un cambio por cada paso (Play, Pause, Resume) y
+    // una sola fuente en línea, sin fuente a pantalla completa.
+    [Fact]
+    public async Task Should_NotDuplicatePlayback_When_ResumeInlineIsCalledAfterPause()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        int raised = 0;
+        coordinator.PlaybackChanged += (_, _) => raised++;
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        viewModel.PlayInlineCommand.Execute(channel);
+        viewModel.PauseInline();
+
+        bool resumed = viewModel.ResumeInline();
+
+        resumed.Should().BeTrue();
+        raised.Should().Be(3);
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+        coordinator.CurrentChannel.Should().Be(channel);
+        player.CurrentSource.Should().BeNull();
+        SourceUri(viewModel.InlineSource).Should().Be(NewsUri);
+    }
 }

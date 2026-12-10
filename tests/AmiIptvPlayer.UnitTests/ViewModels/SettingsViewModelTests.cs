@@ -63,6 +63,20 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
+    public async Task Should_ShowSpinner_When_SettingsAreLoaded()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+
+        Task loading = viewModel.LoadCommand.ExecuteAsync(null);
+
+        // El spinner está activo durante la carga, aunque Ajustes sea
+        // una vista ligera, y se baja al terminar sin quedarse en true.
+        viewModel.IsBusy.Should().BeTrue();
+        await loading;
+        viewModel.IsBusy.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Should_LoadCounts_When_SettingsAreLoaded()
     {
         SettingsViewModel viewModel = CreateViewModel();

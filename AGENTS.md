@@ -41,7 +41,10 @@
   siempre oscuro (`#121212`) y sus iconos SVG son blancos
   (`Resources/Images/`, `fill="#FFFFFF"`), con el texto del elemento
   seleccionado en blanco y el resto en gris claro, para que se vean con
-  contraste en cualquier tema.
+  contraste en cualquier tema. Todos son iconos Material rellenos
+  24x24; el de Series es `video_library` (pila de tarjetas con triángulo
+  de play), mismo estilo que la claqueta de Cine (`movie.svg`), distinto
+  de ella para no confundir las dos secciones.
 - Inicio (`HomePage`) reutiliza el `ChannelsViewModel` singleton: reproductor
   en línea (`InlineSource`, vacío con "Canal no seleccionado"), grupos en
   fila horizontal con `SelectedGroupName` y carruseles Ahora TV / Películas / Series.
@@ -80,7 +83,12 @@
   configúrala en Ajustes."; con EPG pero sin programa para el canal,
   "EPG no disponible para este canal.". El botón "ⓘ" de cada canal abre
   la ficha con el programa actual y ofrece reproducir. La imagen del
-  programa EPG en la fila del canal es de 120x72.
+  programa EPG en la fila del canal es de 160x90 (16:9, `AspectFill` en
+  `ChannelListView.xaml`, con el tamaño explícito también en la `Image`
+  para que rellene el marco exacto): se decidió hacerla más grande y con
+  recorte manteniendo proporción en vez de solo ajustar el marco, porque
+  `AspectFill` ya rellenaba sin deformar y lo que faltaba era tamaño;
+  160x90 cabe en la fila sin quitar sitio al título.
 - Lista real de David (19.853 entradas, 21 grupos): la cabecera es solo
   `#EXTM3U`, SIN `url-tvg`, así que la EPG solo puede venir de Ajustes.
   El `tvg-id` está vacío en 19.731 entradas; cuando tiene valor es como
@@ -121,7 +129,26 @@
   (`Shell.SetNavBarIsVisible` / `SetFlyoutBehavior`) y fuerza horizontal
   a pantalla completa en Android (`MainActivity.SetPlayerFullscreen`, con
   las barras del sistema en modo inmersivo transitorio); al salir lo
-  restaura todo.
+  restaura todo. El botón atrás de Android y el gesto atrás cierran el
+  reproductor y vuelven a la sección de origen (`OnBackButtonPressed` en
+  `PlayerPage`: Pop con `GoToAsync("..")`; si la pila no tiene a dónde
+  volver, navega a la ruta de origen guardada al abrir la página
+  —`//HomePage`, `//ChannelsPage`, `//GuidePage`…; por defecto
+  `//ChannelsPage`—). La pausa y la restauración las hace
+  `OnDisappearing` al salir; el canal se conserva en el coordinador
+  (pauta 14). El botón de pantalla completa de los controles del propio
+  reproductor NO se puede enganchar: en CommunityToolkit MediaElement
+  10.0.0 lo gestiona en privado su vista Android
+  (`MauiMediaElement.OnFullscreenButtonClick`, sin evento público), así
+  que esa vía no cierra la página; la salida es el atrás del sistema.
+  Sin servicio en primer plano de Android: `MauiProgram` llama a
+  `UseMauiCommunityToolkitMediaElement(false)` para que el MediaElement
+  no publique nunca la notificación «Ami IPTV se está ejecutando»
+  (decisión de David, pauta 21: eliminada del todo, ni reproduciendo ni
+  en pausa). Con `true`, el toolkit arranca un servicio en primer plano
+  con sesión multimedia de ExoPlayer al crear el reproductor y la
+  notificación aparece aunque no suene nada; no hay servicio propio en
+  primer plano ni `MediaSession` en el código de la app.
 - Reproducción única (`IPlaybackCoordinator` / `PlaybackCoordinator`,
   singleton en `Services`): un solo canal suena a la vez; reproducir en
   un reproductor para el otro (en línea de Inicio o pantalla completa).
@@ -129,7 +156,19 @@
   vista el reproductor se pausa (`HomePage`/`PlayerPage.OnDisappearing`),
   al volver se reanuda el mismo canal (`OnAppearing` + `ResumeInline` /
   `ResumeFullscreen`) y al salir de la app (`App.OnSleep`) se hace stop;
-  `App.OnResume` reanuda si la vista visible tiene reproductor.
+  `App.OnResume` reanuda si la vista visible tiene reproductor. Un
+  segundo `Play` del mismo canal en el mismo reproductor mientras ya
+  suena no emite `PlaybackChanged` (sin reinicio ni doble reproducción);
+  cambiar de reproductor con el mismo canal sí emite el cambio y solo
+  queda activo el nuevo. Los dos `MediaElement` (en línea y pantalla
+  completa) se vacían por el evento del coordinador cuando el otro toma
+  el relevo, así que nunca hay dos fuentes activas a la vez. Además hay
+  guard de reentrada contra doble navegación: `SelectChannelAsync` en
+  `ChannelsViewModel` y `PlaySelectedAsync` en `GuideViewModel` ignoran
+  un segundo toque mientras se navega al reproductor (`_navigatingToPlayer`,
+  se libera en `finally`); sin él, dos `GoToAsync("PlayerPage")` seguidos
+  apilan dos `PlayerPage` (transient, cada una con su `MediaElement`) y
+  suenan las dos a la vez.
 - Antes de entregar: self-grep DN-01…DN-19, `dotnet build`,
   `dotnet format --verify-no-changes` y `dotnet test`.
 
