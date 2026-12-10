@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Text;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
@@ -422,11 +424,78 @@ public sealed partial class ChannelsViewModel : ObservableObject
             }
         }
 
+        // Slug fallback: las EPG (iptv-epg.org, open-epg.com) usan ids como
+        // "AMCLiving.es" o "Antena3.es", mientras la lista trae títulos como
+        // "ES - AMC Living" o "ES - Antena 3". Quitando el prefijo de país,
+        // el sufijo ".es", las tildes y todo lo que no sea letra o dígito,
+        // ambos quedan en "amcliving" / "antena3" y casan.
+        string? titleSlug = SlugKey(channel.Title);
+        string? tvgIdSlug = SlugKey(channel.TvgId);
+        if (string.IsNullOrWhiteSpace(titleSlug) && string.IsNullOrWhiteSpace(tvgIdSlug))
+        {
+            return [];
+        }
+
+        foreach (string key in guide.ProgrammesByChannel.Keys)
+        {
+            string keySlug = SlugKey(key);
+            if (!string.IsNullOrWhiteSpace(keySlug) && (keySlug == titleSlug || keySlug == tvgIdSlug))
+            {
+                return guide.GetProgrammes(key);
+            }
+        }
+
         return [];
     }
 
     private static string? NormalizeKey(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
+
+    // "ES - AMC Living" -> "amcliving"; "Antena3.es" -> "antena3";
+    // "7 Región de Murcia.es" -> "7regiondemurcia".
+    private static string SlugKey(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        string normalized = value.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
+        var letters = new StringBuilder(normalized.Length);
+        foreach (char character in normalized)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
+            {
+                letters.Append(character);
+            }
+        }
+
+        string text = letters.ToString();
+        foreach (string prefix in new[] { "es - ", "es: ", "es " })
+        {
+            if (text.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                text = text[prefix.Length..];
+                break;
+            }
+        }
+
+        if (text.EndsWith(".es", StringComparison.Ordinal))
+        {
+            text = text[..^3];
+        }
+
+        var slug = new StringBuilder(text.Length);
+        foreach (char character in text)
+        {
+            if ((character >= 'a' && character <= 'z') || (character >= '0' && character <= '9'))
+            {
+                slug.Append(character);
+            }
+        }
+
+        return slug.ToString();
+    }
 
     // Texto de la ficha del canal, sin depender de la UI: se puede probar.
     public static (string Title, string Message) BuildChannelInfo(ChannelItemViewModel item)

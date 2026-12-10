@@ -341,6 +341,94 @@ public sealed class ChannelsViewModelTests
         viewModel.ErrorMessage.Should().NotBeNull();
     }
 
+    [Fact]
+    public void Should_MatchProgramme_When_TitleHasCountryPrefixAndEpgIdIsSlug()
+    {
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["amcliving.es"] =
+                [
+                    new EpgProgramme(
+                        "amcliving.es",
+                        "Minicasas sorprendentes",
+                        new DateTimeOffset(2026, 12, 9, 23, 25, 0, TimeSpan.Zero),
+                        new DateTimeOffset(2026, 12, 9, 23, 55, 0, TimeSpan.Zero),
+                        null,
+                        null,
+                        null),
+                ],
+            },
+            new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
+        var channel = new Channel(1, "ES - AMC Living", NewsUri, null, "Spain", DomainContentKind.Live, null, null);
+
+        IReadOnlyList<EpgProgramme> programmes = ChannelsViewModel.FindProgrammes(guide, channel);
+
+        programmes.Should().HaveCount(1);
+        programmes[0].Title.Should().Be("Minicasas sorprendentes");
+    }
+
+    [Fact]
+    public void Should_MatchProgramme_When_TitleHasAccentsAndEpgIdIsSlug()
+    {
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["antena3.es"] =
+                [
+                    new EpgProgramme(
+                        "antena3.es",
+                        "La Mesa",
+                        new DateTimeOffset(2026, 12, 9, 22, 0, 0, TimeSpan.Zero),
+                        new DateTimeOffset(2026, 12, 10, 0, 40, 0, TimeSpan.Zero),
+                        null,
+                        null,
+                        null),
+                ],
+                ["7regiondemurcia.es"] =
+                [
+                    new EpgProgramme(
+                        "7regiondemurcia.es",
+                        "Informativo",
+                        new DateTimeOffset(2026, 12, 9, 22, 0, 0, TimeSpan.Zero),
+                        new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero),
+                        null,
+                        null,
+                        null),
+                ],
+            },
+            new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
+
+        ChannelsViewModel.FindProgrammes(guide, new Channel(1, "ES - Antena 3", NewsUri, null, "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "La Mesa");
+        ChannelsViewModel.FindProgrammes(guide, new Channel(2, "ES - 7 Región de Murcia", NewsUri, null, "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "Informativo");
+    }
+
+    [Fact]
+    public void Should_NotMatchProgramme_When_SlugDoesNotMatchAnyChannel()
+    {
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["amcliving.es"] =
+                [
+                    new EpgProgramme(
+                        "amcliving.es",
+                        "Minicasas sorprendentes",
+                        new DateTimeOffset(2026, 12, 9, 23, 25, 0, TimeSpan.Zero),
+                        new DateTimeOffset(2026, 12, 9, 23, 55, 0, TimeSpan.Zero),
+                        null,
+                        null,
+                        null),
+                ],
+            },
+            new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
+        var channel = new Channel(1, "ES - Antena 3", NewsUri, null, "Spain", DomainContentKind.Live, null, null);
+
+        ChannelsViewModel.FindProgrammes(guide, channel).Should().BeEmpty();
+    }
+
     // Bounded condition polling for the fire-and-forget selection path:
     // no wall-clock waits, the loop only yields until the task completes.
     private static async Task WaitUntilAsync(Func<bool> condition)

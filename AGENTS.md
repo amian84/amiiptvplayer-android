@@ -49,7 +49,12 @@
   (`SettingsViewModel`: guardar carga la guía, refrescar la vuelve a
   descargar). Los documentos `.xml.gz` se detectan por sus magic bytes
   (0x1F 0x8B) y se descomprimen en `XmlTvParser` antes de parsear, así
-  que valen URLs `.xml` y `.xml.gz` (p. ej. open-epg.com/spain.xml.gz). Si la lista trae `url-tvg` y no hay EPG en caché, se carga
+  que valen URLs `.xml` y `.xml.gz` (p. ej. open-epg.com/spain.xml.gz).
+  El matching canal ↔ EPG (`ChannelsViewModel.FindProgrammes`) prueba
+  primero el directo (tvg-id, nombre exacto o prefijo) y, si no casa,
+  un slug que quita el prefijo de país («ES - »), el sufijo «.es», las
+  tildes y todo lo no alfanumérico («ES - AMC Living» casa con
+  «AMCLiving.es»). Si la lista trae `url-tvg` y no hay EPG en caché, se carga
   de ahí al cargar la lista. Sin EPG, cada canal muestra "Sin EPG —
   configúrala en Ajustes."; con EPG pero sin programa para el canal,
   "EPG no disponible para este canal.". El botón "ⓘ" de cada canal abre
