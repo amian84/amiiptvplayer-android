@@ -110,7 +110,11 @@
   `VisibleChannels` muestra solo las 20 primeras, cargando tandas de 20
   al hacer scroll (`RemainingItemsThreshold`); `ApplyFilter` no
   reconstruye si la firma del filtro no ha cambiado, y cambiar de
-  pestaña no vuelve a descargar la lista.
+  pestaña no vuelve a descargar la lista. Excepción: si la carga falla,
+  `InitializeAsync` se resetea y la próxima entrada en una pestaña
+  vuelve a intentarlo (pauta 46): un fallo transitorio no deja la lista
+  vacía para siempre en la sesión; sin lista guardada no hay nada que
+  reintentar hasta activar una (eso ya llama a `ReloadAsync`).
 - Cine y Series usan solo los datos del M3U (nombre y carátula si la trae):
   Cine tiene secciones Top 10, Recientes y hasta 3 grupos, y un botón
   «Ver todo» que abre `MoviesAllPage` (`MoviesAllViewModel`): slide
@@ -255,7 +259,12 @@
   descarga/parseo; la EPG se verifica desde caché). Sin lista guardada o
   si la carga falla, muestra el error en español y un botón «Continuar a
   la app»; nunca se queda bloqueada. Al terminar sustituye la ventana
-  por `AppShell`. Si la URL de EPG solo está en Ajustes y nunca se
+  por `AppShell`, que se crea directamente con `new AppShell()`: NUNCA
+  se resuelve desde DI, porque AppShell no está registrada y
+  `GetRequiredService<AppShell>()` lanza InvalidOperationException y la
+  app se cierra al arrancar (pauta 46: pasaba tanto al darle a
+  «Continuar» tras un error o sin lista como al terminar bien la carga,
+  porque en los dos casos se llega a `OnStartupCompleted`). Si la URL de EPG solo está en Ajustes y nunca se
   descargó la guía, el arranque no la descarga (la descarga ocurre al
   guardar/refrescar en Ajustes) y la splash lo indica con «Sin EPG».
 - Spinner, regla general: todo proceso que deje la UI no responsiva

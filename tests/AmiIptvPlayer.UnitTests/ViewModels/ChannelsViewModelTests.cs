@@ -1337,6 +1337,65 @@ public sealed class ChannelsViewModelTests
         await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
+    // Pauta 46: si la primera carga falla (p. ej. un fallo transitorio
+    // de red, que PlaylistService convierte en Result.Failure), la
+    // siguiente entrada en una pestaña tiene que reintentarlo en vez de
+    // quedarse vacía para siempre en la sesión.
+    [Fact]
+    public async Task Should_RetryLoad_When_InitializeFailsWithDownloadErrorThenCalledAgain()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        int attempts = 0;
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            attempts++;
+            return attempts == 1
+                ? throw new HttpRequestException("boom")
+                : SampleParsed;
+        });
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+        viewModel.AllChannels.Should().BeEmpty();
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.ErrorMessage.Should().BeNull();
+        viewModel.AllChannels.Should().HaveCount(3);
+        await loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 46: lo mismo cuando la excepción escapa del servicio de
+    // listas (no es un fallo de descarga conocido) y la recoge el
+    // control de errores de LoadAsync.
+    [Fact]
+    public async Task Should_RetryLoad_When_InitializeThrowsThenCalledAgain()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        int attempts = 0;
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            attempts++;
+            return attempts == 1
+                ? throw new InvalidOperationException("boom")
+                : SampleParsed;
+        });
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+        viewModel.AllChannels.Should().BeEmpty();
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.ErrorMessage.Should().BeNull();
+        viewModel.AllChannels.Should().HaveCount(3);
+        await loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
     private static ParsedPlaylist ParsedWith(params ParsedPlaylistEntry[] entries) =>
         new(
             entries.ToList(),

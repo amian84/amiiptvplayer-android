@@ -18,9 +18,15 @@ public sealed partial class App : Microsoft.Maui.Controls.Application
     // Arranque (pauta 39): la ventana abre con la pantalla de inicio,
     // que cubre todo mientras carga la lista y la EPG; cuando termina
     // (o el usuario pulsa «Continuar a la app» tras un error o sin
-    // lista), se sustituye por AppShell. Si el proveedor de servicios
-    // no está disponible al crear la ventana, se abre AppShell
-    // directamente y la app funciona igual, sin pantalla de arranque.
+    // lista), se sustituye por AppShell. AppShell se crea directamente
+    // con `new`: NO se resuelve desde DI, porque no está registrada y
+    // `GetRequiredService<AppShell>()` lanza InvalidOperationException
+    // («No service for type ... has been registered») y la app se cierra
+    // al arrancar (pauta 46): pasaba tanto al darle a «Continuar» tras
+    // un error o sin lista como al terminar bien la carga, porque en los
+    // dos casos se llega aquí. Si el proveedor de servicios no está
+    // disponible al crear la ventana, se abre AppShell directamente y
+    // la app funciona igual, sin pantalla de arranque.
     protected override Window CreateWindow(IActivationState? activationState)
     {
         IServiceProvider? services = activationState?.Context as IServiceProvider
@@ -46,10 +52,7 @@ public sealed partial class App : Microsoft.Maui.Controls.Application
             return;
         }
 
-        IServiceProvider? services = Handler?.MauiContext?.Services;
-        _window.Page = services is not null
-            ? services.GetRequiredService<AppShell>()
-            : new AppShell();
+        _window.Page = new AppShell();
     }
 
     // Al salir de la app se hace stop del reproductor: ningún canal sigue

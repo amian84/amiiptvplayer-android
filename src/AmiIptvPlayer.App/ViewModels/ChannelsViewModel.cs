@@ -346,6 +346,13 @@ public sealed partial class ChannelsViewModel : ObservableObject
             if (result.IsFailure || result.Value is null)
             {
                 ErrorMessage = result.DomainError?.Message ?? "No se pudo cargar la lista.";
+                // La carga falló (p. ej. un fallo transitorio de red): se
+                // permite reintentarlo, así que la próxima entrada en una
+                // pestaña vuelve a descargar la lista en vez de quedarse
+                // vacía para siempre en esta sesión (pauta 46). Sin
+                // lista guardada no se resetea: no hay nada que reintentar
+                // hasta que se active una lista (eso ya llama a ReloadAsync).
+                _initialized = false;
                 return;
             }
 
@@ -383,6 +390,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
         {
             ErrorMessage = "No se pudo cargar la lista.";
             LogLoadFailed(ex);
+            // Como en el fallo de descarga: se permite reintentarlo en
+            // la próxima entrada en una pestaña (pauta 46).
+            _initialized = false;
         }
         finally
         {
