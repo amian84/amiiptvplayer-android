@@ -6,6 +6,8 @@ using AmiIptvPlayer.Domain.Results;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
+using Microsoft.Maui.ApplicationModel;
+using Microsoft.Maui.Storage;
 
 namespace AmiIptvPlayer.App.ViewModels;
 
@@ -18,6 +20,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IAppSettingsStore _appSettingsStore;
     private readonly ILogger<SettingsViewModel> _logger;
     private readonly IEpgService _epgService;
+    private readonly IEpgDiagnosticsStore _epgDiagnosticsStore;
     private bool _loadingSettings;
 
     public SettingsViewModel(SettingsViewModelDependencies dependencies)
@@ -31,6 +34,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _logger = dependencies.Logger;
         _appVersion = dependencies.AppVersion;
         _epgService = dependencies.EpgService;
+        _epgDiagnosticsStore = dependencies.EpgDiagnosticsStore;
     }
 
     [ObservableProperty]
@@ -65,16 +69,25 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private string? _epgLastUpdated;
 
+    // Periodicidad de actualización de la EPG, en horas (24 h por defecto).
+    // Opciones que se ofrecen en Ajustes.
+    public IReadOnlyList<int> EpgRefreshIntervalOptions { get; } = [6, 12, 24, 48, 168];
+
+    [ObservableProperty]
+    private int _epgRefreshIntervalHours = IAppSettingsStore.DefaultEpgRefreshIntervalHours;
+
     [RelayCommand]
     private async Task LoadAsync(CancellationToken cancellationToken)
     {
         try
         {
             bool resetFilters = await _appSettingsStore.GetResetFiltersOnTabChangeAsync(cancellationToken);
+            int epgRefreshIntervalHours = await _appSettingsStore.GetEpgRefreshIntervalHoursAsync(cancellationToken);
             _loadingSettings = true;
             try
             {
                 ResetFiltersOnTabChange = resetFilters;
+                EpgRefreshIntervalHours = epgRefreshIntervalHours;
             }
             finally
             {
@@ -157,6 +170,33 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             EpgStatusMessage = "The EPG could not be refreshed.";
             LogRefreshEpgFailed(ex);
+        }
+    }
+
+    // Comparte el registro de diagnóstico del matching EPG con el Share
+    // del sistema. Si aún no hay registro (la lista no se ha enriquecido
+    // con la EPG), lo dice en el estado en vez de abrir el Share vacío.
+    [RelayCommand]
+    private async Task ShareEpgDiagnosticsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (!await _epgDiagnosticsStore.ExistsAsync(cancellationToken))
+            {
+                EpgStatusMessage = "Aún no hay registro de la EPG.";
+                return;
+            }
+
+            await Share.Default.RequestAsync(new ShareFileRequest
+            {
+                Title = "Registro EPG",
+                File = new ShareFile(_epgDiagnosticsStore.FilePath),
+            });
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            EpgStatusMessage = "The EPG diagnostics could not be shared.";
+            LogShareEpgDiagnosticsFailed(ex);
         }
     }
 
@@ -260,6 +300,19 @@ public sealed partial class SettingsViewModel : ObservableObject
             _ => StatusMessage = "The setting could not be saved.");
     }
 
+    partial void OnEpgRefreshIntervalHoursChanged(int value)
+    {
+        if (_loadingSettings)
+        {
+            return;
+        }
+
+        _ = SafeFireAndForget.RunAsync(
+            _appSettingsStore.SaveEpgRefreshIntervalHoursAsync(value, CancellationToken.None),
+            _logger,
+            _ => StatusMessage = "The setting could not be saved.");
+    }
+
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the settings.")]
     private partial void LogLoadFailed(Exception exception);
 
@@ -280,4 +333,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [LoggerMessage(EventId = 7, Level = LogLevel.Error, Message = "Failed to refresh the EPG.")]
     private partial void LogRefreshEpgFailed(Exception exception);
+
+    [LoggerMessage(EventId = 8, Level = LogLevel.Error, Message = "Failed to share the EPG diagnostics file.")]
+    private partial void LogShareEpgDiagnosticsFailed(Exception exception);
 }

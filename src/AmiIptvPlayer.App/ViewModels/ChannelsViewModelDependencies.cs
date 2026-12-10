@@ -13,4 +13,6 @@ public sealed record ChannelsViewModelDependencies(
     IAppSettingsStore AppSettingsStore,
     ILogger<ChannelsViewModel> Logger,
     IEpgService EpgService,
-    TimeProvider TimeProvider);
+    IEpgMatchStore EpgMatchStore,
+    TimeProvider TimeProvider,
+    IEpgDiagnosticsStore EpgDiagnosticsStore);

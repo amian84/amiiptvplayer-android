@@ -1,11 +1,11 @@
-using System.Collections.ObjectModel;
-using AmiIptvPlayer.App.Services;
 using CommunityToolkit.Maui.Views;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 
 namespace AmiIptvPlayer.App.ViewModels;
 
+// Reproductor a pantalla completa: reproduce un único canal, sin lista de
+// canales (esa vista no existe: al tocar un canal se abre directamente aquí).
 public sealed partial class PlayerViewModel : ObservableObject
 {
     private readonly ILogger<PlayerViewModel> _logger;
@@ -16,13 +16,8 @@ public sealed partial class PlayerViewModel : ObservableObject
         _logger = logger;
     }
 
-    public ObservableCollection<ChannelItemViewModel> Playlist { get; } = [];
-
     [ObservableProperty]
     private ChannelItemViewModel? _currentChannel;
-
-    [ObservableProperty]
-    private ChannelItemViewModel? _selectedChannel;
 
     [ObservableProperty]
     private MediaSource? _currentSource;
@@ -33,13 +28,9 @@ public sealed partial class PlayerViewModel : ObservableObject
     [ObservableProperty]
     private string? _errorMessage;
 
-    public Task PlayChannelAsync(
-        ChannelItemViewModel channel,
-        IReadOnlyList<ChannelItemViewModel> playlist,
-        CancellationToken cancellationToken)
+    public Task PlayChannelAsync(ChannelItemViewModel channel, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channel);
-        ArgumentNullException.ThrowIfNull(playlist);
         cancellationToken.ThrowIfCancellationRequested();
 
         try
@@ -47,12 +38,6 @@ public sealed partial class PlayerViewModel : ObservableObject
             CurrentChannel = channel;
             CurrentSource = MediaSource.FromUri(channel.Channel.StreamUrl);
             NowPlaying = channel.Title;
-
-            Playlist.Clear();
-            foreach (ChannelItemViewModel item in playlist)
-            {
-                Playlist.Add(item);
-            }
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -61,20 +46,6 @@ public sealed partial class PlayerViewModel : ObservableObject
         }
 
         return Task.CompletedTask;
-    }
-
-    partial void OnSelectedChannelChanged(ChannelItemViewModel? value)
-    {
-        if (value is null)
-        {
-            return;
-        }
-
-        SelectedChannel = null;
-        _ = SafeFireAndForget.RunAsync(
-            PlayChannelAsync(value, Playlist, CancellationToken.None),
-            _logger,
-            _ => ErrorMessage = "The channel could not be played.");
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to play the selected channel.")]

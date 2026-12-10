@@ -6,7 +6,7 @@
              x:Class="AmiIptvPlayer.App.Views.HomePage"
              x:DataType="viewmodels:ChannelsViewModel"
              Title="Inicio">
-  <Grid x:Name="RootGrid" RowDefinitions="Auto,*" ColumnDefinitions="*" Padding="12" RowSpacing="8">
+  <Grid x:Name="RootGrid" RowDefinitions="Auto,Auto,*" ColumnDefinitions="*" Padding="12" RowSpacing="8">
     <Border x:Name="PlayerArea"
             Grid.Row="0"
             Grid.Column="0"
@@ -27,7 +27,18 @@
                VerticalOptions="Center" />
       </Grid>
     </Border>
-    <ScrollView x:Name="ContentScroll" Grid.Row="1" Grid.Column="0">
+    <VerticalStackLayout x:Name="LoadingIndicator"
+                         Grid.Row="1"
+                         Grid.Column="0"
+                         Spacing="8"
+                         HorizontalOptions="Center"
+                         IsVisible="{Binding IsBusy}">
+      <ActivityIndicator IsRunning="{Binding IsBusy}" />
+      <Label Text="Cargando lista…"
+             HorizontalOptions="Center"
+             TextColor="{DynamicResource SecondaryTextColor}" />
+    </VerticalStackLayout>
+    <ScrollView x:Name="ContentScroll" Grid.Row="2" Grid.Column="0">
       <VerticalStackLayout Spacing="12">
         <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
           <Label Grid.Column="0" Text="{Binding InlineNowPlaying}" FontAttributes="Bold" FontSize="16" LineBreakMode="TailTruncation" />

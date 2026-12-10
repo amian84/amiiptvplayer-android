@@ -41,6 +41,10 @@ public static class InfrastructureExtensions
         services.AddSingleton<IXmlTvParser, XmlTvParser>();
         services.AddSingleton<IEpgGuideStore>(_ =>
             new EpgGuideStore(new JsonFileStore<EpgGuideFile>(LocalFilePath("epg.json"))));
+        services.AddSingleton<IEpgMatchStore>(_ =>
+            new EpgMatchStore(new JsonFileStore<EpgMatchFile>(LocalFilePath("epg-matches.json"))));
+        services.AddSingleton<IEpgDiagnosticsStore>(_ =>
+            new EpgDiagnosticsFileStore(LocalFilePath("epg-diagnostics.txt")));
         services.AddSingleton<IEpgService>(provider =>
             new EpgService(
                 provider.GetRequiredService<IHttpClientFactory>(),

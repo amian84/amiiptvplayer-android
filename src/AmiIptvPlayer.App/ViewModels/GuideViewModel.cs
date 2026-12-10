@@ -93,7 +93,7 @@ public sealed partial class GuideViewModel : ObservableObject
     private async Task LoadAsync(CancellationToken cancellationToken)
     {
         IsBusy = true;
-        StatusMessage = null;
+        StatusMessage = "Cargando guía…";
         try
         {
             await _channelsViewModel.InitializeAsync(cancellationToken);
@@ -169,7 +169,7 @@ public sealed partial class GuideViewModel : ObservableObject
 
         foreach (ChannelItemViewModel channel in channels)
         {
-            var programmes = ChannelsViewModel.FindProgrammes(guide, channel.Channel)
+            var programmes = _channelsViewModel.FindProgrammesFor(guide, channel.Channel)
                 .Where(programme => programme.End > windowStart && programme.Start < windowEnd)
                 .OrderBy(programme => programme.Start)
                 .ToList();
@@ -219,7 +219,7 @@ public sealed partial class GuideViewModel : ObservableObject
         try
         {
             ChannelItemViewModel channel = SelectedProgramme.Channel;
-            await _playerViewModel.PlayChannelAsync(channel, _channelsViewModel.VisibleChannels, cancellationToken);
+            await _playerViewModel.PlayChannelAsync(channel, cancellationToken);
             await Shell.Current.GoToAsync("PlayerPage");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)

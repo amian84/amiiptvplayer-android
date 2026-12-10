@@ -43,6 +43,14 @@
           </Grid>
           <Label Text="{Binding EpgStatusMessage}" />
           <Label Text="{Binding EpgLastUpdated}" FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <Label Grid.Column="0" Text="Actualizar EPG cada" VerticalOptions="Center" />
+            <Picker Grid.Column="1"
+                    ItemsSource="{Binding EpgRefreshIntervalOptions}"
+                    SelectedItem="{Binding EpgRefreshIntervalHours}" />
+            <Label Grid.Column="2" Text="horas" VerticalOptions="Center" />
+          </Grid>
+          <Button Text="Compartir registro EPG" Command="{Binding ShareEpgDiagnosticsCommand}" />
         </VerticalStackLayout>
       </Border>
       <Button Text="Mis listas" Command="{Binding GoToPlaylistsCommand}" />

@@ -53,16 +53,20 @@ public sealed partial class HomePage : ContentPage
             Grid.SetColumn(PlayerArea, 0);
             Grid.SetRow(ContentScroll, 0);
             Grid.SetColumn(ContentScroll, 1);
+            Grid.SetRow(LoadingIndicator, 0);
+            Grid.SetColumn(LoadingIndicator, 1);
             PlayerArea.HeightRequest = -1;
         }
         else
         {
             RootGrid.ColumnDefinitions = [new ColumnDefinition(GridLength.Star)];
-            RootGrid.RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star)];
+            RootGrid.RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star)];
             Grid.SetRow(PlayerArea, 0);
             Grid.SetColumn(PlayerArea, 0);
-            Grid.SetRow(ContentScroll, 1);
+            Grid.SetRow(ContentScroll, 2);
             Grid.SetColumn(ContentScroll, 0);
+            Grid.SetRow(LoadingIndicator, 1);
+            Grid.SetColumn(LoadingIndicator, 0);
             PlayerArea.HeightRequest = 220;
         }
     }

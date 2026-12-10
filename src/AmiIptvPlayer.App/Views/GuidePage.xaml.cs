@@ -22,6 +22,8 @@ public sealed partial class GuidePage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        _ = SafeFireAndForget.RunAsync(_viewModel.InitializeAsync(), _logger);
+        // La guía se reconstruye cada vez que se entra en la página, para
+        // que un refresco de la EPG en Ajustes se vea al volver aquí.
+        _ = SafeFireAndForget.RunAsync(_viewModel.ReloadAsync(), _logger);
     }
 }

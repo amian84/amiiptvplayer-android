@@ -50,15 +50,41 @@
   descargar). Los documentos `.xml.gz` se detectan por sus magic bytes
   (0x1F 0x8B) y se descomprimen en `XmlTvParser` antes de parsear, así
   que valen URLs `.xml` y `.xml.gz` (p. ej. open-epg.com/spain.xml.gz).
-  El matching canal ↔ EPG (`ChannelsViewModel.FindProgrammes`) prueba
-  primero el directo (tvg-id, nombre exacto o prefijo) y, si no casa,
-  un slug que quita el prefijo de país («ES - »), el sufijo «.es», las
-  tildes y todo lo no alfanumérico («ES - AMC Living» casa con
-  «AMCLiving.es»). Si la lista trae `url-tvg` y no hay EPG en caché, se carga
+  El matching canal ↔ EPG (`ChannelsViewModel.FindProgrammes`) va en
+  este orden: 1) por tvg-id (exacto o slug por tokens); 2) si el canal
+  no tiene tvg-id, o su tvg-id no casa con ningún canal EPG, por título
+  (exacto, prefijo o slug) y por el id EPG del nombre del fichero del
+  tvg-logo (`LA1.es.png` -> `la1.es`); 3) si tvg-id y título casan con
+  canales EPG distintos, gana el título y el conflicto queda en el
+  registro de diagnóstico. El slug por tokens quita tildes, parte en
+  tokens por lo que no sea letra o dígito, elimina el token «es» en
+  cualquier posición, los tokens de calidad (hd/fhd/uhd/4k/sd/hevc) en
+  cualquier posición y el «tve» inicial; el token «tv» NO se quita
+  («ES - Aragón TV» -> «aragontv»). El índice de slugs se calcula una
+  sola vez por guía para que el lookup sea O(1). El
+  matching resuelto (URL de stream -> id de canal EPG) se guarda en
+  local (`epg-matches.json`, `IEpgMatchStore`) y se reutiliza en cada
+  carga mientras valgan la misma lista y la misma guía; si cambia
+  alguna, se regenera. Cada enriquecimiento escribe un registro de
+  diagnóstico (`epg-diagnostics.txt`, máx. 64.000 caracteres) con el
+  host de la EPG (solo el host), canales con/sin match y conflictos
+  tvg-id vs título, compartible desde Ajustes («Compartir registro
+  EPG»). La EPG se refresca sola al cargar la lista si la
+  guía guardada es más antigua que la periodicidad de Ajustes (24 h por
+  defecto; opciones 6/12/24/48/168 h). Si la lista trae `url-tvg` y no hay EPG en caché, se carga
   de ahí al cargar la lista. Sin EPG, cada canal muestra "Sin EPG —
   configúrala en Ajustes."; con EPG pero sin programa para el canal,
   "EPG no disponible para este canal.". El botón "ⓘ" de cada canal abre
   la ficha con el programa actual y ofrece reproducir.
+- Lista real de David (19.853 entradas, 21 grupos): la cabecera es solo
+  `#EXTM3U`, SIN `url-tvg`, así que la EPG solo puede venir de Ajustes.
+  El `tvg-id` está vacío en 19.731 entradas; cuando tiene valor es como
+  el título («LA 1 ES», «Antena 3 ES»), no un id EPG, y a veces es
+  erróneo. El `tvg-logo` de muchos canales españoles lleva el id EPG
+  en el nombre del fichero (`static.epg.best/es/LA1.es.png`). Los
+  separadores llevan ristras de 3 o más `#`/`=` seguidos; «#0 ES» y
+  «#Vamos ES» son canales reales, no separadores (el ajuste para
+  ocultarlos sigue pendiente).
 - Cine y Series usan solo los datos del M3U (nombre y carátula si la trae):
   secciones Top 10, Recientes y hasta 3 grupos. Sin TMDB, sin matching,
   sin campo de clave TMDB.
@@ -66,9 +92,13 @@
   (`FavouriteKind` en `ChannelsViewModel`).
 - Guía (`GuideViewModel`): parrilla por horas (ventana -30 min / +4 h),
   grupos arriba, ficha del programa abajo y play solo si se emite ahora.
-- Reproductor (`PlayerPage`): al aparecer fuerza horizontal a pantalla
-  completa en Android (`MainActivity.SetPlayerFullscreen`) y lo restaura
-  al salir.
+  Se reconstruye cada vez que se entra en la página (`ReloadAsync` en
+  `OnAppearing`), con spinner y «Cargando guía…» mientras carga; el
+  mensaje «EPG no disponible para estos canales» solo sale al terminar.
+- Reproductor (`PlayerPage`): a pantalla completa, sin lista de canales:
+  el vídeo ocupa toda la página y el título va superpuesto abajo. Al
+  aparecer fuerza horizontal a pantalla completa en Android
+  (`MainActivity.SetPlayerFullscreen`) y lo restaura al salir.
 - Antes de entregar: self-grep DN-01…DN-19, `dotnet build`,
   `dotnet format --verify-no-changes` y `dotnet test`.
 

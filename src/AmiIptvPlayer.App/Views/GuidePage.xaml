@@ -5,13 +5,22 @@
              x:Class="AmiIptvPlayer.App.Views.GuidePage"
              x:DataType="viewmodels:GuideViewModel"
              Title="Guía">
-  <Grid RowDefinitions="Auto,*,Auto" Padding="12" RowSpacing="8">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Padding="12" RowSpacing="8">
     <Picker Grid.Row="0"
             Title="Grupo"
             ItemsSource="{Binding GroupNames}"
             SelectedItem="{Binding SelectedGroupName}" />
+    <VerticalStackLayout Grid.Row="1"
+                         Spacing="8"
+                         HorizontalOptions="Center"
+                         IsVisible="{Binding IsBusy}">
+      <ActivityIndicator IsRunning="{Binding IsBusy}" />
+      <Label Text="Cargando guía…"
+             HorizontalOptions="Center"
+             TextColor="{DynamicResource SecondaryTextColor}" />
+    </VerticalStackLayout>
     <CollectionView x:Name="RowsView"
-                    Grid.Row="1"
+                    Grid.Row="2"
                     ItemsSource="{Binding Rows}">
       <CollectionView.EmptyView>
         <Label Text="{Binding StatusMessage}"
@@ -53,7 +62,7 @@
         </DataTemplate>
       </CollectionView.ItemTemplate>
     </CollectionView>
-    <Border Grid.Row="2"
+    <Border Grid.Row="3"
             Padding="12"
             BackgroundColor="{DynamicResource CardBackgroundColor}"
             StrokeShape="RoundRectangle 12,12,12,12"
@@ -70,7 +79,7 @@
                TextColor="{DynamicResource SecondaryTextColor}" />
       </VerticalStackLayout>
     </Border>
-    <Label Grid.Row="2"
+    <Label Grid.Row="3"
            Text="{Binding StatusMessage}"
            IsVisible="{Binding HasNoSelection}"
            TextColor="{DynamicResource SecondaryTextColor}" />

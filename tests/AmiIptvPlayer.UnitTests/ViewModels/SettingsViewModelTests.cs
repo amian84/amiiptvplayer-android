@@ -33,6 +33,7 @@ public sealed class SettingsViewModelTests
     private readonly IHistoryStore _historyStore = Substitute.For<IHistoryStore>();
     private readonly IAppSettingsStore _appSettingsStore = Substitute.For<IAppSettingsStore>();
     private readonly IEpgService _epgService = Substitute.For<IEpgService>();
+    private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
 
     private SettingsViewModel CreateViewModel()
     {
@@ -44,6 +45,7 @@ public sealed class SettingsViewModelTests
         _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([ChannelUri]);
         _historyStore.GetRecentAsync(Arg.Any<CancellationToken>()).Returns([ChannelUri, new Uri("https://example.test/other.m3u8")]);
         _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(false);
+        _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
         _epgService.GetEpgUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
         _epgService.GetLastUpdatedAsync(Arg.Any<CancellationToken>()).Returns((DateTimeOffset?)null);
         return new SettingsViewModel(new SettingsViewModelDependencies(
@@ -54,7 +56,8 @@ public sealed class SettingsViewModelTests
             _appSettingsStore,
             NullLogger<SettingsViewModel>.Instance,
             "1.0.0",
-            _epgService));
+            _epgService,
+            _epgDiagnosticsStore));
     }
 
     [Fact]
@@ -70,6 +73,58 @@ public sealed class SettingsViewModelTests
         viewModel.SavedPlaylistCount.Should().Be(1);
         viewModel.ResetFiltersOnTabChange.Should().BeFalse();
         viewModel.AppVersion.Should().Be("1.0.0");
+    }
+
+    [Fact]
+    public void Should_Be24Hours_When_DefaultRefreshIntervalIsRead() =>
+        IAppSettingsStore.DefaultEpgRefreshIntervalHours.Should().Be(24);
+
+    [Fact]
+    public async Task Should_LoadRefreshInterval_When_SettingsAreLoaded()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(48);
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.EpgRefreshIntervalHours.Should().Be(48);
+    }
+
+    [Fact]
+    public async Task Should_LoadDefaultRefreshInterval_When_StoreReturnsDefault()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>())
+            .Returns(IAppSettingsStore.DefaultEpgRefreshIntervalHours);
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.EpgRefreshIntervalHours.Should().Be(24);
+    }
+
+    [Fact]
+    public async Task Should_SaveRefreshInterval_When_IntervalChanges()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.EpgRefreshIntervalHours = 48;
+
+        for (int i = 0; i < 100; i++)
+        {
+            try
+            {
+                await _appSettingsStore.Received(1).SaveEpgRefreshIntervalHoursAsync(48, Arg.Any<CancellationToken>());
+                return;
+            }
+            catch (NSubstitute.Exceptions.ReceivedCallsException)
+            {
+                await Task.Yield();
+            }
+        }
+
+        await _appSettingsStore.Received(1).SaveEpgRefreshIntervalHoursAsync(48, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -110,6 +165,17 @@ public sealed class SettingsViewModelTests
         await viewModel.SaveEpgUrlCommand.ExecuteAsync(null);
 
         viewModel.EpgStatusMessage.Should().Be("The EPG URL is not valid.");
+    }
+
+    [Fact]
+    public async Task Should_ShowNoDiagnosticsMessage_When_ShareIsRequestedWithoutReport()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _epgDiagnosticsStore.ExistsAsync(Arg.Any<CancellationToken>()).Returns(false);
+
+        await viewModel.ShareEpgDiagnosticsCommand.ExecuteAsync(null);
+
+        viewModel.EpgStatusMessage.Should().Be("Aún no hay registro de la EPG.");
     }
 
     [Fact]

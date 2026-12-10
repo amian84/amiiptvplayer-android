@@ -3,6 +3,7 @@ using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Domain.Models;
+using AmiIptvPlayer.Domain.Results;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -41,7 +42,12 @@ public sealed class ChannelsViewModelTests
     private readonly IHistoryStore _historyStore = Substitute.For<IHistoryStore>();
     private readonly IAppSettingsStore _appSettingsStore = Substitute.For<IAppSettingsStore>();
     private readonly IEpgService _epgService = Substitute.For<IEpgService>();
+    private readonly IEpgMatchStore _epgMatchStore = Substitute.For<IEpgMatchStore>();
+    private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
     private readonly PlayerViewModel _player = new(NullLogger<PlayerViewModel>.Instance);
+
+    private static readonly DateTimeOffset FixedNow = new(2026, 12, 9, 20, 0, 0, TimeSpan.Zero);
+    private TimeProvider _timeProvider = TimeProvider.System;
 
     private ChannelsViewModel CreateViewModel(IPlaylistLoader? loader = null)
     {
@@ -56,7 +62,7 @@ public sealed class ChannelsViewModelTests
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
         _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([SportUri]);
         _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(true);
-        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns((EpgGuide?)null);
+        _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
         return new ChannelsViewModel(new ChannelsViewModelDependencies(
             service,
             _playlistStore,
@@ -66,7 +72,9 @@ public sealed class ChannelsViewModelTests
             _appSettingsStore,
             NullLogger<ChannelsViewModel>.Instance,
             _epgService,
-            TimeProvider.System));
+            _epgMatchStore,
+            _timeProvider,
+            _epgDiagnosticsStore));
     }
 
     [Fact]
@@ -406,6 +414,280 @@ public sealed class ChannelsViewModelTests
     }
 
     [Fact]
+    public void Should_MatchProgramme_When_TitleHasQualitySuffixAndEpgIdIsSlug()
+    {
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["antena3.es"] =
+                [
+                    new EpgProgramme(
+                        "antena3.es",
+                        "La Mesa",
+                        new DateTimeOffset(2026, 12, 9, 22, 0, 0, TimeSpan.Zero),
+                        new DateTimeOffset(2026, 12, 10, 0, 40, 0, TimeSpan.Zero),
+                        null,
+                        null,
+                        null),
+                ],
+                ["amcliving.es"] =
+                [
+                    new EpgProgramme(
+                        "amcliving.es",
+                        "Minicasas sorprendentes",
+                        new DateTimeOffset(2026, 12, 9, 23, 25, 0, TimeSpan.Zero),
+                        new DateTimeOffset(2026, 12, 9, 23, 55, 0, TimeSpan.Zero),
+                        null,
+                        null,
+                        null),
+                ],
+            },
+            new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
+
+        ChannelsViewModel.FindProgrammes(guide, new Channel(1, "ES - Antena 3 HD", NewsUri, null, "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "La Mesa");
+        ChannelsViewModel.FindProgrammes(guide, new Channel(2, "ES - AMC Living FHD", NewsUri, null, "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "Minicasas sorprendentes");
+    }
+
+    [Fact]
+    public void Should_MatchProgramme_When_EpgIdHasQualitySuffixAndTitleHasNot()
+    {
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["antena3hd.es"] =
+                [
+                    new EpgProgramme(
+                        "antena3hd.es",
+                        "La Mesa",
+                        new DateTimeOffset(2026, 12, 9, 22, 0, 0, TimeSpan.Zero),
+                        new DateTimeOffset(2026, 12, 10, 0, 40, 0, TimeSpan.Zero),
+                        null,
+                        null,
+                        null),
+                ],
+            },
+            new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
+
+        ChannelsViewModel.FindProgrammes(guide, new Channel(1, "ES - Antena 3", NewsUri, null, "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "La Mesa");
+    }
+
+    [Fact]
+    public void Should_MatchProgramme_When_TvgIdIsPresent()
+    {
+        static EpgProgramme Programme(string channelId, string title) => new(
+            channelId,
+            title,
+            new DateTimeOffset(2026, 12, 9, 19, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 9, 21, 0, 0, TimeSpan.Zero),
+            null,
+            null,
+            null);
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["la1.es"] = [Programme("la1.es", "Telediario")],
+                ["antena3.es"] = [Programme("antena3.es", "La Mesa")],
+            },
+            new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
+
+        // El título no casa con nada; manda el tvg-id.
+        ChannelsViewModel.FindProgrammes(guide, new Channel(1, "Canal Sin Nombre", NewsUri, null, "Spain", DomainContentKind.Live, "LA 1 ES", null))
+            .Should().ContainSingle(programme => programme.Title == "Telediario");
+        ChannelsViewModel.FindProgrammes(guide, new Channel(2, "Otra Cosa", NewsUri, null, "Spain", DomainContentKind.Live, "Antena 3 ES", null))
+            .Should().ContainSingle(programme => programme.Title == "La Mesa");
+    }
+
+    [Fact]
+    public void Should_MatchProgramme_When_LogoHasEpgId()
+    {
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["la1.es"] =
+                [
+                    new EpgProgramme(
+                        "la1.es",
+                        "Telediario",
+                        new DateTimeOffset(2026, 12, 9, 19, 0, 0, TimeSpan.Zero),
+                        new DateTimeOffset(2026, 12, 9, 21, 0, 0, TimeSpan.Zero),
+                        null,
+                        null,
+                        null),
+                ],
+            },
+            new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
+
+        ChannelsViewModel.FindProgrammes(guide, new Channel(1, "Canal Desconocido", NewsUri, "https://static.epg.best/es/LA1.es.png", "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "Telediario");
+        ChannelsViewModel.FindProgrammes(guide, new Channel(2, "Canal Desconocido", NewsUri, "https://example.test/picons/la1.png", "Spain", DomainContentKind.Live, null, null))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Should_PreferTitle_When_TvgIdConflictsWithTitle()
+    {
+        static EpgProgramme Programme(string channelId, string title) => new(
+            channelId,
+            title,
+            new DateTimeOffset(2026, 12, 9, 19, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 9, 21, 0, 0, TimeSpan.Zero),
+            null,
+            null,
+            null);
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["movistardeportes1.es"] = [Programme("movistardeportes1.es", "Deportes")],
+                ["movistarestrenos.es"] = [Programme("movistarestrenos.es", "Estrenos")],
+            },
+            new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
+        var channel = new Channel(1, "Movistar Estrenos FHD ES", NewsUri, null, "Spain", DomainContentKind.Live, "Movistar Deportes 1 ES", null);
+
+        ChannelsViewModel.FindProgrammes(guide, channel)
+            .Should().ContainSingle(programme => programme.Title == "Estrenos");
+        ChannelsViewModel.FindTvgIdConflict(guide, channel)
+            .Should().Be(("movistardeportes1.es", "movistarestrenos.es"));
+    }
+
+    [Fact]
+    public async Task Should_IncludeConflict_When_TvgIdConflictsWithTitle()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["movistardeportes1.es"] =
+                [
+                    new EpgProgramme(
+                        "movistardeportes1.es",
+                        "Deportes",
+                        new DateTimeOffset(2026, 12, 9, 19, 0, 0, TimeSpan.Zero),
+                        new DateTimeOffset(2026, 12, 9, 21, 0, 0, TimeSpan.Zero),
+                        null,
+                        null,
+                        null),
+                ],
+                ["movistarestrenos.es"] =
+                [
+                    new EpgProgramme(
+                        "movistarestrenos.es",
+                        "Estrenos",
+                        new DateTimeOffset(2026, 12, 9, 19, 0, 0, TimeSpan.Zero),
+                        new DateTimeOffset(2026, 12, 9, 21, 0, 0, TimeSpan.Zero),
+                        null,
+                        null,
+                        null),
+                ],
+            },
+            FixedNow);
+        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guide);
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
+            [
+                new ParsedPlaylistEntry(1, "Movistar Estrenos FHD ES", NewsUri, null, "Spain", DomainContentKind.Live, "Movistar Deportes 1 ES", null),
+            ],
+            ["Spain"],
+            null));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        await _epgDiagnosticsStore.Received(1).SaveAsync(
+            Arg.Is<string>(report => report.Contains("Conflictos tvg-id vs título: 1")
+                && report.Contains("Movistar Estrenos FHD ES | Movistar Deportes 1 ES | movistardeportes1.es | movistarestrenos.es")),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void Should_MatchProgramme_When_TitleUsesRealPlaylistNames()
+    {
+        static EpgProgramme Programme(string channelId, string title) => new(
+            channelId,
+            title,
+            new DateTimeOffset(2026, 12, 9, 19, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 9, 21, 0, 0, TimeSpan.Zero),
+            null,
+            null,
+            null);
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["la1.es"] = [Programme("la1.es", "Telediario")],
+                ["la2.es"] = [Programme("la2.es", "Documental")],
+                ["antena3.es"] = [Programme("antena3.es", "La Mesa")],
+                ["aragontv.es"] = [Programme("aragontv.es", "Aragón Noticias")],
+                ["aragontvint.es"] = [Programme("aragontvint.es", "Lo mejor de Aragón")],
+                ["amcliving.es"] = [Programme("amcliving.es", "Minicasas sorprendentes")],
+            },
+            new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
+
+        ChannelsViewModel.FindProgrammes(guide, new Channel(1, "La 1 ES", NewsUri, null, "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "Telediario");
+        ChannelsViewModel.FindProgrammes(guide, new Channel(2, "LA 1 FHD ES", NewsUri, null, "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "Telediario");
+        ChannelsViewModel.FindProgrammes(guide, new Channel(3, "TVE LA 1 ES", NewsUri, null, "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "Telediario");
+        ChannelsViewModel.FindProgrammes(guide, new Channel(4, "TVE LA 2 ES", NewsUri, null, "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "Documental");
+        ChannelsViewModel.FindProgrammes(guide, new Channel(5, "Antena 3 HD ES", NewsUri, null, "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "La Mesa");
+        ChannelsViewModel.FindProgrammes(guide, new Channel(6, "Antena 3 FHD ES", NewsUri, null, "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "La Mesa");
+        ChannelsViewModel.FindProgrammes(guide, new Channel(7, "ES - Aragón TV", NewsUri, null, "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "Aragón Noticias");
+        ChannelsViewModel.FindProgrammes(guide, new Channel(8, "ES - Aragón TV Int", NewsUri, null, "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "Lo mejor de Aragón");
+        ChannelsViewModel.FindProgrammes(guide, new Channel(9, "ES - AMC Living", NewsUri, null, "Spain", DomainContentKind.Live, null, null))
+            .Should().ContainSingle(programme => programme.Title == "Minicasas sorprendentes");
+    }
+
+    [Fact]
+    public async Task Should_WriteEpgDiagnostics_When_ListIsEnriched()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["la1.es"] =
+                [
+                    new EpgProgramme(
+                        "la1.es",
+                        "Telediario",
+                        new DateTimeOffset(2026, 12, 9, 19, 0, 0, TimeSpan.Zero),
+                        new DateTimeOffset(2026, 12, 9, 21, 0, 0, TimeSpan.Zero),
+                        null,
+                        null,
+                        null),
+                ],
+            },
+            FixedNow);
+        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guide);
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
+            [
+                new ParsedPlaylistEntry(1, "La 1 ES", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
+                new ParsedPlaylistEntry(2, "Canal Sin EPG", SportUri, null, "Spain", DomainContentKind.Live, null, null),
+            ],
+            ["Spain"],
+            null));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        await _epgDiagnosticsStore.Received(1).SaveAsync(
+            Arg.Is<string>(report => report.Contains("Canales de la lista: 2")
+                && report.Contains("Canales con EPG: 1")
+                && report.Contains("Con match: 1")
+                && report.Contains("Sin match: 1")
+                && report.Contains("La 1 ES | - | la1 | la1.es")
+                && report.Contains("Canal Sin EPG | - | canalsinepg")),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public void Should_NotMatchProgramme_When_SlugDoesNotMatchAnyChannel()
     {
         var guide = new EpgGuide(
@@ -427,6 +709,109 @@ public sealed class ChannelsViewModelTests
         var channel = new Channel(1, "ES - Antena 3", NewsUri, null, "Spain", DomainContentKind.Live, null, null);
 
         ChannelsViewModel.FindProgrammes(guide, channel).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Should_UsePersistedMatches_When_SavedMatchesAreValid()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        EpgGuide guide = CreateLiveGuide(FixedNow);
+        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guide);
+        _epgMatchStore.GetAsync(Arg.Any<CancellationToken>()).Returns(
+            new EpgMatchSet("id", FixedNow, [new EpgChannelMatch(NewsUri.AbsoluteUri, "news.one")]));
+        ChannelsViewModel viewModel = CreateViewModel();
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        channel.Title.Should().Be("News One");
+        channel.HasEpgProgramme.Should().BeTrue();
+        channel.CurrentProgrammeTitle.Should().Be("Evening News");
+        await _epgMatchStore.DidNotReceive().SaveAsync(Arg.Any<EpgMatchSet>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_RegenerateMatches_When_SavedMatchesAreStale()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        EpgGuide guide = CreateLiveGuide(FixedNow);
+        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guide);
+        _epgMatchStore.GetAsync(Arg.Any<CancellationToken>()).Returns(
+            new EpgMatchSet("id", FixedNow.AddDays(-1), [new EpgChannelMatch(NewsUri.AbsoluteUri, "news.one")]));
+        ChannelsViewModel viewModel = CreateViewModel();
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        channel.HasEpgProgramme.Should().BeTrue();
+        channel.CurrentProgrammeTitle.Should().Be("Evening News");
+        await _epgMatchStore.Received(1).SaveAsync(
+            Arg.Is<EpgMatchSet>(set => set.PlaylistId == "id"
+                && set.EpgLoadedAt == FixedNow
+                && set.Matches.Any(match => match.StreamUrl == NewsUri.AbsoluteUri && match.EpgChannelId == "news.one")),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_RefreshEpg_When_CachedGuideIsOlderThanRefreshInterval()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        EpgGuide oldGuide = CreateLiveGuide(FixedNow.AddHours(-25));
+        EpgGuide freshGuide = CreateLiveGuide(FixedNow);
+        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(oldGuide);
+        _epgService.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(freshGuide));
+        ChannelsViewModel viewModel = CreateViewModel();
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        await _epgService.Received(1).RefreshAsync(Arg.Any<CancellationToken>());
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        channel.HasEpgProgramme.Should().BeTrue();
+        channel.CurrentProgrammeTitle.Should().Be("Evening News");
+    }
+
+    [Fact]
+    public async Task Should_NotRefreshEpg_When_CachedGuideIsWithinRefreshInterval()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        EpgGuide guide = CreateLiveGuide(FixedNow.AddHours(-1));
+        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guide);
+        ChannelsViewModel viewModel = CreateViewModel();
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        await _epgService.DidNotReceive().RefreshAsync(Arg.Any<CancellationToken>());
+        viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
+    }
+
+    private static EpgGuide CreateLiveGuide(DateTimeOffset loadedAt) =>
+        new(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["news.one"] =
+                [
+                    new EpgProgramme(
+                        "news.one",
+                        "Evening News",
+                        new DateTimeOffset(2026, 12, 9, 19, 0, 0, TimeSpan.Zero),
+                        new DateTimeOffset(2026, 12, 9, 21, 0, 0, TimeSpan.Zero),
+                        null,
+                        null,
+                        null),
+                ],
+            },
+            loadedAt);
+
+    private sealed class FixedTimeProvider : TimeProvider
+    {
+        private readonly DateTimeOffset _utcNow;
+
+        public FixedTimeProvider(DateTimeOffset utcNow)
+        {
+            _utcNow = utcNow;
+        }
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
     }
 
     // Bounded condition polling for the fire-and-forget selection path:

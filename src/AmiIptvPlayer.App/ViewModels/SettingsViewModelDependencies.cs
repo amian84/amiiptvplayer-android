@@ -12,4 +12,5 @@ public sealed record SettingsViewModelDependencies(
     IAppSettingsStore AppSettingsStore,
     ILogger<SettingsViewModel> Logger,
     string AppVersion,
-    IEpgService EpgService);
+    IEpgService EpgService,
+    IEpgDiagnosticsStore EpgDiagnosticsStore);
