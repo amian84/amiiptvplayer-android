@@ -8,6 +8,7 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     private const string EpgRefreshIntervalHoursKey = "app_epg_refresh_interval_hours";
     private const string HideSeparatorsKey = "app_hide_separators";
     private const string GroupChannelsKey = "app_group_channels";
+    private const string HideAdultContentKey = "app_hide_adult_content";
     private const string TmdbApiKeyKey = "TmdbApiKey";
 
     public Task<bool> GetResetFiltersOnTabChangeAsync(CancellationToken cancellationToken)
@@ -59,6 +60,19 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         Preferences.Set(GroupChannelsKey, value);
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> GetHideAdultContentAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(Preferences.Get(HideAdultContentKey, IAppSettingsStore.DefaultHideAdultContent));
+    }
+
+    public Task SaveHideAdultContentAsync(bool value, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Preferences.Set(HideAdultContentKey, value);
         return Task.CompletedTask;
     }
 

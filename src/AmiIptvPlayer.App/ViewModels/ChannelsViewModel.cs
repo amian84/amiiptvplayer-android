@@ -42,9 +42,16 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private DateTimeOffset _epgMatchesLoadedAt;
 
     // Ajustes de visualización (Ajustes): ocultar separadores y agrupar
-    // canales repetidos, ambos activados por defecto.
+    // canales repetidos, ambos activados por defecto, y ocultar el
+    // contenido para adultos, DESACTIVADO por defecto (pauta 40).
     private bool _hideSeparators = true;
     private bool _groupChannels = true;
+    private bool _hideAdultContent;
+
+    // Todos los grupos de la lista cargada, en orden: el slide (GroupNames)
+    // se reconstruye a partir de aquí quitando los grupos de adultos
+    // cuando el ajuste está activado.
+    private List<string> _allGroupNames = [];
 
     // Lista filtrada y agrupada completa (cacheada en memoria) y cuántos
     // de sus elementos se muestran ya en VisibleChannels: la lista se
@@ -93,6 +100,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
     public const int VisiblePageSize = 20;
 
     public IReadOnlyList<ChannelItemViewModel> AllChannels => _allChannels;
+
+    // Ajuste de Ajustes (pauta 40): con él activado, los grupos de
+    // adultos no se muestran en ninguna sección. Cine y Series lo leen
+    // para aplicar el mismo filtro en sus propias listas.
+    public bool HideAdultContent => _hideAdultContent;
 
     public ObservableCollection<ChannelItemViewModel> VisibleChannels { get; } = [];
 
@@ -333,7 +345,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             Result<Playlist> result = await _playlistService.LoadSavedAsync(active, cancellationToken);
             if (result.IsFailure || result.Value is null)
             {
-                ErrorMessage = result.DomainError?.Message ?? "The playlist could not be loaded.";
+                ErrorMessage = result.DomainError?.Message ?? "No se pudo cargar la lista.";
                 return;
             }
 
@@ -351,12 +363,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
             }
 
             _channelsVersion++;
-            GroupNames.Clear();
-            GroupNames.Add(AllGroupsLabel);
-            foreach (string group in playlist.Groups)
-            {
-                GroupNames.Add(group);
-            }
+            _allGroupNames = playlist.Groups.ToList();
+            RebuildGroupNames();
 
             // A newly loaded playlist always starts on "Todos", even when the
             // previously selected group is no longer in the list.
@@ -373,7 +381,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The playlist could not be loaded.";
+            ErrorMessage = "No se pudo cargar la lista.";
             LogLoadFailed(ex);
         }
         finally
@@ -428,11 +436,35 @@ public sealed partial class ChannelsViewModel : ObservableObject
     }
 
     // Canales que se pueden mostrar en carruseles y secciones: con el
-    // ajuste activado, los separadores quedan fuera de todas las listas.
-    private IEnumerable<ChannelItemViewModel> DisplayableItems() =>
-        _hideSeparators
+    // ajuste activado, los separadores quedan fuera de todas las listas
+    // y también los grupos de contenido para adultos (pauta 40).
+    private IEnumerable<ChannelItemViewModel> DisplayableItems()
+    {
+        IEnumerable<ChannelItemViewModel> items = _hideSeparators
             ? _allChannels.Where(item => !ChannelSeparators.IsSeparator(item.Title))
             : _allChannels;
+        return _hideAdultContent
+            ? items.Where(item => !AdultContentFilter.IsAdultGroup(item.Group))
+            : items;
+    }
+
+    // Slide de grupos (GroupNames): "Todos" primero y luego los grupos
+    // de la lista; con el filtro de adultos activado, los grupos de
+    // adultos no aparecen en el slide.
+    private void RebuildGroupNames()
+    {
+        GroupNames.Clear();
+        GroupNames.Add(AllGroupsLabel);
+        foreach (string group in _allGroupNames)
+        {
+            if (_hideAdultContent && AdultContentFilter.IsAdultGroup(group))
+            {
+                continue;
+            }
+
+            GroupNames.Add(group);
+        }
+    }
 
     // Películas para el «Ver todo» de Cine: todas las de la lista o las
     // de un grupo, ordenadas alfabéticamente por título (sin distinguir
@@ -1037,7 +1069,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The channel information could not be shown.";
+            ErrorMessage = "No se pudo mostrar la información del canal.";
             LogShowInfoFailed(ex);
         }
     }
@@ -1058,10 +1090,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
             // de arrancar el de línea; el manejador del evento aplica la
             // fuente al reproductor en línea.
             _playbackCoordinator.Play(PlaybackTarget.Inline, toPlay);
+            ErrorMessage = null;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The channel could not be played.";
+            ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
             LogPlayChannelFailed(ex);
         }
     }
@@ -1096,6 +1129,13 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // conserva la fuente para reanudar desde la posición.
     private void OnPlaybackChanged(object? sender, EventArgs e)
     {
+        // Si algo está sonando, un error de reproducción anterior ya es
+        // obsoleto: se limpia para que no se quede fijo en pantalla.
+        if (_playbackCoordinator.IsPlaying && _playbackCoordinator.CurrentChannel is not null)
+        {
+            ErrorMessage = null;
+        }
+
         if (_playbackCoordinator.ActiveTarget != PlaybackTarget.Inline)
         {
             InlineSource = null;
@@ -1123,10 +1163,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 InlineSource = MediaSource.FromUri(channel.Channel.StreamUrl);
                 InlineNowPlaying = channel.Title;
             }
+
+            ErrorMessage = null;
         }
         catch (Exception ex)
         {
-            ErrorMessage = "The channel could not be played.";
+            ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
             LogPlayChannelFailed(ex);
         }
     }
@@ -1198,6 +1240,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         SearchText,
         _hideSeparators,
         _groupChannels,
+        _hideAdultContent,
         _channelsVersion);
 
     // Lista completa filtrada (y agrupada, si aplica): queda cacheada en
@@ -1233,6 +1276,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
         if (_hideSeparators)
         {
             query = query.Where(item => !ChannelSeparators.IsSeparator(item.Title));
+        }
+
+        if (_hideAdultContent)
+        {
+            query = query.Where(item => !AdultContentFilter.IsAdultGroup(item.Group));
         }
 
         var filtered = query.ToList();
@@ -1306,18 +1354,29 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _visibleItemCount = nextCount;
     }
 
-    // Relee los ajustes de visualización (separadores y agrupación) y,
-    // si han cambiado desde la última lectura, reaplica el filtro.
-    // Devuelve true cuando algún ajuste cambió.
+    // Relee los ajustes de visualización (separadores, agrupación y
+    // contenido para adultos) y, si han cambiado desde la última
+    // lectura, reaplica el filtro. Devuelve true cuando algún ajuste
+    // cambió. Si el grupo seleccionado es de adultos y el filtro se
+    // acaba de activar, se vuelve a "Todos" para no dejar un grupo
+    // oculto seleccionado.
     private async Task<bool> RefreshDisplaySettingsAsync(CancellationToken cancellationToken)
     {
         bool hideSeparators = await _appSettingsStore.GetHideSeparatorsAsync(cancellationToken);
         bool groupChannels = await _appSettingsStore.GetGroupChannelsAsync(cancellationToken);
-        bool changed = hideSeparators != _hideSeparators || groupChannels != _groupChannels;
+        bool hideAdultContent = await _appSettingsStore.GetHideAdultContentAsync(cancellationToken);
+        bool changed = hideSeparators != _hideSeparators || groupChannels != _groupChannels || hideAdultContent != _hideAdultContent;
         _hideSeparators = hideSeparators;
         _groupChannels = groupChannels;
+        _hideAdultContent = hideAdultContent;
         if (changed)
         {
+            RebuildGroupNames();
+            if (_hideAdultContent && AdultContentFilter.IsAdultGroup(SelectedGroupName))
+            {
+                SelectedGroupName = AllGroupsLabel;
+            }
+
             ApplyFilterForced();
         }
         else
@@ -1348,10 +1407,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
             await _playerViewModel.PlayChannelAsync(toPlay, cancellationToken);
             await _historyStore.AddAsync(toPlay.Channel.StreamUrl, cancellationToken);
             await Shell.Current.GoToAsync("PlayerPage");
+            ErrorMessage = null;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The channel could not be played.";
+            ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
             LogPlayChannelFailed(ex);
         }
         finally
@@ -1400,7 +1460,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The favourite could not be updated.";
+            ErrorMessage = "No se pudo actualizar el favorito.";
             LogToggleFavouriteFailed(ex);
         }
     }
@@ -1425,7 +1485,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The channels page could not be opened.";
+            ErrorMessage = "No se pudo abrir la página de canales.";
             LogNavigateFailed(ex);
         }
     }
@@ -1439,7 +1499,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The movies page could not be opened.";
+            ErrorMessage = "No se pudo abrir la página de películas.";
             LogNavigateFailed(ex);
         }
     }
@@ -1453,7 +1513,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The movies list could not be opened.";
+            ErrorMessage = "No se pudo abrir la lista de películas.";
             LogNavigateFailed(ex);
         }
     }
@@ -1467,7 +1527,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The series page could not be opened.";
+            ErrorMessage = "No se pudo abrir la página de series.";
             LogNavigateFailed(ex);
         }
     }
@@ -1498,7 +1558,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The add playlist page could not be opened.";
+            ErrorMessage = "No se pudo abrir la página para añadir la lista.";
             LogNavigateToAddPlaylistFailed(ex);
         }
     }
@@ -1516,7 +1576,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _ = SafeFireAndForget.RunAsync(
             SelectChannelAsync(value, CancellationToken.None),
             _logger,
-            _ => ErrorMessage = "The channel could not be played.");
+            _ => ErrorMessage = PlayerViewModel.PlaybackErrorMessage);
     }
 
     partial void OnSelectedSeriesGroupChanged(SeriesGroup? value)
@@ -1530,7 +1590,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _ = SafeFireAndForget.RunAsync(
             NavigateToSeriesDetailAsync(value.Key, CancellationToken.None),
             _logger,
-            _ => ErrorMessage = "The series could not be opened.");
+            _ => ErrorMessage = "No se pudo abrir la serie.");
     }
 
     partial void OnSelectedGroupChanged(string? value)
@@ -1574,6 +1634,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         string SearchText,
         bool HideSeparators,
         bool GroupChannels,
+        bool HideAdultContent,
         int ChannelsVersion);
 
     private enum FilterApplyMode

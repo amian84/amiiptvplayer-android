@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Channels;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Domain.Results;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -16,6 +17,14 @@ public sealed partial class GuideViewModel : ObservableObject
     private readonly PlayerViewModel _playerViewModel;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<GuideViewModel> _logger;
+
+    // Ajustes de visualización (pautas 42 y 40): agrupar los canales
+    // repetidos y ocultar los grupos de adultos. Son opcionales para no
+    // romper los constructores existentes: sin ellos se usan los valores
+    // por defecto del ajuste (agrupar sí, ocultar adultos no). En la app
+    // la DI los inyecta siempre (singletons registrados).
+    private readonly IAppSettingsStore? _appSettingsStore;
+    private readonly IChannelVariantPicker? _variantPicker;
     private bool _initialized;
 
     // Igual que en ChannelsViewModel: mientras se navega al reproductor,
@@ -28,7 +37,9 @@ public sealed partial class GuideViewModel : ObservableObject
         IEpgService epgService,
         PlayerViewModel playerViewModel,
         TimeProvider timeProvider,
-        ILogger<GuideViewModel> logger)
+        ILogger<GuideViewModel> logger,
+        IAppSettingsStore? appSettingsStore = null,
+        IChannelVariantPicker? variantPicker = null)
     {
         ArgumentNullException.ThrowIfNull(channelsViewModel);
         ArgumentNullException.ThrowIfNull(epgService);
@@ -40,6 +51,8 @@ public sealed partial class GuideViewModel : ObservableObject
         _playerViewModel = playerViewModel;
         _timeProvider = timeProvider;
         _logger = logger;
+        _appSettingsStore = appSettingsStore;
+        _variantPicker = variantPicker;
     }
 
     public ObservableCollection<string> GroupNames { get; } = [];
@@ -105,9 +118,19 @@ public sealed partial class GuideViewModel : ObservableObject
             // ya esté cacheada y la reconstrucción sea instantánea.
             await Task.Yield();
             await _channelsViewModel.InitializeAsync(cancellationToken);
+            bool hideAdultContent = await GetHideAdultContentAsync(cancellationToken);
             GroupNames.Clear();
             foreach (string group in _channelsViewModel.GroupNames)
             {
+                // Con el ajuste activado, el grupo de adultos no se
+                // ofrece ni en el desplegable (pauta 42): ChannelsViewModel
+                // ya lo quita de sus GroupNames, esto lo cubre además si
+                // la lista de grupos llegara sin filtrar.
+                if (hideAdultContent && AdultContentFilter.IsAdultGroup(group))
+                {
+                    continue;
+                }
+
                 GroupNames.Add(group);
             }
 
@@ -168,6 +191,8 @@ public sealed partial class GuideViewModel : ObservableObject
         DateTimeOffset now = _timeProvider.GetUtcNow();
         DateTimeOffset windowStart = now.AddMinutes(-30);
         DateTimeOffset windowEnd = now.AddHours(4);
+        bool groupChannels = await GetGroupChannelsAsync(cancellationToken);
+        bool hideAdultContent = await GetHideAdultContentAsync(cancellationToken);
         IEnumerable<ChannelItemViewModel> channels = _channelsViewModel.AllChannels
             .Where(item => item.Channel.Kind is ContentKind.Live);
         if (SelectedGroupName != ChannelsViewModel.AllGroupsLabel)
@@ -175,7 +200,21 @@ public sealed partial class GuideViewModel : ObservableObject
             channels = channels.Where(item => item.Group == SelectedGroupName);
         }
 
-        foreach (ChannelItemViewModel channel in channels)
+        // Con el ajuste activado, los canales de grupos de adultos no
+        // salen en la parrilla (pauta 42, mismo filtro que en Canales).
+        if (hideAdultContent)
+        {
+            channels = channels.Where(item => !AdultContentFilter.IsAdultGroup(item.Group));
+        }
+
+        // La Guía agrupa los canales repetidos con la misma lógica que
+        // Canales (pauta 42): «La 1 HD 1080» y «La 1 HD» son una sola
+        // fila, con el representante y sus variantes para el popup.
+        List<ChannelItemViewModel> display = groupChannels
+            ? GroupItems(channels.ToList())
+            : UngroupItems(channels.ToList());
+
+        foreach (ChannelItemViewModel channel in display)
         {
             var programmes = _channelsViewModel.FindProgrammesFor(guide, channel.Channel)
                 .Where(programme => programme.End > windowStart && programme.Start < windowEnd)
@@ -201,10 +240,81 @@ public sealed partial class GuideViewModel : ObservableObject
         }
     }
 
+    // Agrupar los canales repetidos (Ajustes, por defecto true). Sin
+    // almacén de ajustes se usa el valor por defecto.
+    private async Task<bool> GetGroupChannelsAsync(CancellationToken cancellationToken) =>
+        _appSettingsStore is null
+            ? IAppSettingsStore.DefaultGroupChannels
+            : await _appSettingsStore.GetGroupChannelsAsync(cancellationToken);
+
+    // Ocultar los grupos de contenido para adultos (Ajustes, por defecto
+    // DESACTIVADO: con el ajuste apagado se ve todo como ahora).
+    private async Task<bool> GetHideAdultContentAsync(CancellationToken cancellationToken) =>
+        _appSettingsStore is null
+            ? IAppSettingsStore.DefaultHideAdultContent
+            : await _appSettingsStore.GetHideAdultContentAsync(cancellationToken);
+
+    // Un elemento por grupo de canales repetidos, igual que en Canales
+    // (ChannelsViewModel.GroupItems): el representante es la primera
+    // variante y guarda todas las variantes para el popup; las demás
+    // variantes no salen como filas propias.
+    private static List<ChannelItemViewModel> GroupItems(List<ChannelItemViewModel> items)
+    {
+        var groups = new Dictionary<string, List<ChannelItemViewModel>>(StringComparer.Ordinal);
+        var order = new List<string>();
+        foreach (ChannelItemViewModel item in items)
+        {
+            string key = ChannelGrouping.GroupKey(item.Channel);
+            if (!groups.TryGetValue(key, out List<ChannelItemViewModel>? group))
+            {
+                group = [];
+                groups[key] = group;
+                order.Add(key);
+            }
+
+            group.Add(item);
+        }
+
+        var representatives = new List<ChannelItemViewModel>(order.Count);
+        foreach (string key in order)
+        {
+            List<ChannelItemViewModel> group = groups[key];
+            ChannelItemViewModel representative = group[0];
+            representative.Variants = group.Count > 1 ? group : null;
+            for (int i = 1; i < group.Count; i++)
+            {
+                group[i].Variants = null;
+            }
+
+            representatives.Add(representative);
+        }
+
+        return representatives;
+    }
+
+    // Sin agrupación, todos los canales sueltos y sin variantes
+    // pendientes de una agrupación anterior.
+    private static List<ChannelItemViewModel> UngroupItems(List<ChannelItemViewModel> items)
+    {
+        foreach (ChannelItemViewModel item in items)
+        {
+            item.Variants = null;
+        }
+
+        return items;
+    }
+
     [RelayCommand]
     private void SelectProgramme(GuideProgrammeItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
+        // Un error de reproducción anterior se limpia al elegir otro
+        // programa (pauta 37): no se queda pegado en la Guía.
+        if (StatusMessage == PlayerViewModel.PlaybackErrorMessage)
+        {
+            StatusMessage = null;
+        }
+
         SelectedProgramme = item;
         SelectedChannelTitle = item.Channel.Title;
         IsLiveSelected = item.IsLive;
@@ -232,19 +342,54 @@ public sealed partial class GuideViewModel : ObservableObject
         _navigatingToPlayer = true;
         try
         {
-            ChannelItemViewModel channel = SelectedProgramme.Channel;
-            await _playerViewModel.PlayChannelAsync(channel, cancellationToken);
+            // Si el canal está agrupado, sale el popup para elegir la
+            // variante, igual que en Canales (pauta 43). Si el usuario
+            // cancela, no se reproduce nada ni se navega.
+            ChannelItemViewModel? toPlay = await ResolveVariantAsync(SelectedProgramme.Channel, cancellationToken);
+            if (toPlay is null)
+            {
+                return;
+            }
+
+            // La reproducción pasa por el PlayerViewModel y, con él, por
+            // el PlaybackCoordinator singleton (pauta 45): es el mismo
+            // reproductor único que usa Canales e Inicio, nunca uno
+            // aparte para la Guía.
+            await _playerViewModel.PlayChannelAsync(toPlay, cancellationToken);
             await Shell.Current.GoToAsync("PlayerPage");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            StatusMessage = "The channel could not be played.";
+            StatusMessage = PlayerViewModel.PlaybackErrorMessage;
             LogPlayFailed(ex);
         }
         finally
         {
             _navigatingToPlayer = false;
         }
+    }
+
+    // Con más de una variante, el usuario elige cuál reproducir; con una
+    // sola, se reproduce directo sin popup; si cancela, no se reproduce.
+    // Sin selector (p. ej. en tests sin inyección) se reproduce el
+    // representante directamente.
+    private async Task<ChannelItemViewModel?> ResolveVariantAsync(ChannelItemViewModel channel, CancellationToken cancellationToken)
+    {
+        if (channel.Variants is not { Count: > 1 } variants)
+        {
+            return channel;
+        }
+
+        if (_variantPicker is null)
+        {
+            return channel;
+        }
+
+        var variantChannels = variants
+            .Select(item => item.Channel)
+            .ToList();
+        Channel? chosen = await _variantPicker.PickVariantAsync(variantChannels, cancellationToken);
+        return chosen is null ? null : variants.First(item => item.Channel == chosen);
     }
 
     // Cambio de grupo: la parrilla se reconstruye con spinner (pauta

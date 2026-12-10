@@ -2,17 +2,55 @@ using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.App.Views;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace AmiIptvPlayer.App;
 
 public sealed partial class App : Microsoft.Maui.Controls.Application
 {
+    private Window? _window;
+
     public App()
     {
         InitializeComponent();
     }
 
-    protected override Window CreateWindow(IActivationState? activationState) => new(new AppShell());
+    // Arranque (pauta 39): la ventana abre con la pantalla de inicio,
+    // que cubre todo mientras carga la lista y la EPG; cuando termina
+    // (o el usuario pulsa «Continuar a la app» tras un error o sin
+    // lista), se sustituye por AppShell. Si el proveedor de servicios
+    // no está disponible al crear la ventana, se abre AppShell
+    // directamente y la app funciona igual, sin pantalla de arranque.
+    protected override Window CreateWindow(IActivationState? activationState)
+    {
+        IServiceProvider? services = activationState?.Context as IServiceProvider
+            ?? Handler?.MauiContext?.Services;
+        if (services is null)
+        {
+            _window = new Window(new AppShell());
+            return _window;
+        }
+
+        var startupPage = new StartupPage(
+            StartupViewModel.Create(services, AppInfo.VersionString),
+            services.GetRequiredService<ILogger<StartupPage>>());
+        startupPage.StartupCompleted += OnStartupCompleted;
+        _window = new Window(startupPage);
+        return _window;
+    }
+
+    private void OnStartupCompleted(object? sender, EventArgs e)
+    {
+        if (_window is null)
+        {
+            return;
+        }
+
+        IServiceProvider? services = Handler?.MauiContext?.Services;
+        _window.Page = services is not null
+            ? services.GetRequiredService<AppShell>()
+            : new AppShell();
+    }
 
     // Al salir de la app se hace stop del reproductor: ningún canal sigue
     // sonando en segundo plano. El canal se conserva en el coordinador

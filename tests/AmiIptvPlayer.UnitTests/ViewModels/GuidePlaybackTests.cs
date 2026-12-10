@@ -1,0 +1,264 @@
+using AmiIptvPlayer.App.Services;
+using AmiIptvPlayer.App.ViewModels;
+using AmiIptvPlayer.Application.Options;
+using AmiIptvPlayer.Application.Playlists;
+using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Models;
+using AwesomeAssertions;
+using CommunityToolkit.Maui.Views;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Xunit;
+using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
+
+namespace AmiIptvPlayer.UnitTests.ViewModels;
+
+// Pautas 42, 43 y 45: la Guía agrupa los canales repetidos como Canales
+// (con el ajuste «Agrupar canales repetidos»), oculta los grupos de
+// adultos cuando el ajuste está activado, pregunta la variante al
+// reproducir un canal agrupado y toda su reproducción pasa por el
+// reproductor único, sin dejar nada sonando al salir.
+public sealed class GuidePlaybackTests
+{
+    private static readonly Uri La1Hd1080Uri = new("https://example.test/la1-hd1080.m3u8");
+    private static readonly Uri La1HdUri = new("https://example.test/la1-hd.m3u8");
+    private static readonly Uri Antena3HdUri = new("https://example.test/antena3-hd.m3u8");
+    private static readonly Uri Antena3Uri = new("https://example.test/antena3.m3u8");
+    private static readonly Uri XxxUri = new("https://example.test/cine-xxx.m3u8");
+    private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
+
+    private static readonly ParsedPlaylist SampleParsed = new(
+        [
+            new ParsedPlaylistEntry(1, "La 1 HD 1080", La1Hd1080Uri, null, "General", DomainContentKind.Live, "la1.es", null),
+            new ParsedPlaylistEntry(2, "La 1 HD", La1HdUri, null, "General", DomainContentKind.Live, "la1.es", null),
+            new ParsedPlaylistEntry(3, "Antena 3 HD", Antena3HdUri, null, "General", DomainContentKind.Live, "antena3.es", null),
+            new ParsedPlaylistEntry(4, "Antena 3", Antena3Uri, null, "General", DomainContentKind.Live, "antena3.es", null),
+            new ParsedPlaylistEntry(5, "Cine XXX", XxxUri, null, "CINE PELÍCULAS XXX", DomainContentKind.Live, "xxx.es", null),
+        ],
+        ["General", "CINE PELÍCULAS XXX"],
+        null);
+
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+
+    private static Uri? SourceUri(MediaSource? source) => (source as UriMediaSource)?.Uri;
+
+    private static EpgGuide LiveGuide()
+    {
+        DateTimeOffset now = TimeProvider.System.GetUtcNow();
+        DateTimeOffset start = now.AddHours(-1);
+        DateTimeOffset end = now.AddHours(1);
+        return new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["la1.es"] = [new EpgProgramme("la1.es", "Telediario", start, end, null, null, null)],
+                ["antena3.es"] = [new EpgProgramme("antena3.es", "Noticias", start, end, null, null, null)],
+                ["xxx.es"] = [new EpgProgramme("xxx.es", "Película", start, end, null, null, null)],
+            },
+            now);
+    }
+
+    private sealed record Setup(
+        ChannelsViewModel Channels,
+        GuideViewModel Guide,
+        PlayerViewModel Player,
+        PlaybackCoordinator Coordinator,
+        IAppSettingsStore Settings,
+        IChannelVariantPicker VariantPicker);
+
+    private static Setup CreateSetup(bool groupChannels, bool hideAdultContent)
+    {
+        IPlaylistStore playlistStore = Substitute.For<IPlaylistStore>();
+        IFavouriteStore favouriteStore = Substitute.For<IFavouriteStore>();
+        IHistoryStore historyStore = Substitute.For<IHistoryStore>();
+        IAppSettingsStore appSettingsStore = Substitute.For<IAppSettingsStore>();
+        IEpgService channelsEpgService = Substitute.For<IEpgService>();
+        IEpgService guideEpgService = Substitute.For<IEpgService>();
+        IEpgMatchStore epgMatchStore = Substitute.For<IEpgMatchStore>();
+        IEpgDiagnosticsStore epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
+        IChannelVariantPicker variantPicker = Substitute.For<IChannelVariantPicker>();
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
+        playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
+        playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
+        favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
+        appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(true);
+        appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
+        appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(groupChannels);
+        appSettingsStore.GetHideAdultContentAsync(Arg.Any<CancellationToken>()).Returns(hideAdultContent);
+        guideEpgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(LiveGuide());
+
+        var coordinator = new PlaybackCoordinator();
+        var player = new PlayerViewModel(coordinator, NullLogger<PlayerViewModel>.Instance);
+        var channels = new ChannelsViewModel(new ChannelsViewModelDependencies(
+            service,
+            playlistStore,
+            favouriteStore,
+            historyStore,
+            player,
+            appSettingsStore,
+            NullLogger<ChannelsViewModel>.Instance,
+            channelsEpgService,
+            epgMatchStore,
+            TimeProvider.System,
+            epgDiagnosticsStore,
+            variantPicker,
+            coordinator));
+        var guide = new GuideViewModel(
+            channels,
+            guideEpgService,
+            player,
+            TimeProvider.System,
+            NullLogger<GuideViewModel>.Instance,
+            appSettingsStore,
+            variantPicker);
+        return new Setup(channels, guide, player, coordinator, appSettingsStore, variantPicker);
+    }
+
+    private static async Task<Setup> CreateLoadedSetupAsync(bool groupChannels, bool hideAdultContent)
+    {
+        Setup setup = CreateSetup(groupChannels, hideAdultContent);
+        await setup.Guide.InitializeAsync(TestContext.Current.CancellationToken);
+        return setup;
+    }
+
+    [Fact]
+    public async Task Should_GroupGuideRows_When_ChannelsShareGroupKey()
+    {
+        Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
+
+        setup.Guide.Rows.Should().HaveCount(3);
+        setup.Guide.Rows[0].Channel.Title.Should().Be("La 1 HD 1080");
+        setup.Guide.Rows[0].Channel.Variants.Should().HaveCount(2);
+        setup.Guide.Rows[1].Channel.Title.Should().Be("Antena 3 HD");
+        setup.Guide.Rows[1].Channel.Variants.Should().HaveCount(2);
+        setup.Guide.Rows[2].Channel.Title.Should().Be("Cine XXX");
+        setup.Guide.Rows[2].Channel.Variants.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_ShowSeparateGuideRows_When_GroupChannelsIsDisabled()
+    {
+        Setup setup = await CreateLoadedSetupAsync(groupChannels: false, hideAdultContent: false);
+
+        setup.Guide.Rows.Should().HaveCount(5);
+        setup.Guide.Rows[0].Channel.Title.Should().Be("La 1 HD 1080");
+        setup.Guide.Rows[1].Channel.Title.Should().Be("La 1 HD");
+        setup.Guide.Rows[2].Channel.Title.Should().Be("Antena 3 HD");
+        setup.Guide.Rows[3].Channel.Title.Should().Be("Antena 3");
+        setup.Guide.Rows[4].Channel.Title.Should().Be("Cine XXX");
+        setup.Guide.Rows.Should().OnlyContain(row => row.Channel.Variants == null);
+    }
+
+    [Fact]
+    public async Task Should_HideAdultGuideRows_When_HideAdultContentIsEnabled()
+    {
+        Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: true);
+
+        setup.Guide.Rows.Should().HaveCount(2);
+        setup.Guide.Rows[0].Channel.Title.Should().Be("La 1 HD 1080");
+        setup.Guide.Rows[1].Channel.Title.Should().Be("Antena 3 HD");
+        setup.Guide.GroupNames.Should().NotContain("CINE PELÍCULAS XXX");
+        setup.Guide.GroupNames.Should().Contain("General");
+    }
+
+    [Fact]
+    public async Task Should_ShowAdultGuideRows_When_HideAdultContentIsDisabled()
+    {
+        Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
+
+        setup.Guide.Rows.Should().HaveCount(3);
+        setup.Guide.GroupNames.Should().Contain("CINE PELÍCULAS XXX");
+    }
+
+    [Fact]
+    public async Task Should_PlayChosenVariant_When_GroupedChannelHasMultipleVariants()
+    {
+        Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
+        ChannelItemViewModel chosenVariant = setup.Channels.AllChannels[1];
+        setup.VariantPicker
+            .PickVariantAsync(Arg.Any<IReadOnlyList<Channel>>(), Arg.Any<CancellationToken>())
+            .Returns(chosenVariant.Channel);
+        setup.Guide.SelectedProgramme = setup.Guide.Rows[0].Programmes[0];
+
+        // La navegación a PlayerPage falla en tests (sin Shell) y queda
+        // recogida en el ViewModel; la reproducción ya ha cambiado antes.
+        await setup.Guide.PlaySelectedCommand.ExecuteAsync(null);
+
+        await setup.VariantPicker.Received(1).PickVariantAsync(
+            Arg.Is<IReadOnlyList<Channel>>(variants => variants.Count == 2),
+            Arg.Any<CancellationToken>());
+        setup.Player.CurrentChannel.Should().Be(chosenVariant);
+        setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
+        setup.Coordinator.IsPlaying.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_NotPlay_When_VariantPickerIsCancelled()
+    {
+        Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
+        setup.VariantPicker
+            .PickVariantAsync(Arg.Any<IReadOnlyList<Channel>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Channel?>(null));
+        setup.Guide.SelectedProgramme = setup.Guide.Rows[0].Programmes[0];
+
+        await setup.Guide.PlaySelectedCommand.ExecuteAsync(null);
+
+        setup.Player.CurrentChannel.Should().BeNull();
+        setup.Coordinator.IsPlaying.Should().BeFalse();
+        setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+    }
+
+    [Fact]
+    public async Task Should_StopFullscreenAndResumeInlineWithSingleSound_When_LeavingGuidePlayerForHome()
+    {
+        Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
+        ChannelItemViewModel played = setup.Channels.AllChannels[4];
+        setup.Guide.SelectedProgramme = setup.Guide.Rows[2].Programmes[0];
+
+        await setup.Guide.PlaySelectedCommand.ExecuteAsync(null);
+
+        setup.Player.CurrentChannel.Should().Be(played);
+        setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
+        setup.Coordinator.IsPlaying.Should().BeTrue();
+
+        // Salir del reproductor (PlayerPage.OnDisappearing): se para y
+        // se vacía la fuente, pero el canal se conserva para reanudar.
+        setup.Player.StopFullscreen();
+
+        setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+        setup.Coordinator.IsPlaying.Should().BeFalse();
+        setup.Player.CurrentSource.Should().BeNull();
+        setup.Player.CurrentChannel.Should().Be(played);
+
+        // Ir a Inicio: una sola reproducción, en línea, sin que quede
+        // nada sonando a pantalla completa.
+        bool resumed = setup.Channels.ResumeInline();
+
+        resumed.Should().BeTrue();
+        setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+        setup.Coordinator.IsPlaying.Should().BeTrue();
+        setup.Player.CurrentSource.Should().BeNull();
+        SourceUri(setup.Channels.InlineSource).Should().Be(XxxUri);
+        setup.Channels.InlineChannel.Should().Be(played);
+    }
+
+    [Fact]
+    public async Task Should_ResumeFullscreen_When_StopFullscreenWasCalled()
+    {
+        Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
+        ChannelItemViewModel played = setup.Channels.AllChannels[4];
+        setup.Guide.SelectedProgramme = setup.Guide.Rows[2].Programmes[0];
+        await setup.Guide.PlaySelectedCommand.ExecuteAsync(null);
+        setup.Player.StopFullscreen();
+
+        bool resumed = setup.Player.ResumeFullscreen();
+
+        resumed.Should().BeTrue();
+        setup.Player.CurrentChannel.Should().Be(played);
+        SourceUri(setup.Player.CurrentSource).Should().Be(XxxUri);
+        setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
+        setup.Coordinator.IsPlaying.Should().BeTrue();
+    }
+}

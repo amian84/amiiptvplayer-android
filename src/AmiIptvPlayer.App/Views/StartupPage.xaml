@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Pantalla de inicio / splash al arrancar la app (pauta 39): cubre todo
+     mientras carga la lista y la EPG, con el logo de Ami IPTV y los pasos
+     de carga visibles que se van marcando según avanza la carga real.
+     El fondo oscuro es el mismo de la splash nativa (#121212), así que
+     no hay salto de color al arrancar. El icono es tv.svg (MauiImage de
+     Resources/Images): no hay un logo de imagen en el proyecto, así que
+     el nombre «Ami IPTV» va en texto grande con el color de acento. -->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
+             x:Class="AmiIptvPlayer.App.Views.StartupPage"
+             x:DataType="viewmodels:StartupViewModel"
+             BackgroundColor="#121212">
+  <Grid RowDefinitions="*,Auto" Padding="24" RowSpacing="8">
+    <VerticalStackLayout Grid.Row="0"
+                         Spacing="12"
+                         HorizontalOptions="Center"
+                         VerticalOptions="Center">
+      <Image Source="tv.svg"
+             HeightRequest="96"
+             WidthRequest="96"
+             HorizontalOptions="Center" />
+      <Label Text="Ami IPTV"
+             FontAttributes="Bold"
+             FontSize="36"
+             TextColor="{DynamicResource AccentColor}"
+             HorizontalOptions="Center" />
+      <Label Text="{Binding CurrentStepText}"
+             FontSize="16"
+             TextColor="White"
+             HorizontalOptions="Center" />
+      <ActivityIndicator IsRunning="{Binding IsBusy}"
+                         IsVisible="{Binding IsBusy}"
+                         Color="{DynamicResource AccentColor}"
+                         HorizontalOptions="Center" />
+      <!-- Pasos de carga: cada fila muestra el spinner mientras ese paso
+           está activo y un ✓ en acento cuando termina. La fila pendiente
+           no muestra marca todavía. -->
+      <VerticalStackLayout Spacing="8" Margin="0,16,0,0">
+        <HorizontalStackLayout Spacing="12" HorizontalOptions="Center">
+          <Grid HeightRequest="24" WidthRequest="24">
+            <ActivityIndicator IsRunning="{Binding IsInitializingActive}"
+                               IsVisible="{Binding IsInitializingActive}"
+                               Color="{DynamicResource AccentColor}" />
+            <Label Text="✓"
+                   IsVisible="{Binding IsInitializingDone}"
+                   TextColor="{DynamicResource AccentColor}"
+                   FontAttributes="Bold"
+                   FontSize="18"
+                   HorizontalOptions="Center"
+                   VerticalOptions="Center" />
+          </Grid>
+          <Label Text="Inicializando"
+                 TextColor="White"
+                 FontSize="16"
+                 VerticalOptions="Center" />
+        </HorizontalStackLayout>
+        <HorizontalStackLayout Spacing="12" HorizontalOptions="Center">
+          <Grid HeightRequest="24" WidthRequest="24">
+            <ActivityIndicator IsRunning="{Binding IsPlaylistActive}"
+                               IsVisible="{Binding IsPlaylistActive}"
+                               Color="{DynamicResource AccentColor}" />
+            <Label Text="✓"
+                   IsVisible="{Binding IsPlaylistDone}"
+                   TextColor="{DynamicResource AccentColor}"
+                   FontAttributes="Bold"
+                   FontSize="18"
+                   HorizontalOptions="Center"
+                   VerticalOptions="Center" />
+          </Grid>
+          <Label Text="Cargando lista"
+                 TextColor="White"
+                 FontSize="16"
+                 VerticalOptions="Center" />
+        </HorizontalStackLayout>
+        <HorizontalStackLayout Spacing="12" HorizontalOptions="Center">
+          <Grid HeightRequest="24" WidthRequest="24">
+            <ActivityIndicator IsRunning="{Binding IsEpgActive}"
+                               IsVisible="{Binding IsEpgActive}"
+                               Color="{DynamicResource AccentColor}" />
+            <Label Text="✓"
+                   IsVisible="{Binding IsEpgDone}"
+                   TextColor="{DynamicResource AccentColor}"
+                   FontAttributes="Bold"
+                   FontSize="18"
+                   HorizontalOptions="Center"
+                   VerticalOptions="Center" />
+          </Grid>
+          <Label Text="Cargando EPG"
+                 TextColor="White"
+                 FontSize="16"
+                 VerticalOptions="Center" />
+        </HorizontalStackLayout>
+      </VerticalStackLayout>
+      <Label Text="Sin EPG: configúrala en Ajustes para ver la programación."
+             IsVisible="{Binding ShowNoEpgNote}"
+             TextColor="{DynamicResource SecondaryTextColor}"
+             FontSize="12"
+             HorizontalOptions="Center"
+             HorizontalTextAlignment="Center" />
+      <Label Text="Todavía no tienes ninguna lista. Añade una lista M3U en Ajustes para ver los canales."
+             IsVisible="{Binding HasNoPlaylist}"
+             TextColor="White"
+             FontSize="14"
+             HorizontalOptions="Center"
+             HorizontalTextAlignment="Center" />
+      <Label Text="{Binding ErrorMessage}"
+             IsVisible="{Binding HasError}"
+             TextColor="{DynamicResource LiveBadgeColor}"
+             FontSize="14"
+             HorizontalOptions="Center"
+             HorizontalTextAlignment="Center" />
+      <Button Text="Continuar a la app"
+              Command="{Binding ContinueCommand}"
+              IsVisible="{Binding CanContinue}"
+              HorizontalOptions="Center"
+              Margin="0,16,0,0" />
+    </VerticalStackLayout>
+    <Label Grid.Row="1"
+           Text="{Binding AppVersion, StringFormat='Versión {0}'}"
+           TextColor="{DynamicResource SecondaryTextColor}"
+           FontSize="12"
+           HorizontalOptions="Center" />
+  </Grid>
+</ContentPage>

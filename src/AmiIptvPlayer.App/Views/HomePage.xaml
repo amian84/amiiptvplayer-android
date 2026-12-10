@@ -27,17 +27,15 @@
                VerticalOptions="Center" />
       </Grid>
     </Border>
+    <!-- Antes el spinner vivía aquí, en flujo entre el reproductor y el
+         contenido: empujaba la lista («medio a meter») y se veía pequeño.
+         El spinner visible es ahora el overlay de la capa superior (al
+         final del Grid). Este elemento se conserva vacío porque
+         HomePage.xaml.cs lo mueve entre filas/columnas en
+         OnSizeAllocated; sin hijos no ocupa espacio ni se ve. -->
     <VerticalStackLayout x:Name="LoadingIndicator"
                          Grid.Row="1"
-                         Grid.Column="0"
-                         Spacing="8"
-                         HorizontalOptions="Center"
-                         IsVisible="{Binding IsBusy}">
-      <ActivityIndicator IsRunning="{Binding IsBusy}" />
-      <Label Text="Cargando lista…"
-             HorizontalOptions="Center"
-             TextColor="{DynamicResource SecondaryTextColor}" />
-    </VerticalStackLayout>
+                         Grid.Column="0" />
     <ScrollView x:Name="ContentScroll" Grid.Row="2" Grid.Column="0">
       <VerticalStackLayout Spacing="12">
         <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
@@ -164,5 +162,26 @@
         </VerticalStackLayout>
       </VerticalStackLayout>
     </ScrollView>
+    <!-- Overlay de carga (pauta 38): último hijo del layout raíz, por
+         encima de todo el contenido, con fondo semitransparente que
+         cubre la página mientras IsBusy. Antes el spinner iba en flujo
+         (fila 1, entre el reproductor y la lista): quedaba tapado por el
+         contenido al cargar y la página se veía «medio a meter». -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="3"
+          Grid.Column="0"
+          Grid.ColumnSpan="2"
+          BackgroundColor="#80000000"
+          IsVisible="{Binding IsBusy}">
+      <VerticalStackLayout Spacing="8"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center">
+        <ActivityIndicator IsRunning="{Binding IsBusy}"
+                           Color="{DynamicResource AccentColor}" />
+        <Label Text="Cargando lista…"
+               HorizontalOptions="Center"
+               TextColor="White" />
+      </VerticalStackLayout>
+    </Grid>
   </Grid>
 </ContentPage>

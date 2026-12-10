@@ -143,6 +143,10 @@
   Se reconstruye cada vez que se entra en la página (`ReloadAsync` en
   `OnAppearing`), con spinner y «Cargando guía…» mientras carga; el
   mensaje «EPG no disponible para estos canales» solo sale al terminar.
+  Los canales de la Guía se agrupan con la misma lógica que Canales
+  (`ChannelGrouping.GroupKey`, con el ajuste «Agrupar canales repetidos»)
+  y respetan el filtro de adultos; al dar «Reproducir en directo» en un
+  canal agrupado sale el popup de variantes, igual que en Canales.
 - Reproductor (`PlayerPage`): a pantalla completa inmersiva, sin lista de
   canales ni título superpuesto: el vídeo ocupa toda la página. Al
   aparecer oculta la barra de navegación y el menú lateral
@@ -161,19 +165,39 @@
   > PlayerView` en el toolkit 10.0.0); si no se encuentra, queda un
   warning en logs y la salida sigue siendo el atrás del sistema. La
   pausa y la restauración las hace `OnDisappearing` al salir; el canal se
-  conserva en el coordinador (pauta 14). Si el reproductor falla
-  (`MediaElement.MediaFailed`), `PlayerPage` avisa a `PlayerViewModel`
-  (`ReportPlaybackFailure`): se muestra un mensaje de error claro en
-  español en la página (el detalle técnico solo va a logs) en vez de
-  quedarse en negro; `MediaOpened` limpia el error y apaga el spinner
-  (`IsBusy` en `PlayerViewModel`, activo al asignar fuente nueva). El
-  reproductor en línea de Inicio aún no escucha `MediaFailed`. Diagnóstico
+  conserva en el coordinador (pauta 14). Al salir, `OnDisappearing` hace
+  `Stop()` del `MediaElement` y `StopFullscreen()` (→ `StopAll()` del
+  coordinador, que vacía la fuente y conserva el canal para reanudar):
+  sin esto, al volver desde la Guía la página sacada de la pila podía
+  seguir sonando y al ir a Inicio sonaba dos veces (pauta 45). Toda la
+  reproducción desde la Guía pasa por el mismo coordinador. Si el
+  reproductor falla (`MediaElement.MediaFailed`), `PlayerPage` avisa a
+  `PlayerViewModel` (`ReportPlaybackFailure`): se muestra un mensaje de
+  error claro en español en la página (el detalle técnico solo va a
+  logs) en vez de quedarse en negro; `MediaOpened` limpia el error y
+  apaga el spinner (`IsBusy` en `PlayerViewModel`, activo al asignar
+  fuente nueva). El mensaje de error de reproducción es único y en
+  español (`PlayerViewModel.PlaybackErrorMessage`: «No se pudo reproducir
+  este canal. El dispositivo no puede decodificar el stream o la señal no
+  está disponible.») y se limpia al reproducir bien, al cambiar de vista
+  y automáticamente a los 8 s (`TimeProvider.CreateTimer` en
+  `PlayerViewModel`, con nº de secuencia para no borrar un error nuevo);
+  `ChannelsViewModel` usa el mismo mensaje y lo limpia al reproducir
+  bien en línea o a pantalla completa, porque antes un solo fallo
+  transitorio lo dejaba fijo para siempre (pauta 37). El reproductor en
+  línea de Inicio también escucha `MediaFailed`/`MediaOpened`
+  (`HomePage.xaml.cs`) con el mismo mensaje y limpieza. Diagnóstico
   M+: el `MediaElement` usa ExoPlayer (Media3) y no expone API para
   forzar decodificación por software; Media3 no trae decodificador
   software de AC-3/E-AC-3 ni la extensión FFmpeg, así que si un stream
   M+ es HEVC + AC-3 y el dispositivo no tiene decodificador hardware,
   el fallo se muestra con ese mensaje; empaquetar FFmpeg queda fuera de
-  alcance.
+  alcance. Matiz confirmado (pauta 44a): cuando no hay decodificador de
+  audio, ExoPlayer descarta silenciosamente la pista de audio sin
+  error: el vídeo reproduce sin sonido y NO se dispara `MediaFailed`,
+  así que la app no tiene ninguna señal detectable del fallo; la única
+  solución real sería la extensión FFmpeg o transcodificar en el
+  servidor.
   Sin servicio en primer plano de Android: `MauiProgram` llama a
   `UseMauiCommunityToolkitMediaElement(false)` para que el MediaElement
   no publique nunca la notificación «Ami IPTV se está ejecutando»
@@ -207,16 +231,51 @@
   `TmdbApiKey`, vacía por defecto). Guardar/refrescar la EPG muestra
   spinner. Listas guardadas («Añadir lista»): la lista activa se marca
   con «Activa» en color de acento y su botón queda deshabilitado; al
-  activar otra se recarga su contenido (`ReloadAsync`).
+  activar otra se recarga su contenido (`ReloadAsync`). Filtro de
+  contenido para adultos: interruptor «Ocultar contenido para adultos»
+  en Ajustes, por defecto DESACTIVADO (`IAppSettingsStore`, clave
+  `HideAdultContent`, false por defecto); activado, oculta en Cine,
+  Series y Canales (lista, slide de grupos, carruseles y secciones) los
+  grupos adultos según `AdultContentFilter.IsAdultGroup` (Domain, lista
+  única de palabras: xxx, adulto/s, porno, erótico, sexo, sexual,
+  pornográfico/a; casa por token con tildes quitadas, así «SEXTO» no
+  casa); desactivado se ve todo como ahora, y se aplica al cambiar el
+  ajuste sin reiniciar. Episodios: al tocar un episodio se abre su ficha
+  (`EpisodeDetailPage` + `EpisodeDetailViewModel`, ruta
+  `EpisodeDetailPage?episode=<url>`), igual que la de películas: portada
+  de la serie arriba con la puntuación al lado, título, descripción,
+  actores y botón de reproducir abajo del todo; sin clave TMDB, aviso de
+  configurar la apikey y «-»; con clave, hueco para TMDB (sin llamada).
+- Arranque: al abrir la app sale una pantalla de arranque
+  (`StartupPage` + `StartupViewModel`, fondo `#121212`) que cubre todo
+  mientras carga, con el logo de Ami IPTV (`tv.svg` + «Ami IPTV» en
+  texto, no hay logo en `Resources/Images`) y los pasos «Inicializando»,
+  «Cargando lista» y «Cargando EPG» que se van marcando según avanza la
+  carga real (reutiliza `ChannelsViewModel.InitializeAsync`, una sola
+  descarga/parseo; la EPG se verifica desde caché). Sin lista guardada o
+  si la carga falla, muestra el error en español y un botón «Continuar a
+  la app»; nunca se queda bloqueada. Al terminar sustituye la ventana
+  por `AppShell`. Si la URL de EPG solo está en Ajustes y nunca se
+  descargó la guía, el arranque no la descarga (la descarga ocurre al
+  guardar/refrescar en Ajustes) y la splash lo indica con «Sin EPG».
 - Spinner, regla general: todo proceso que deje la UI no responsiva
   muestra spinner (`IsBusy` + `Task.Yield()` antes del trabajo pesado),
   sin excepciones: entrar en cada sección, cambiar de grupo o búsqueda,
-  volver atrás, abrir detalles y abrir el reproductor. Excepción
-  conocida: el refiltro síncrono de Canales al cambiar de grupo/búsqueda
-  activa `IsBusy` pero el hilo de UI está bloqueado y el spinner no llega
-  a pintarse; hacerlo asíncrono rompería el contrato síncrono que afirman
-  los tests existentes (`VisibleChannels` justo después de cambiar el
-  filtro).
+  volver atrás, abrir detalles y abrir el reproductor. El spinner va en
+  la CAPA SUPERIOR de cada página (último hijo del layout raíz, fondo
+  semitransparente `#80000000`, ligado a `IsBusy`): antes iba en flujo
+  (fila propia o primer hijo del ScrollView) y quedaba tapado o empujaba
+  el contenido («medio a meter»). Excepción conocida: el refiltro
+  síncrono de Canales al cambiar de grupo/búsqueda activa `IsBusy` pero
+  el hilo de UI está bloqueado y el spinner no llega a pintarse; hacerlo
+  asíncrono rompería el contrato síncrono que afirman los tests
+  existentes (`VisibleChannels` justo después de cambiar el filtro).
+- Pósters de Cine: las carátulas se cargan con `UriImageSource` en caché
+  (`CachedImageSourceConverter`: `CachingEnabled=true`, `CacheValidity`
+  30 días) y el marco usa `CardBackgroundColor` como placeholder en vez
+  de negro; antes el binding directo de string dejaba el rectángulo
+  negro mientras cargaba o si la URL fallaba. Los pósters de Series
+  siguen con fondo negro.
 - Antes de entregar: self-grep DN-01…DN-19, `dotnet build`,
   `dotnet format --verify-no-changes` y `dotnet test`.
 

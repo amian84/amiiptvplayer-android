@@ -13,6 +13,7 @@ public sealed partial class AppShell : Shell
         Routing.RegisterRoute(nameof(ThemesPage), typeof(ThemesPage));
         Routing.RegisterRoute(nameof(SeriesDetailPage), typeof(SeriesDetailPage));
         Routing.RegisterRoute(nameof(MovieDetailPage), typeof(MovieDetailPage));
+        Routing.RegisterRoute(nameof(EpisodeDetailPage), typeof(EpisodeDetailPage));
         Routing.RegisterRoute(nameof(MoviesAllPage), typeof(MoviesAllPage));
     }
 }

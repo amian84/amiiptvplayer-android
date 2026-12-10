@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using AmiIptvPlayer.App.Services;
+using AmiIptvPlayer.Domain.Channels;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -108,6 +109,14 @@ public sealed partial class MoviesAllViewModel : ObservableObject
         MovieGroupNames.Add(ChannelsViewModel.AllGroupsLabel);
         foreach (string group in _channelsViewModel.MovieGroupNames())
         {
+            // Con el filtro de adultos activado, los grupos de adultos
+            // no aparecen en el slide (pauta 40); MovieGroupNames ya
+            // viene filtrado por ChannelsViewModel, esto lo reafirma.
+            if (_channelsViewModel.HideAdultContent && AdultContentFilter.IsAdultGroup(group))
+            {
+                continue;
+            }
+
             MovieGroupNames.Add(group);
         }
 
@@ -145,6 +154,13 @@ public sealed partial class MoviesAllViewModel : ObservableObject
         if (!string.IsNullOrWhiteSpace(SearchText))
         {
             query = query.Where(item => item.Title.Contains(SearchText, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Con el filtro de adultos activado, las películas de grupos de
+        // adultos no aparecen en la lista (pauta 40).
+        if (_channelsViewModel.HideAdultContent)
+        {
+            query = query.Where(item => !AdultContentFilter.IsAdultGroup(item.Group));
         }
 
         _filteredMovies = query.ToList();

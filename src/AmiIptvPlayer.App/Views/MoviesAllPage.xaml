@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:AmiIptvPlayer.App.Views.Controls"
              xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
              x:Class="AmiIptvPlayer.App.Views.MoviesAllPage"
              x:DataType="viewmodels:MoviesAllViewModel"
              Title="Todas las películas">
-  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Padding="12" RowSpacing="8">
+  <ContentPage.Resources>
+    <controls:CachedImageSourceConverter x:Key="CachedPosterImageSource" />
+  </ContentPage.Resources>
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Padding="12" RowSpacing="8">
     <CollectionView Grid.Row="0"
                     ItemsSource="{Binding MovieGroupNames}"
                     SelectedItem="{Binding SelectedMovieGroupName}"
@@ -42,16 +46,7 @@
     <SearchBar Grid.Row="1"
                Placeholder="Buscar películas…"
                Text="{Binding SearchText}" />
-    <VerticalStackLayout Grid.Row="2"
-                         Spacing="8"
-                         HorizontalOptions="Center"
-                         IsVisible="{Binding IsBusy}">
-      <ActivityIndicator IsRunning="{Binding IsBusy}" />
-      <Label Text="Cargando películas…"
-             HorizontalOptions="Center"
-             TextColor="{DynamicResource SecondaryTextColor}" />
-    </VerticalStackLayout>
-    <CollectionView Grid.Row="3"
+    <CollectionView Grid.Row="2"
                     ItemsSource="{Binding VisibleMovies}"
                     SelectedItem="{Binding SelectedMovie}"
                     SelectionMode="Single"
@@ -69,12 +64,15 @@
                   BackgroundColor="{DynamicResource CardBackgroundColor}"
                   StrokeShape="RoundRectangle 12,12,12,12">
             <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="10">
+              <!-- Póster (pauta 44b): fondo del color de tarjeta, no negro,
+                   para que no salga un rectángulo negro mientras la
+                   carátula carga (o si no hay); imagen con caché en disco. -->
               <Border Grid.Column="0"
-                      BackgroundColor="Black"
+                      BackgroundColor="{DynamicResource CardBackgroundColor}"
                       StrokeShape="RoundRectangle 8,8,8,8"
                       HeightRequest="96"
                       WidthRequest="64">
-                <Image Source="{Binding LogoUrl}" Aspect="AspectFill" />
+                <Image Source="{Binding LogoUrl, Converter={StaticResource CachedPosterImageSource}}" Aspect="AspectFill" />
               </Border>
               <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
                 <Label Text="{Binding Title}"
@@ -95,11 +93,30 @@
         </DataTemplate>
       </CollectionView.ItemTemplate>
     </CollectionView>
-    <Label Grid.Row="4"
+    <Label Grid.Row="3"
            Text="Sin películas en esta lista. Las carátulas y los nombres son los que trae la lista M3U; sin TMDB no hay valoraciones ni géneros."
            IsVisible="{Binding HasNoMovies}"
            TextColor="{DynamicResource SecondaryTextColor}"
            FontSize="12" />
-    <Label Grid.Row="5" Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
+    <Label Grid.Row="4" Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
+    <!-- Overlay de carga (pauta 38): último hijo del layout raíz, por
+         encima de todo el contenido, con fondo semitransparente que
+         cubre la página mientras IsBusy. Antes el spinner iba en flujo
+         (fila propia entre la búsqueda y la lista): empujaba el contenido
+         y quedaba tapado al cargar. -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="5"
+          BackgroundColor="#80000000"
+          IsVisible="{Binding IsBusy}">
+      <VerticalStackLayout Spacing="8"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center">
+        <ActivityIndicator IsRunning="{Binding IsBusy}"
+                           Color="{DynamicResource AccentColor}" />
+        <Label Text="Cargando películas…"
+               HorizontalOptions="Center"
+               TextColor="White" />
+      </VerticalStackLayout>
+    </Grid>
   </Grid>
 </ContentPage>

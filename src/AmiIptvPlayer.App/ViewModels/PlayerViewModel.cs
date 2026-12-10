@@ -11,15 +11,36 @@ namespace AmiIptvPlayer.App.ViewModels;
 // de IPlaybackCoordinator: solo uno de los dos suena a la vez.
 public sealed partial class PlayerViewModel : ObservableObject
 {
+    // Mensaje único de error de reproducción (pauta 37): en español, el
+    // mismo en el reproductor a pantalla completa, en línea (Inicio) y
+    // en la Guía, para que el usuario no vea nunca el texto en inglés
+    // «The channel could not be played.». El detalle técnico queda en
+    // los logs, no en la UI.
+    public const string PlaybackErrorMessage = "No se pudo reproducir este canal. El dispositivo no puede decodificar el stream o la señal no está disponible.";
+
+    // Tiempo que el mensaje de error permanece en pantalla antes de
+    // limpiarse solo (pauta 37): un fallo transitorio no debe quedarse
+    // fijo para siempre. Con TimeProvider inyectado el temporizador es
+    // testeable sin esperar en tiempo real.
+    private static readonly TimeSpan ErrorDisplayDuration = TimeSpan.FromSeconds(8);
+
     private readonly IPlaybackCoordinator _playbackCoordinator;
     private readonly ILogger<PlayerViewModel> _logger;
+    private readonly TimeProvider _timeProvider;
 
-    public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger)
+    // Temporizador del borrado automático del error y secuencia del
+    // error que lo armó: si llega otro error mientras tanto, el
+    // temporizador viejo no debe borrar el nuevo.
+    private ITimer? _errorTimer;
+    private int _errorSequence;
+
+    public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(playbackCoordinator);
         ArgumentNullException.ThrowIfNull(logger);
         _playbackCoordinator = playbackCoordinator;
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _playbackCoordinator.PlaybackChanged += OnPlaybackChanged;
     }
 
@@ -84,7 +105,7 @@ public sealed partial class PlayerViewModel : ObservableObject
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             IsBusy = false;
-            ErrorMessage = "The channel could not be played.";
+            SetError(PlaybackErrorMessage);
             LogPlayChannelFailed(ex);
         }
 
@@ -101,7 +122,7 @@ public sealed partial class PlayerViewModel : ObservableObject
     public void ReportPlaybackFailure(string? errorDetail)
     {
         IsBusy = false;
-        ErrorMessage = "No se pudo reproducir este canal. El dispositivo no puede decodificar el stream o la señal no está disponible.";
+        SetError(PlaybackErrorMessage);
         LogPlaybackFailed(errorDetail ?? "Unknown playback failure.");
     }
 
@@ -110,12 +131,62 @@ public sealed partial class PlayerViewModel : ObservableObject
     public void ReportPlaybackOpened()
     {
         IsBusy = false;
+        ClearError();
+    }
+
+    // Limpieza explícita del error (pauta 37): al cambiar de vista
+    // (PlayerPage.OnDisappearing) el mensaje no se queda pegado para la
+    // próxima vez que se abra el reproductor.
+    public void ClearError()
+    {
+        _errorTimer?.Dispose();
+        _errorTimer = null;
         ErrorMessage = null;
+    }
+
+    // Muestra el error y arma su borrado automático al cabo de
+    // ErrorDisplayDuration. Un error nuevo rearma el temporizador: el
+    // mensaje visible siempre tiene sus 8 segundos completos.
+    private void SetError(string message)
+    {
+        ErrorMessage = message;
+        int sequence = Interlocked.Increment(ref _errorSequence);
+        _errorTimer?.Dispose();
+        _errorTimer = _timeProvider.CreateTimer(OnErrorExpired, sequence, ErrorDisplayDuration, Timeout.InfiniteTimeSpan);
+    }
+
+    // El temporizador de borrado automático ha vencido: solo limpia el
+    // error que lo armó; si mientras tanto llegó otro error, ese tiene
+    // su propio temporizador. Corre en un hilo del pool: el binding de
+    // MAUI lleva el cambio de propiedad al hilo de UI.
+    private void OnErrorExpired(object? state)
+    {
+        if (state is int sequence && sequence == _errorSequence)
+        {
+            _errorTimer?.Dispose();
+            _errorTimer = null;
+            ErrorMessage = null;
+        }
     }
 
     // Pausa del ciclo de vida (PlayerPage.OnDisappearing): el canal se
     // conserva para reanudarlo al volver al reproductor.
     public void PauseFullscreen() => _playbackCoordinator.Pause(PlaybackTarget.Fullscreen);
+
+    // Parada del ciclo de vida (PlayerPage.OnDisappearing): para el
+    // reproductor a pantalla completa y vacía su fuente (StopAll), para
+    // que nada siga sonando al salir del reproductor (pauta 45). El
+    // canal se conserva en el coordinador para reanudarlo al volver a
+    // una vista con reproductor; la fuente se vuelve a asignar al
+    // reanudar, así que la parada no rompe la reanudación. Se prefiere
+    // a la pausa al salir de la página porque la pausa conserva la
+    // fuente en el ViewModel y un cambio posterior de fuente podía
+    // reactivar el MediaElement de una página ya sacada de la pila.
+    public void StopFullscreen()
+    {
+        _playbackCoordinator.StopAll();
+        ClearError();
+    }
 
     // Reanudación del ciclo de vida (PlayerPage.OnAppearing): devuelve true
     // cuando hay un canal que reanudar, para que la página llame a Play()
@@ -168,14 +239,14 @@ public sealed partial class PlayerViewModel : ObservableObject
                 CurrentChannel = channel;
                 CurrentSource = MediaSource.FromUri(channel.Channel.StreamUrl);
                 NowPlaying = channel.Title;
-                ErrorMessage = null;
+                ClearError();
                 IsBusy = true;
             }
         }
         catch (Exception ex)
         {
             IsBusy = false;
-            ErrorMessage = "The channel could not be played.";
+            SetError(PlaybackErrorMessage);
             LogPlayChannelFailed(ex);
         }
     }

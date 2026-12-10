@@ -4,7 +4,7 @@
              xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
              x:Class="AmiIptvPlayer.App.Views.Controls.ChannelListView"
              x:DataType="viewmodels:ChannelsViewModel">
-  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Padding="12" RowSpacing="8">
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Padding="12" RowSpacing="8">
     <SearchBar Grid.Row="0"
                Placeholder="Buscar canales"
                Text="{Binding SearchText}" />
@@ -45,11 +45,8 @@
         </DataTemplate>
       </CollectionView.ItemTemplate>
     </CollectionView>
-    <ActivityIndicator Grid.Row="2"
-                       IsRunning="{Binding IsBusy}"
-                       IsVisible="{Binding IsBusy}" />
     <CollectionView x:Name="ChannelsCollection"
-                    Grid.Row="3"
+                    Grid.Row="2"
                     ItemsSource="{Binding VisibleChannels}"
                     SelectedItem="{Binding SelectedChannel}"
                     SelectionMode="Single"
@@ -142,7 +139,7 @@
         </DataTemplate>
       </CollectionView.ItemTemplate>
     </CollectionView>
-    <Label Grid.Row="4"
+    <Label Grid.Row="3"
            Text="{Binding ErrorMessage}"
            TextColor="{DynamicResource LiveBadgeColor}">
       <Label.Triggers>
@@ -151,12 +148,31 @@
         </DataTrigger>
       </Label.Triggers>
     </Label>
-    <VerticalStackLayout Grid.Row="5"
+    <VerticalStackLayout Grid.Row="4"
                          IsVisible="{Binding HasNoPlaylist}"
                          Spacing="8">
       <Label Text="Todavía no tienes ninguna lista. Añade una lista M3U para ver los canales." />
       <Button Text="Añadir lista"
               Command="{Binding GoToAddPlaylistCommand}" />
     </VerticalStackLayout>
+    <!-- Overlay de carga (pauta 38): último hijo del layout raíz, por
+         encima de todo el contenido, con fondo semitransparente que
+         cubre el control mientras IsBusy. Antes el spinner iba en flujo
+         (fila propia entre los grupos y la lista): empujaba el contenido
+         y quedaba tapado al cargar. -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="5"
+          BackgroundColor="#80000000"
+          IsVisible="{Binding IsBusy}">
+      <VerticalStackLayout Spacing="8"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center">
+        <ActivityIndicator IsRunning="{Binding IsBusy}"
+                           Color="{DynamicResource AccentColor}" />
+        <Label Text="Cargando canales…"
+               HorizontalOptions="Center"
+               TextColor="White" />
+      </VerticalStackLayout>
+    </Grid>
   </Grid>
 </ContentView>

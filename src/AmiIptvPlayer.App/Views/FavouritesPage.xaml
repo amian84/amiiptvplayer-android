@@ -23,5 +23,23 @@
               CommandParameter="{x:Static domain:ContentKind.Episode}" />
     </Grid>
     <controls:ChannelListView Grid.Row="1" />
+    <!-- Overlay de carga (pauta 38): último hijo del layout raíz, por
+         encima de todo el contenido (también del submenú), con fondo
+         semitransparente que cubre la página mientras IsBusy. El spinner
+         de la lista vive dentro de ChannelListView, también como overlay. -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="2"
+          BackgroundColor="#80000000"
+          IsVisible="{Binding IsBusy}">
+      <VerticalStackLayout Spacing="8"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center">
+        <ActivityIndicator IsRunning="{Binding IsBusy}"
+                           Color="{DynamicResource AccentColor}" />
+        <Label Text="Cargando favoritos…"
+               HorizontalOptions="Center"
+               TextColor="White" />
+      </VerticalStackLayout>
+    </Grid>
   </Grid>
 </ContentPage>

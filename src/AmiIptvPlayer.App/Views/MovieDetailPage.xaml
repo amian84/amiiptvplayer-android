@@ -5,16 +5,9 @@
              x:Class="AmiIptvPlayer.App.Views.MovieDetailPage"
              x:DataType="viewmodels:MovieDetailViewModel"
              Title="{Binding Title}">
-  <ScrollView Padding="12">
-    <VerticalStackLayout Spacing="12">
-      <VerticalStackLayout Spacing="8"
-                           HorizontalOptions="Center"
-                           IsVisible="{Binding IsBusy}">
-        <ActivityIndicator IsRunning="{Binding IsBusy}" />
-        <Label Text="Cargando película…"
-               HorizontalOptions="Center"
-               TextColor="{DynamicResource SecondaryTextColor}" />
-      </VerticalStackLayout>
+  <Grid>
+    <ScrollView Padding="12">
+      <VerticalStackLayout Spacing="12">
       <HorizontalStackLayout Spacing="12" IsVisible="{Binding HasMovie}">
         <Border BackgroundColor="Black" StrokeShape="RoundRectangle 8,8,8,8" HeightRequest="240" WidthRequest="160">
           <Image Source="{Binding LogoUrl}" Aspect="AspectFill" />
@@ -45,6 +38,24 @@
              TextColor="{DynamicResource SecondaryTextColor}"
              FontSize="12" />
       <Label Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
-    </VerticalStackLayout>
-  </ScrollView>
+      </VerticalStackLayout>
+    </ScrollView>
+    <!-- Overlay de carga (pauta 38): último hijo del layout raíz, por
+         encima de todo el contenido, con fondo semitransparente que
+         cubre la página mientras IsBusy. Antes el spinner iba en flujo
+         dentro del ScrollView (primera fila): se desplazaba con el
+         contenido y quedaba tapado al cargar la ficha. -->
+    <Grid BackgroundColor="#80000000"
+          IsVisible="{Binding IsBusy}">
+      <VerticalStackLayout Spacing="8"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center">
+        <ActivityIndicator IsRunning="{Binding IsBusy}"
+                           Color="{DynamicResource AccentColor}" />
+        <Label Text="Cargando película…"
+               HorizontalOptions="Center"
+               TextColor="White" />
+      </VerticalStackLayout>
+    </Grid>
+  </Grid>
 </ContentPage>

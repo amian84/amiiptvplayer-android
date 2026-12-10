@@ -61,6 +61,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool _groupChannels = true;
 
+    // Ocultar los grupos de contenido para adultos (pauta 40), por
+    // defecto DESACTIVADO: con el ajuste apagado se ve todo como ahora.
+    [ObservableProperty]
+    private bool _hideAdultContent = IAppSettingsStore.DefaultHideAdultContent;
+
     [ObservableProperty]
     private string? _statusMessage;
 
@@ -108,6 +113,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             bool resetFilters = await _appSettingsStore.GetResetFiltersOnTabChangeAsync(cancellationToken);
             bool hideSeparators = await _appSettingsStore.GetHideSeparatorsAsync(cancellationToken);
             bool groupChannels = await _appSettingsStore.GetGroupChannelsAsync(cancellationToken);
+            bool hideAdultContent = await _appSettingsStore.GetHideAdultContentAsync(cancellationToken);
             int epgRefreshIntervalHours = await _appSettingsStore.GetEpgRefreshIntervalHoursAsync(cancellationToken);
             _loadingSettings = true;
             try
@@ -115,6 +121,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 ResetFiltersOnTabChange = resetFilters;
                 HideSeparators = hideSeparators;
                 GroupChannels = groupChannels;
+                HideAdultContent = hideAdultContent;
                 EpgRefreshIntervalHours = epgRefreshIntervalHours;
             }
             finally
@@ -382,6 +389,19 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         _ = SafeFireAndForget.RunAsync(
             _appSettingsStore.SaveGroupChannelsAsync(value, CancellationToken.None),
+            _logger,
+            _ => StatusMessage = "The setting could not be saved.");
+    }
+
+    partial void OnHideAdultContentChanged(bool value)
+    {
+        if (_loadingSettings)
+        {
+            return;
+        }
+
+        _ = SafeFireAndForget.RunAsync(
+            _appSettingsStore.SaveHideAdultContentAsync(value, CancellationToken.None),
             _logger,
             _ => StatusMessage = "The setting could not be saved.");
     }

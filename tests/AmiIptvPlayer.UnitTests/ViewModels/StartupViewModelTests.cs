@@ -1,0 +1,208 @@
+using AmiIptvPlayer.App.Services;
+using AmiIptvPlayer.App.ViewModels;
+using AmiIptvPlayer.Application.Options;
+using AmiIptvPlayer.Application.Playlists;
+using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Models;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
+using Xunit;
+using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
+
+namespace AmiIptvPlayer.UnitTests.ViewModels;
+
+// Pantalla de arranque (pauta 39): pasos visibles, carga real de la
+// lista + EPG y salida a la app con o sin error.
+public sealed class StartupViewModelTests
+{
+    private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+    private static readonly DateTimeOffset GuideLoadedAt = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+
+    private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
+    private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
+    private readonly IHistoryStore _historyStore = Substitute.For<IHistoryStore>();
+    private readonly IAppSettingsStore _appSettingsStore = Substitute.For<IAppSettingsStore>();
+    private readonly IEpgService _epgService = Substitute.For<IEpgService>();
+    private readonly IEpgMatchStore _epgMatchStore = Substitute.For<IEpgMatchStore>();
+    private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
+    private readonly IChannelVariantPicker _variantPicker = Substitute.For<IChannelVariantPicker>();
+    private readonly IPlaylistLoader _loader = Substitute.For<IPlaylistLoader>();
+
+    private StartupViewModel CreateViewModel(EpgGuide? cachedGuide = null)
+    {
+        _loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
+            [
+                new ParsedPlaylistEntry(1, "La 1", new Uri("https://example.test/la1.m3u8"), null, "General", DomainContentKind.Live, null, null),
+                new ParsedPlaylistEntry(2, "Zorro", new Uri("https://example.test/zorro.mp4"), null, "Cine", DomainContentKind.Movie, null, null),
+            ],
+            ["General", "Cine"],
+            null));
+        var service = new PlaylistService(_loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
+        _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
+        _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(true);
+        // Intervalo amplio para que la guía en caché no se refresque en
+        // el arranque y el test no dependa de la fecha de ejecución.
+        _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(8760);
+        _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(cachedGuide);
+        var playbackCoordinator = new PlaybackCoordinator();
+        var player = new PlayerViewModel(playbackCoordinator, NullLogger<PlayerViewModel>.Instance);
+        var channels = new ChannelsViewModel(new ChannelsViewModelDependencies(
+            service,
+            _playlistStore,
+            _favouriteStore,
+            _historyStore,
+            player,
+            _appSettingsStore,
+            NullLogger<ChannelsViewModel>.Instance,
+            _epgService,
+            _epgMatchStore,
+            TimeProvider.System,
+            _epgDiagnosticsStore,
+            _variantPicker,
+            playbackCoordinator));
+        return new StartupViewModel(
+            channels,
+            _playlistStore,
+            _epgService,
+            NullLogger<StartupViewModel>.Instance,
+            "1.0.0");
+    }
+
+    private static EpgGuide EmptyGuide() =>
+        new(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), GuideLoadedAt);
+
+    [Fact]
+    public async Task Should_MarkAllStepsDoneAndRaiseLoadCompleted_When_PlaylistAndEpgLoad()
+    {
+        StartupViewModel viewModel = CreateViewModel(EmptyGuide());
+        bool completed = false;
+        viewModel.LoadCompleted += (_, _) => completed = true;
+
+        await viewModel.StartAsync(TestContext.Current.CancellationToken);
+
+        viewModel.IsInitializingDone.Should().BeTrue();
+        viewModel.IsPlaylistDone.Should().BeTrue();
+        viewModel.IsEpgDone.Should().BeTrue();
+        viewModel.HasEpg.Should().BeTrue();
+        viewModel.ShowNoEpgNote.Should().BeFalse();
+        viewModel.IsBusy.Should().BeFalse();
+        viewModel.HasError.Should().BeFalse();
+        viewModel.CanContinue.Should().BeFalse();
+        viewModel.CurrentStepText.Should().Be("Listo");
+        completed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_CompleteWithoutEpg_When_NoCachedGuide()
+    {
+        StartupViewModel viewModel = CreateViewModel(cachedGuide: null);
+        bool completed = false;
+        viewModel.LoadCompleted += (_, _) => completed = true;
+
+        await viewModel.StartAsync(TestContext.Current.CancellationToken);
+
+        // Sin EPG la app abre igual: se marca el paso y se indica que
+        // no hay guía, sin error y sin bloquear el arranque.
+        viewModel.IsEpgDone.Should().BeTrue();
+        viewModel.HasEpg.Should().BeFalse();
+        viewModel.ShowNoEpgNote.Should().BeTrue();
+        viewModel.HasError.Should().BeFalse();
+        viewModel.IsBusy.Should().BeFalse();
+        completed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_ShowNoPlaylistState_When_NoActivePlaylist()
+    {
+        StartupViewModel viewModel = CreateViewModel();
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns((SavedPlaylist?)null);
+        bool completed = false;
+        viewModel.LoadCompleted += (_, _) => completed = true;
+
+        await viewModel.StartAsync(TestContext.Current.CancellationToken);
+
+        viewModel.HasNoPlaylist.Should().BeTrue();
+        viewModel.CanContinue.Should().BeTrue();
+        viewModel.IsBusy.Should().BeFalse();
+        completed.Should().BeFalse();
+        await _loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+
+        viewModel.ContinueCommand.Execute(null);
+
+        completed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_ShowErrorAndAllowContinue_When_PlaylistLoadFails()
+    {
+        StartupViewModel viewModel = CreateViewModel();
+        _loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Throws(new HttpRequestException("boom"));
+        bool completed = false;
+        viewModel.LoadCompleted += (_, _) => completed = true;
+
+        await viewModel.StartAsync(TestContext.Current.CancellationToken);
+
+        viewModel.HasError.Should().BeTrue();
+        viewModel.ErrorMessage.Should().Be(StartupViewModel.PlaylistLoadErrorMessage);
+        viewModel.CanContinue.Should().BeTrue();
+        viewModel.IsBusy.Should().BeFalse();
+        completed.Should().BeFalse();
+
+        viewModel.ContinueCommand.Execute(null);
+
+        completed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_CompleteWithoutEpg_When_EpgCheckFails()
+    {
+        StartupViewModel viewModel = CreateViewModel();
+        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>())
+            .Throws(new InvalidOperationException("store broken"));
+        bool completed = false;
+        viewModel.LoadCompleted += (_, _) => completed = true;
+
+        await viewModel.StartAsync(TestContext.Current.CancellationToken);
+
+        // La EPG nunca bloquea el arranque: la comprobación falla, se
+        // sigue sin guía y la app abre igual.
+        viewModel.HasEpg.Should().BeFalse();
+        viewModel.HasError.Should().BeFalse();
+        viewModel.IsBusy.Should().BeFalse();
+        completed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_LoadPlaylistOnlyOnce_When_StartCalledTwice()
+    {
+        StartupViewModel viewModel = CreateViewModel();
+        bool completions = false;
+        viewModel.LoadCompleted += (_, _) => completions = true;
+
+        await viewModel.StartAsync(TestContext.Current.CancellationToken);
+        await viewModel.StartAsync(TestContext.Current.CancellationToken);
+
+        await _loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        completions.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Should_NotRaiseLoadCompleted_When_ContinuePressedWithoutErrorOrNoPlaylist()
+    {
+        StartupViewModel viewModel = CreateViewModel();
+        bool completed = false;
+        viewModel.LoadCompleted += (_, _) => completed = true;
+
+        viewModel.ContinueCommand.Execute(null);
+
+        completed.Should().BeFalse();
+    }
+}

@@ -104,6 +104,13 @@ public sealed partial class SeriesListViewModel : ObservableObject
         {
             foreach (string group in GroupNamesOf(series))
             {
+                // Con el filtro de adultos activado, los grupos de
+                // adultos no aparecen en el slide (pauta 40).
+                if (_channelsViewModel.HideAdultContent && AdultContentFilter.IsAdultGroup(group))
+                {
+                    continue;
+                }
+
                 if (!SeriesGroupNames.Contains(group))
                 {
                     SeriesGroupNames.Add(group);
@@ -151,6 +158,14 @@ public sealed partial class SeriesListViewModel : ObservableObject
         if (!string.IsNullOrWhiteSpace(SearchText))
         {
             query = query.Where(series => series.Title.Contains(SearchText, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Con el filtro de adultos activado, las series cuyos grupos
+        // son todos de adultos no aparecen en la lista (pauta 40); una
+        // serie con episodios también en grupos no adultos se conserva.
+        if (_channelsViewModel.HideAdultContent)
+        {
+            query = query.Where(series => GroupNamesOf(series).Any(group => !AdultContentFilter.IsAdultGroup(group)));
         }
 
         var filtered = query.OrderBy(series => series.Title, TitleSorting.Comparer).ToList();

@@ -1,5 +1,6 @@
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
+using CommunityToolkit.Maui.Core;
 using Microsoft.Extensions.Logging;
 
 namespace AmiIptvPlayer.App.Views;
@@ -18,7 +19,27 @@ public sealed partial class HomePage : ContentPage
         _viewModel = viewModel;
         _logger = logger;
         BindingContext = viewModel;
+        // El reproductor en línea aún no escuchaba MediaFailed (hueco
+        // conocido, pauta 37): un fallo del stream en Inicio no llegaba
+        // a la UI y el usuario no veía por qué no sonaba nada. Se
+        // escucha por el mismo camino que el de pantalla completa: el
+        // mismo mensaje en español y la misma limpieza al abrir bien.
+        InlinePlayer.MediaFailed += OnInlineMediaFailed;
+        InlinePlayer.MediaOpened += OnInlineMediaOpened;
     }
+
+    // El stream en línea no se pudo cargar o decodificar: mismo mensaje
+    // en español que en el reproductor a pantalla completa. El detalle
+    // técnico solo va a logs.
+    private void OnInlineMediaFailed(object? sender, MediaFailedEventArgs e)
+    {
+        _viewModel.ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
+        LogInlinePlaybackFailed(e.ErrorMessage ?? "Unknown playback failure.");
+    }
+
+    // El stream en línea abrió bien: se limpia cualquier error anterior
+    // para que no se quede fijo en pantalla (pauta 37).
+    private void OnInlineMediaOpened(object? sender, EventArgs e) => _viewModel.ErrorMessage = null;
 
     protected override void OnAppearing()
     {
@@ -78,4 +99,7 @@ public sealed partial class HomePage : ContentPage
             PlayerArea.HeightRequest = 220;
         }
     }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Inline playback failed: {Reason}")]
+    private partial void LogInlinePlaybackFailed(string reason);
 }

@@ -1,20 +1,17 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:AmiIptvPlayer.App.Views.Controls"
              xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
              x:Class="AmiIptvPlayer.App.Views.MoviesPage"
              x:DataType="viewmodels:ChannelsViewModel"
              Title="Cine">
-  <ScrollView Padding="12">
-    <VerticalStackLayout Spacing="12">
-      <VerticalStackLayout Spacing="8"
-                           HorizontalOptions="Center"
-                           IsVisible="{Binding IsBusy}">
-        <ActivityIndicator IsRunning="{Binding IsBusy}" />
-        <Label Text="Cargando películas…"
-               HorizontalOptions="Center"
-               TextColor="{DynamicResource SecondaryTextColor}" />
-      </VerticalStackLayout>
+  <ContentPage.Resources>
+    <controls:CachedImageSourceConverter x:Key="CachedPosterImageSource" />
+  </ContentPage.Resources>
+  <Grid>
+    <ScrollView Padding="12">
+      <VerticalStackLayout Spacing="12">
       <CollectionView x:Name="SectionsView" ItemsSource="{Binding MovieSections}">
         <CollectionView.ItemTemplate>
           <DataTemplate x:DataType="viewmodels:ContentSection">
@@ -33,8 +30,13 @@
                         <TapGestureRecognizer Command="{Binding ShowInfoCommand}"
                                               CommandParameter="{Binding .}" />
                       </VerticalStackLayout.GestureRecognizers>
-                      <Border BackgroundColor="Black" StrokeShape="RoundRectangle 8,8,8,8" HeightRequest="170">
-                        <Image Source="{Binding LogoUrl}" Aspect="AspectFill" />
+                      <!-- Póster (pauta 44b): el fondo es el color de
+                           tarjeta, no negro, así que mientras la carátula
+                           carga (o si no hay) no sale un rectángulo negro.
+                           La imagen va con caché en disco (converter) para
+                           no descargarse en cada navegación. -->
+                      <Border BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 8,8,8,8" HeightRequest="170">
+                        <Image Source="{Binding LogoUrl, Converter={StaticResource CachedPosterImageSource}}" Aspect="AspectFill" />
                       </Border>
                       <Label Text="{Binding Title}" FontSize="12" LineBreakMode="TailTruncation" MaxLines="2" />
                     </VerticalStackLayout>
@@ -53,6 +55,24 @@
               Command="{Binding GoToMoviesAllCommand}"
               HorizontalOptions="Fill" />
       <Label Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
-    </VerticalStackLayout>
-  </ScrollView>
+      </VerticalStackLayout>
+    </ScrollView>
+    <!-- Overlay de carga (pauta 38): último hijo del layout raíz, por
+         encima de todo el contenido, con fondo semitransparente que
+         cubre la página mientras IsBusy. Antes el spinner iba en flujo
+         dentro del ScrollView (primera fila): se desplazaba con el
+         contenido y quedaba tapado al cargar las secciones. -->
+    <Grid BackgroundColor="#80000000"
+          IsVisible="{Binding IsBusy}">
+      <VerticalStackLayout Spacing="8"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center">
+        <ActivityIndicator IsRunning="{Binding IsBusy}"
+                           Color="{DynamicResource AccentColor}" />
+        <Label Text="Cargando películas…"
+               HorizontalOptions="Center"
+               TextColor="White" />
+      </VerticalStackLayout>
+    </Grid>
+  </Grid>
 </ContentPage>

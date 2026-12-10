@@ -12,6 +12,10 @@ public interface IAppSettingsStore
     // por defecto.
     const bool DefaultGroupChannels = true;
 
+    // Ocultar los grupos de contenido para adultos, por defecto
+    // DESACTIVADO: con el ajuste apagado se ve todo como ahora.
+    const bool DefaultHideAdultContent = false;
+
     Task<bool> GetResetFiltersOnTabChangeAsync(CancellationToken cancellationToken);
 
     Task SaveResetFiltersOnTabChangeAsync(bool value, CancellationToken cancellationToken);
@@ -27,6 +31,10 @@ public interface IAppSettingsStore
     Task<bool> GetGroupChannelsAsync(CancellationToken cancellationToken);
 
     Task SaveGroupChannelsAsync(bool value, CancellationToken cancellationToken);
+
+    Task<bool> GetHideAdultContentAsync(CancellationToken cancellationToken);
+
+    Task SaveHideAdultContentAsync(bool value, CancellationToken cancellationToken);
 
     // Clave API de TMDB, puesta por cada usuario que quiera información
     // extra de películas y series. Sin clave no hay matching TMDB.

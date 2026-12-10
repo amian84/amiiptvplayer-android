@@ -86,8 +86,17 @@ public sealed partial class PlayerPage : ContentPage
     protected override void OnDisappearing()
     {
         base.OnDisappearing();
-        PlayerElement.Pause();
-        _viewModel.PauseFullscreen();
+        // Al salir del reproductor se para de verdad (pauta 45): Stop
+        // del elemento nativo y StopAll del coordinador, que además vacía
+        // la fuente del ViewModel. Solo pausar conservaba la fuente y un
+        // cambio posterior de fuente podía reactivar el MediaElement de
+        // una página ya sacada de la pila, dejando el audio sonando al
+        // volver a Guía o al ir a Inicio. El canal se conserva en el
+        // coordinador para reanudarlo al volver a una vista con
+        // reproductor, y el error se limpia para no dejarlo pegado
+        // (pauta 37).
+        PlayerElement.Stop();
+        _viewModel.StopFullscreen();
 #if ANDROID
         UnhookFullscreenButton();
 #endif
