@@ -23,6 +23,9 @@
     type, which keeps them free of the Views assembly. -->
     <Compile Include="..\..\src\AmiIptvPlayer.App\ViewModels\**\*.cs" Link="Linked\ViewModels\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="..\..\src\AmiIptvPlayer.App\Services\SafeFireAndForget.cs" Link="Linked\Services\SafeFireAndForget.cs" />
+    <Compile Include="..\..\src\AmiIptvPlayer.App\Services\IPlaybackCoordinator.cs" Link="Linked\Services\IPlaybackCoordinator.cs" />
+    <Compile Include="..\..\src\AmiIptvPlayer.App\Services\PlaybackCoordinator.cs" Link="Linked\Services\PlaybackCoordinator.cs" />
+    <Compile Include="..\..\src\AmiIptvPlayer.App\Services\PlaybackTarget.cs" Link="Linked\Services\PlaybackTarget.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="AmiIptvParser" />

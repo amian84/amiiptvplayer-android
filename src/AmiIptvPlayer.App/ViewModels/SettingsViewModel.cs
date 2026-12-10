@@ -52,6 +52,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool _resetFiltersOnTabChange = true;
 
+    // Ocultar los canales separadores (ristras de "#" o "="), por defecto.
+    [ObservableProperty]
+    private bool _hideSeparators = true;
+
+    // Agrupar los canales repetidos (variantes HD/FHD, opción A/B...),
+    // por defecto.
+    [ObservableProperty]
+    private bool _groupChannels = true;
+
     [ObservableProperty]
     private string? _statusMessage;
 
@@ -82,11 +91,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             bool resetFilters = await _appSettingsStore.GetResetFiltersOnTabChangeAsync(cancellationToken);
+            bool hideSeparators = await _appSettingsStore.GetHideSeparatorsAsync(cancellationToken);
+            bool groupChannels = await _appSettingsStore.GetGroupChannelsAsync(cancellationToken);
             int epgRefreshIntervalHours = await _appSettingsStore.GetEpgRefreshIntervalHoursAsync(cancellationToken);
             _loadingSettings = true;
             try
             {
                 ResetFiltersOnTabChange = resetFilters;
+                HideSeparators = hideSeparators;
+                GroupChannels = groupChannels;
                 EpgRefreshIntervalHours = epgRefreshIntervalHours;
             }
             finally
@@ -296,6 +309,32 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         _ = SafeFireAndForget.RunAsync(
             _appSettingsStore.SaveResetFiltersOnTabChangeAsync(value, CancellationToken.None),
+            _logger,
+            _ => StatusMessage = "The setting could not be saved.");
+    }
+
+    partial void OnHideSeparatorsChanged(bool value)
+    {
+        if (_loadingSettings)
+        {
+            return;
+        }
+
+        _ = SafeFireAndForget.RunAsync(
+            _appSettingsStore.SaveHideSeparatorsAsync(value, CancellationToken.None),
+            _logger,
+            _ => StatusMessage = "The setting could not be saved.");
+    }
+
+    partial void OnGroupChannelsChanged(bool value)
+    {
+        if (_loadingSettings)
+        {
+            return;
+        }
+
+        _ = SafeFireAndForget.RunAsync(
+            _appSettingsStore.SaveGroupChannelsAsync(value, CancellationToken.None),
             _logger,
             _ => StatusMessage = "The setting could not be saved.");
     }

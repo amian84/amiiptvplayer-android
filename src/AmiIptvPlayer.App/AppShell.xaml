@@ -3,7 +3,9 @@
        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
        xmlns:views="clr-namespace:AmiIptvPlayer.App.Views"
        x:Class="AmiIptvPlayer.App.AppShell"
-       FlyoutBackgroundColor="{DynamicResource PageBackgroundColor}"
+       FlyoutBackgroundColor="#121212"
+       Shell.ForegroundColor="White"
+       Shell.UnselectedColor="#BDBDBD"
        Shell.FlyoutBehavior="Flyout">
   <FlyoutItem Title="Inicio" Icon="home.svg">
     <ShellContent Title="Inicio"
@@ -44,7 +46,7 @@
     <VerticalStackLayout Padding="16">
       <Label x:Name="VersionLabel"
              Text="Versión 1.0.0"
-             TextColor="{DynamicResource SecondaryTextColor}"
+             TextColor="#9E9E9E"
              FontSize="12" />
     </VerticalStackLayout>
   </Shell.FlyoutFooter>

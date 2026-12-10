@@ -1,0 +1,74 @@
+using AmiIptvPlayer.App.ViewModels;
+
+namespace AmiIptvPlayer.App.Services;
+
+// Estado único de reproducción: un solo canal sonando en un solo
+// reproductor. Reproducir en un reproductor para el anterior; pausar
+// conserva el canal para reanudarlo; StopAll para todo pero conserva
+// el canal para reanudarlo al volver a una vista con reproductor.
+public sealed class PlaybackCoordinator : IPlaybackCoordinator
+{
+    public PlaybackTarget ActiveTarget { get; private set; } = PlaybackTarget.None;
+
+    public ChannelItemViewModel? CurrentChannel { get; private set; }
+
+    public bool IsPlaying { get; private set; }
+
+    public event EventHandler? PlaybackChanged;
+
+    public void Play(PlaybackTarget target, ChannelItemViewModel channel)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        if (target == PlaybackTarget.None)
+        {
+            throw new ArgumentOutOfRangeException(nameof(target), target, "Playback requires a target.");
+        }
+
+        CurrentChannel = channel;
+        ActiveTarget = target;
+        IsPlaying = true;
+        PlaybackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void Pause(PlaybackTarget target)
+    {
+        if (ActiveTarget != target || !IsPlaying)
+        {
+            return;
+        }
+
+        IsPlaying = false;
+        PlaybackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ResumePlayback(PlaybackTarget target)
+    {
+        if (CurrentChannel is null)
+        {
+            return;
+        }
+
+        if (IsPlaying && ActiveTarget == target)
+        {
+            return;
+        }
+
+        ActiveTarget = target;
+        IsPlaying = true;
+        PlaybackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void StopAll()
+    {
+        if (ActiveTarget == PlaybackTarget.None && !IsPlaying)
+        {
+            return;
+        }
+
+        // El canal se conserva: al volver a una vista con reproductor
+        // se reanuda ese mismo canal.
+        ActiveTarget = PlaybackTarget.None;
+        IsPlaying = false;
+        PlaybackChanged?.Invoke(this, EventArgs.Empty);
+    }
+}

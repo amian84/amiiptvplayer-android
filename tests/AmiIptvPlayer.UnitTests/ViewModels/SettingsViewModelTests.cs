@@ -46,6 +46,8 @@ public sealed class SettingsViewModelTests
         _historyStore.GetRecentAsync(Arg.Any<CancellationToken>()).Returns([ChannelUri, new Uri("https://example.test/other.m3u8")]);
         _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(false);
         _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
+        _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
         _epgService.GetEpgUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
         _epgService.GetLastUpdatedAsync(Arg.Any<CancellationToken>()).Returns((DateTimeOffset?)null);
         return new SettingsViewModel(new SettingsViewModelDependencies(
@@ -176,6 +178,78 @@ public sealed class SettingsViewModelTests
         await viewModel.ShareEpgDiagnosticsCommand.ExecuteAsync(null);
 
         viewModel.EpgStatusMessage.Should().Be("Aún no hay registro de la EPG.");
+    }
+
+    [Fact]
+    public async Task Should_LoadDisplaySettings_When_SettingsAreLoaded()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(false);
+        _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(false);
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.HideSeparators.Should().BeFalse();
+        viewModel.GroupChannels.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_LoadDisplaySettingsDefaults_When_StoreReturnsDefaults()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.HideSeparators.Should().BeTrue();
+        viewModel.GroupChannels.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_SaveHideSeparators_When_HideSeparatorsChanges()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.HideSeparators = false;
+
+        for (int i = 0; i < 100; i++)
+        {
+            try
+            {
+                await _appSettingsStore.Received(1).SaveHideSeparatorsAsync(false, Arg.Any<CancellationToken>());
+                return;
+            }
+            catch (NSubstitute.Exceptions.ReceivedCallsException)
+            {
+                await Task.Yield();
+            }
+        }
+
+        await _appSettingsStore.Received(1).SaveHideSeparatorsAsync(false, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_SaveGroupChannels_When_GroupChannelsChanges()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.GroupChannels = false;
+
+        for (int i = 0; i < 100; i++)
+        {
+            try
+            {
+                await _appSettingsStore.Received(1).SaveGroupChannelsAsync(false, Arg.Any<CancellationToken>());
+                return;
+            }
+            catch (NSubstitute.Exceptions.ReceivedCallsException)
+            {
+                await Task.Yield();
+            }
+        }
+
+        await _appSettingsStore.Received(1).SaveGroupChannelsAsync(false, Arg.Any<CancellationToken>());
     }
 
     [Fact]

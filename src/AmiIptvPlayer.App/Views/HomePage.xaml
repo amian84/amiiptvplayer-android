@@ -80,28 +80,6 @@
             </DataTemplate>
           </CollectionView.ItemTemplate>
         </CollectionView>
-        <CollectionView x:Name="LogoChannels"
-                        ItemsSource="{Binding VisibleChannels}"
-                        HeightRequest="76">
-          <CollectionView.ItemsLayout>
-            <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
-          </CollectionView.ItemsLayout>
-          <CollectionView.ItemTemplate>
-            <DataTemplate x:DataType="viewmodels:ChannelItemViewModel">
-              <Border WidthRequest="72"
-                      HeightRequest="72"
-                      Padding="6"
-                      BackgroundColor="{DynamicResource CardBackgroundColor}"
-                      StrokeShape="RoundRectangle 12,12,12,12">
-                <Border.GestureRecognizers>
-                  <TapGestureRecognizer Command="{Binding PlayInlineCommand}"
-                                        CommandParameter="{Binding .}" />
-                </Border.GestureRecognizers>
-                <Image Source="{Binding LogoUrl}" Aspect="AspectFit" />
-              </Border>
-            </DataTemplate>
-          </CollectionView.ItemTemplate>
-        </CollectionView>
         <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
           <Label Grid.Column="0" Text="Ahora TV" FontAttributes="Bold" FontSize="18" />
           <Button Grid.Column="1" Text="Ver todo" BackgroundColor="Transparent" TextColor="{DynamicResource AccentColor}" Command="{Binding GoToChannelsCommand}" />

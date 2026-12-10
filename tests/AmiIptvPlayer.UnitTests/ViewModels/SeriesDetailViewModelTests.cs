@@ -1,0 +1,127 @@
+using AmiIptvPlayer.App.Services;
+using AmiIptvPlayer.App.ViewModels;
+using AmiIptvPlayer.Application.Options;
+using AmiIptvPlayer.Application.Playlists;
+using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Models;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Xunit;
+using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
+
+namespace AmiIptvPlayer.UnitTests.ViewModels;
+
+public sealed class SeriesDetailViewModelTests
+{
+    private static readonly Uri EpisodeOneUri = new("https://example.test/s1e1.m3u8");
+    private static readonly Uri EpisodeTwoUri = new("https://example.test/s1e2.m3u8");
+    private static readonly Uri EpisodeThreeUri = new("https://example.test/s2e1.m3u8");
+    private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
+
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+
+    private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
+    private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
+    private readonly IHistoryStore _historyStore = Substitute.For<IHistoryStore>();
+    private readonly IAppSettingsStore _appSettingsStore = Substitute.For<IAppSettingsStore>();
+    private readonly IEpgService _epgService = Substitute.For<IEpgService>();
+    private readonly IEpgMatchStore _epgMatchStore = Substitute.For<IEpgMatchStore>();
+    private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
+    private readonly IChannelVariantPicker _variantPicker = Substitute.For<IChannelVariantPicker>();
+
+    private async Task<ChannelsViewModel> CreateChannelsViewModelAsync()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
+            [
+                new ParsedPlaylistEntry(1, "Sausage Party: Foodtopia (2024) S01E01", EpisodeOneUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
+                new ParsedPlaylistEntry(2, "Sausage Party: Foodtopia (2024) S01E02", EpisodeTwoUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
+                new ParsedPlaylistEntry(3, "Sausage Party: Foodtopia (2024) S02E01", EpisodeThreeUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
+            ],
+            ["Series"],
+            null));
+        var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
+        _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
+        _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
+        _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var playbackCoordinator = new PlaybackCoordinator();
+        var player = new PlayerViewModel(playbackCoordinator, NullLogger<PlayerViewModel>.Instance);
+        var channels = new ChannelsViewModel(new ChannelsViewModelDependencies(
+            service,
+            _playlistStore,
+            _favouriteStore,
+            _historyStore,
+            player,
+            _appSettingsStore,
+            NullLogger<ChannelsViewModel>.Instance,
+            _epgService,
+            _epgMatchStore,
+            TimeProvider.System,
+            _epgDiagnosticsStore,
+            _variantPicker,
+            playbackCoordinator));
+        await channels.InitializeAsync(TestContext.Current.CancellationToken);
+        return channels;
+    }
+
+    [Fact]
+    public async Task Should_LoadSeasonsAndEpisodes_When_SeriesKeyExists()
+    {
+        ChannelsViewModel channels = await CreateChannelsViewModelAsync();
+        var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
+
+        detail.LoadSeries(channels.SeriesGroups[0].Key);
+
+        detail.Title.Should().Be("Sausage Party: Foodtopia");
+        detail.LogoUrl.Should().Be("https://example.test/sausage.png");
+        detail.EpisodeCount.Should().Be(3);
+        detail.SeasonCount.Should().Be(2);
+        detail.Summary.Should().Be("3 episodios · 2 temporadas");
+        detail.HasNoSeasons.Should().BeFalse();
+        detail.Seasons.Should().HaveCount(2);
+        detail.Seasons[0].Label.Should().Be("Temporada 1");
+        detail.Seasons[0].Episodes.Select(item => item.Title).Should().ContainInOrder(
+            "Sausage Party: Foodtopia (2024) S01E01",
+            "Sausage Party: Foodtopia (2024) S01E02");
+        detail.Seasons[1].Label.Should().Be("Temporada 2");
+        detail.Seasons[1].Episodes.Should().ContainSingle(item => item.Title == "Sausage Party: Foodtopia (2024) S02E01");
+        detail.Seasons[0].Episodes[0].ShowInfoCommand.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Should_ShowNoSeasons_When_SeriesKeyIsUnknown()
+    {
+        ChannelsViewModel channels = await CreateChannelsViewModelAsync();
+        var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
+
+        detail.LoadSeries("no-existe");
+
+        detail.Title.Should().BeEmpty();
+        detail.HasNoSeasons.Should().BeTrue();
+        detail.Seasons.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Should_ShowNoSeasons_When_SeriesKeyIsEmpty()
+    {
+        ChannelsViewModel channels = await CreateChannelsViewModelAsync();
+        var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
+
+        detail.LoadSeries(null);
+
+        detail.HasNoSeasons.Should().BeTrue();
+        detail.Seasons.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(1, 1, "1 episodio · 1 temporada")]
+    [InlineData(1, 2, "1 episodio · 2 temporadas")]
+    [InlineData(3, 2, "3 episodios · 2 temporadas")]
+    public void Should_BuildSummary_When_CountsAreGiven(int episodeCount, int seasonCount, string expected) =>
+        SeriesDetailViewModel.BuildSummary(episodeCount, seasonCount).Should().Be(expected);
+}

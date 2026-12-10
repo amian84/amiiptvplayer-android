@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
+             x:Class="AmiIptvPlayer.App.Views.SeriesDetailPage"
+             x:DataType="viewmodels:SeriesDetailViewModel"
+             Title="{Binding Title}">
+  <ScrollView Padding="12">
+    <VerticalStackLayout Spacing="12">
+      <HorizontalStackLayout Spacing="12">
+        <Border BackgroundColor="Black" StrokeShape="RoundRectangle 8,8,8,8" HeightRequest="170" WidthRequest="120">
+          <Image Source="{Binding LogoUrl}" Aspect="AspectFill" />
+        </Border>
+        <VerticalStackLayout Spacing="4" VerticalOptions="Center">
+          <Label Text="{Binding Title}" FontAttributes="Bold" FontSize="20" LineBreakMode="TailTruncation" MaxLines="2" />
+          <Label Text="{Binding Summary}" TextColor="{DynamicResource SecondaryTextColor}" FontSize="14" />
+        </VerticalStackLayout>
+      </HorizontalStackLayout>
+      <VerticalStackLayout BindableLayout.ItemsSource="{Binding Seasons}" Spacing="12">
+        <BindableLayout.ItemTemplate>
+          <DataTemplate x:DataType="viewmodels:SeriesSeasonViewModel">
+            <VerticalStackLayout Spacing="6">
+              <Label Text="{Binding Label}" FontAttributes="Bold" FontSize="18" />
+              <VerticalStackLayout BindableLayout.ItemsSource="{Binding Episodes}" Spacing="2">
+                <BindableLayout.ItemTemplate>
+                  <DataTemplate x:DataType="viewmodels:ChannelItemViewModel">
+                    <Border Padding="10"
+                            Margin="0,0,0,6"
+                            BackgroundColor="{DynamicResource CardBackgroundColor}"
+                            StrokeShape="RoundRectangle 12,12,12,12">
+                      <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding ShowInfoCommand}"
+                                              CommandParameter="{Binding .}" />
+                      </Border.GestureRecognizers>
+                      <Label Text="{Binding Title}" LineBreakMode="TailTruncation" MaxLines="1" />
+                    </Border>
+                  </DataTemplate>
+                </BindableLayout.ItemTemplate>
+              </VerticalStackLayout>
+            </VerticalStackLayout>
+          </DataTemplate>
+        </BindableLayout.ItemTemplate>
+      </VerticalStackLayout>
+      <Label Text="Sin episodios en esta serie."
+             IsVisible="{Binding HasNoSeasons}"
+             TextColor="{DynamicResource SecondaryTextColor}"
+             FontSize="12" />
+    </VerticalStackLayout>
+  </ScrollView>
+</ContentPage>

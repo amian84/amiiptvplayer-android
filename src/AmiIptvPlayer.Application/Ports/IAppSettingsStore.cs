@@ -5,6 +5,13 @@ public interface IAppSettingsStore
     // Periodicidad de actualización de la EPG, en horas.
     const int DefaultEpgRefreshIntervalHours = 24;
 
+    // Ocultar los canales separadores (ristras de "#" o "="), por defecto.
+    const bool DefaultHideSeparators = true;
+
+    // Agrupar los canales repetidos (variantes HD/FHD, opción A/B...),
+    // por defecto.
+    const bool DefaultGroupChannels = true;
+
     Task<bool> GetResetFiltersOnTabChangeAsync(CancellationToken cancellationToken);
 
     Task SaveResetFiltersOnTabChangeAsync(bool value, CancellationToken cancellationToken);
@@ -12,4 +19,12 @@ public interface IAppSettingsStore
     Task<int> GetEpgRefreshIntervalHoursAsync(CancellationToken cancellationToken);
 
     Task SaveEpgRefreshIntervalHoursAsync(int hours, CancellationToken cancellationToken);
+
+    Task<bool> GetHideSeparatorsAsync(CancellationToken cancellationToken);
+
+    Task SaveHideSeparatorsAsync(bool value, CancellationToken cancellationToken);
+
+    Task<bool> GetGroupChannelsAsync(CancellationToken cancellationToken);
+
+    Task SaveGroupChannelsAsync(bool value, CancellationToken cancellationToken);
 }

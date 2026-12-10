@@ -37,11 +37,15 @@
 - Navegación por menú lateral (`Flyout` en `AppShell.xaml`): Inicio
   (`HomePage`), Favoritos, Canales, Cine (`MoviesPage`), Series
   (`SeriesPage`), Guía (`GuidePage`) y Ajustes, con la versión en el pie
-  del menú. Sin inicio de sesión ni pestañas inferiores.
+  del menú. Sin inicio de sesión ni pestañas inferiores. El menú es
+  siempre oscuro (`#121212`) y sus iconos SVG son blancos
+  (`Resources/Images/`, `fill="#FFFFFF"`), con el texto del elemento
+  seleccionado en blanco y el resto en gris claro, para que se vean con
+  contraste en cualquier tema.
 - Inicio (`HomePage`) reutiliza el `ChannelsViewModel` singleton: reproductor
   en línea (`InlineSource`, vacío con "Canal no seleccionado"), grupos en
-  fila horizontal con `SelectedGroupName`, logos de canal que reproducen
-  arriba (`PlayInlineCommand`) y carruseles Ahora TV / Películas / Series.
+  fila horizontal con `SelectedGroupName` y carruseles Ahora TV / Películas / Series.
+  Sin tira de solo logos de canal: el «Ahora TV» es quien reproduce arriba.
   En horizontal el reproductor va a la izquierda y el contenido a la
   derecha (`OnSizeAllocated` en `HomePage.xaml.cs`).
 - EPG (XMLTV): `IEpgService` / `IXmlTvParser` / `IEpgGuideStore` en
@@ -75,7 +79,8 @@
   de ahí al cargar la lista. Sin EPG, cada canal muestra "Sin EPG —
   configúrala en Ajustes."; con EPG pero sin programa para el canal,
   "EPG no disponible para este canal.". El botón "ⓘ" de cada canal abre
-  la ficha con el programa actual y ofrece reproducir.
+  la ficha con el programa actual y ofrece reproducir. La imagen del
+  programa EPG en la fila del canal es de 120x72.
 - Lista real de David (19.853 entradas, 21 grupos): la cabecera es solo
   `#EXTM3U`, SIN `url-tvg`, así que la EPG solo puede venir de Ajustes.
   El `tvg-id` está vacío en 19.731 entradas; cuando tiene valor es como
@@ -83,11 +88,26 @@
   erróneo. El `tvg-logo` de muchos canales españoles lleva el id EPG
   en el nombre del fichero (`static.epg.best/es/LA1.es.png`). Los
   separadores llevan ristras de 3 o más `#`/`=` seguidos; «#0 ES» y
-  «#Vamos ES» son canales reales, no separadores (el ajuste para
-  ocultarlos sigue pendiente).
+  «#Vamos ES» son canales reales, no separadores. En Ajustes hay dos
+  interruptores, ambos por defecto a true: «Ocultar canales
+  separadores» (`ChannelSeparators.IsSeparator`) y «Agrupar canales
+  repetidos» (`ChannelGrouping.GroupKey`: por tvg-id si lo hay, si no
+  por nombre base sin calidad/país/variante; al reproducir un grupo con
+  varias variantes sale un ActionSheet para elegir). La lista filtrada
+  y agrupada queda cacheada en memoria (`_filteredItems`) y
+  `VisibleChannels` muestra solo las 20 primeras, cargando tandas de 20
+  al hacer scroll (`RemainingItemsThreshold`); `ApplyFilter` no
+  reconstruye si la firma del filtro no ha cambiado, y cambiar de
+  pestaña no vuelve a descargar la lista.
 - Cine y Series usan solo los datos del M3U (nombre y carátula si la trae):
-  secciones Top 10, Recientes y hasta 3 grupos. Sin TMDB, sin matching,
-  sin campo de clave TMDB.
+  Cine tiene secciones Top 10, Recientes y hasta 3 grupos. Series agrupa
+  los episodios en un único elemento por serie (`SeriesGrouping` en
+  Domain: título base sin año, SxxEyy ni calidad/idioma; temporadas del
+  Sxx, «Sin temporada» si no trae código), y al entrar en una serie
+  (`SeriesDetailPage` + `SeriesDetailViewModel`, ruta
+  `SeriesDetailPage?series=<clave>`) se listan sus temporadas con sus
+  episodios en orden, cada uno reproducible desde su ficha. Sin TMDB,
+  sin matching, sin campo de clave TMDB.
 - Favoritos tiene submenú Canales / Películas / Series
   (`FavouriteKind` en `ChannelsViewModel`).
 - Guía (`GuideViewModel`): parrilla por horas (ventana -30 min / +4 h),
@@ -95,10 +115,21 @@
   Se reconstruye cada vez que se entra en la página (`ReloadAsync` en
   `OnAppearing`), con spinner y «Cargando guía…» mientras carga; el
   mensaje «EPG no disponible para estos canales» solo sale al terminar.
-- Reproductor (`PlayerPage`): a pantalla completa, sin lista de canales:
-  el vídeo ocupa toda la página y el título va superpuesto abajo. Al
-  aparecer fuerza horizontal a pantalla completa en Android
-  (`MainActivity.SetPlayerFullscreen`) y lo restaura al salir.
+- Reproductor (`PlayerPage`): a pantalla completa inmersiva, sin lista de
+  canales ni título superpuesto: el vídeo ocupa toda la página. Al
+  aparecer oculta la barra de navegación y el menú lateral
+  (`Shell.SetNavBarIsVisible` / `SetFlyoutBehavior`) y fuerza horizontal
+  a pantalla completa en Android (`MainActivity.SetPlayerFullscreen`, con
+  las barras del sistema en modo inmersivo transitorio); al salir lo
+  restaura todo.
+- Reproducción única (`IPlaybackCoordinator` / `PlaybackCoordinator`,
+  singleton en `Services`): un solo canal suena a la vez; reproducir en
+  un reproductor para el otro (en línea de Inicio o pantalla completa).
+  Guarda el canal actual y si está sonando o en pausa: al salir de una
+  vista el reproductor se pausa (`HomePage`/`PlayerPage.OnDisappearing`),
+  al volver se reanuda el mismo canal (`OnAppearing` + `ResumeInline` /
+  `ResumeFullscreen`) y al salir de la app (`App.OnSleep`) se hace stop;
+  `App.OnResume` reanuda si la vista visible tiene reproductor.
 - Antes de entregar: self-grep DN-01…DN-19, `dotnet build`,
   `dotnet format --verify-no-changes` y `dotnet test`.
 

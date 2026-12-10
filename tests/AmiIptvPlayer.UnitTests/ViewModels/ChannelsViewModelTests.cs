@@ -1,3 +1,5 @@
+using System.Collections.Specialized;
+using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
@@ -44,7 +46,17 @@ public sealed class ChannelsViewModelTests
     private readonly IEpgService _epgService = Substitute.For<IEpgService>();
     private readonly IEpgMatchStore _epgMatchStore = Substitute.For<IEpgMatchStore>();
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
-    private readonly PlayerViewModel _player = new(NullLogger<PlayerViewModel>.Instance);
+    private readonly IChannelVariantPicker _variantPicker = Substitute.For<IChannelVariantPicker>();
+    private readonly PlaybackCoordinator _playbackCoordinator;
+    private readonly PlayerViewModel _player;
+
+    public ChannelsViewModelTests()
+    {
+        // El coordinador es el mismo para el reproductor en línea y el de
+        // pantalla completa, como en la app (singleton).
+        _playbackCoordinator = new PlaybackCoordinator();
+        _player = new PlayerViewModel(_playbackCoordinator, NullLogger<PlayerViewModel>.Instance);
+    }
 
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 9, 20, 0, 0, TimeSpan.Zero);
     private TimeProvider _timeProvider = TimeProvider.System;
@@ -63,6 +75,8 @@ public sealed class ChannelsViewModelTests
         _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([SportUri]);
         _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(true);
         _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
+        _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
         return new ChannelsViewModel(new ChannelsViewModelDependencies(
             service,
             _playlistStore,
@@ -74,7 +88,9 @@ public sealed class ChannelsViewModelTests
             _epgService,
             _epgMatchStore,
             _timeProvider,
-            _epgDiagnosticsStore));
+            _epgDiagnosticsStore,
+            _variantPicker,
+            _playbackCoordinator));
     }
 
     [Fact]
@@ -292,8 +308,51 @@ public sealed class ChannelsViewModelTests
 
         viewModel.MovieSections.Should().ContainSingle(section => section.Title == "Top 10");
         viewModel.MovieSections.First(section => section.Title == "Top 10").Items.Should().ContainSingle(item => item.Title == "Movie One");
-        viewModel.HasNoSeriesSections.Should().BeTrue();
+        viewModel.HasNoSeriesGroups.Should().BeTrue();
     }
+
+    [Fact]
+    public async Task Should_BuildSeriesGroups_When_PlaylistHasEpisodes()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "Sausage Party: Foodtopia (2024) S01E01", NewsUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
+            new ParsedPlaylistEntry(2, "Sausage Party: Foodtopia (2024) S01E02", MovieUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
+            new ParsedPlaylistEntry(3, "Sausage Party: Foodtopia (2024) S02E01", SportUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
+            new ParsedPlaylistEntry(4, "Queen of the South (2016) - English S04E02", PlaylistUri, null, "Series", DomainContentKind.Episode, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.SeriesGroups.Should().HaveCount(2);
+        viewModel.HasNoSeriesGroups.Should().BeFalse();
+        viewModel.SeriesGroups[0].Title.Should().Be("Sausage Party: Foodtopia");
+        viewModel.SeriesGroups[0].EpisodeCount.Should().Be(3);
+        viewModel.SeriesGroups[0].SeasonCount.Should().Be(2);
+        viewModel.SeriesGroups[0].LogoUrl.Should().Be("https://example.test/sausage.png");
+        viewModel.SeriesGroups[0].Seasons.Select(season => season.Label).Should().ContainInOrder("Temporada 1", "Temporada 2");
+        viewModel.SeriesGroups[1].Title.Should().Be("Queen of the South");
+        viewModel.SeriesGroups[1].Seasons.Should().ContainSingle(season => season.Label == "Temporada 4");
+    }
+
+    [Fact]
+    public async Task Should_PopulateHomeCarousels_When_PlaylistIsLoaded()
+    {
+        // Inicio sin la tira de solo logos: los carruseles Ahora TV /
+        // Películas / Series se siguen construyendo al cargar la lista.
+        ChannelsViewModel viewModel = CreateViewModel();
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.NowPlayingItems.Select(item => item.Title).Should().ContainInOrder("News One", "Sport One");
+        viewModel.TopMovies.Should().ContainSingle(item => item.Title == "Movie One");
+        viewModel.TopSeries.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Should_BuildSeriesDetailRoute_When_SeriesKeyIsGiven() =>
+        ChannelsViewModel.SeriesDetailRoute("sausagepartyfoodtopia")
+            .Should().Be("SeriesDetailPage?series=sausagepartyfoodtopia");
 
     [Fact]
     public async Task Should_ReturnEpgUnavailable_When_BuildChannelInfoHasNoProgramme()
@@ -782,6 +841,305 @@ public sealed class ChannelsViewModelTests
 
         await _epgService.DidNotReceive().RefreshAsync(Arg.Any<CancellationToken>());
         viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_HideSeparators_When_HideSeparatorsIsEnabled()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "#1 ########## Spain", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "News One", MovieUri, null, "News", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(3, "#0 ES", SportUri, null, "Spain", DomainContentKind.Live, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleChannels.Should().HaveCount(2);
+        viewModel.VisibleChannels.Select(item => item.Title).Should().ContainInOrder("News One", "#0 ES");
+    }
+
+    [Fact]
+    public async Task Should_ShowSeparators_When_HideSeparatorsIsDisabled()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "#1 ########## Spain", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "News One", MovieUri, null, "News", DomainContentKind.Live, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+        _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(false);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleChannels.Should().HaveCount(2);
+        viewModel.VisibleChannels[0].Title.Should().Be("#1 ########## Spain");
+    }
+
+    [Fact]
+    public async Task Should_HideSeparatorsFromMovieSections_When_HideSeparatorsIsEnabled()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "=========== MOVIES", NewsUri, null, "Movies", DomainContentKind.Movie, null, null),
+            new ParsedPlaylistEntry(2, "Movie One", MovieUri, null, "Movies", DomainContentKind.Movie, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.MovieSections.First(section => section.Title == "Top 10").Items
+            .Should().ContainSingle(item => item.Title == "Movie One");
+    }
+
+    [Fact]
+    public async Task Should_HideSeparatorsFromHomeCarousels_When_HideSeparatorsIsEnabled()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "#1 ########## Spain", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "News One", MovieUri, null, "News", DomainContentKind.Live, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.NowPlayingItems.Should().ContainSingle(item => item.Title == "News One");
+    }
+
+    [Fact]
+    public async Task Should_GroupDuplicateChannels_When_GroupChannelsIsEnabled()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "La 1 HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "La 1 HD", MovieUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(3, "Antena 3 HD", SportUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(4, "Antena 3 FHD", PlaylistUri, null, "Spain", DomainContentKind.Live, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleChannels.Should().HaveCount(2);
+        viewModel.VisibleChannels[0].Title.Should().Be("La 1 HD 1080");
+        viewModel.VisibleChannels[0].Variants.Should().HaveCount(2);
+        viewModel.VisibleChannels[1].Title.Should().Be("Antena 3 HD");
+        viewModel.VisibleChannels[1].Variants.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Should_GroupByTvgId_When_TvgIdIsPresent()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "La 1 HD", NewsUri, null, "Spain", DomainContentKind.Live, "LA 1 ES", null),
+            new ParsedPlaylistEntry(2, "La 1 FHD", MovieUri, null, "Spain", DomainContentKind.Live, "LA 1 ES", null),
+            new ParsedPlaylistEntry(3, "La 2 HD", SportUri, null, "Spain", DomainContentKind.Live, "LA 2 ES", null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleChannels.Should().HaveCount(2);
+        viewModel.VisibleChannels[0].Title.Should().Be("La 1 HD");
+        viewModel.VisibleChannels[0].Variants.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Should_ShowAllVariants_When_GroupChannelsIsDisabled()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "La 1 HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "La 1 HD", MovieUri, null, "Spain", DomainContentKind.Live, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+        _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(false);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleChannels.Should().HaveCount(2);
+        viewModel.VisibleChannels.Should().OnlyContain(item => item.Variants == null);
+    }
+
+    [Fact]
+    public async Task Should_PlayChosenVariant_When_GroupHasMultipleVariants()
+    {
+        var secondUri = new Uri("https://example.test/la1-hd.m3u8");
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "La 1 HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "La 1 HD", secondUri, null, "Spain", DomainContentKind.Live, null, null)));
+        _variantPicker.PickVariantAsync(Arg.Any<IReadOnlyList<Channel>>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => callInfo.ArgAt<IReadOnlyList<Channel>>(0)[1]);
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel representative = viewModel.VisibleChannels[0];
+
+        viewModel.SelectedChannel = representative;
+        await WaitUntilAsync(() => _player.CurrentChannel is not null);
+
+        _player.CurrentChannel.Should().Be(viewModel.AllChannels[1]);
+        await _historyStore.Received(1).AddAsync(secondUri, Arg.Any<CancellationToken>());
+        await _variantPicker.Received(1).PickVariantAsync(
+            Arg.Is<IReadOnlyList<Channel>>(variants => variants.Count == 2),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_NotPlay_When_VariantPickIsCancelled()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "La 1 HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "La 1 HD", MovieUri, null, "Spain", DomainContentKind.Live, null, null)));
+        _variantPicker.PickVariantAsync(Arg.Any<IReadOnlyList<Channel>>(), Arg.Any<CancellationToken>())
+            .Returns((Channel?)null);
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.SelectedChannel = viewModel.VisibleChannels[0];
+        await WaitUntilAsync(() => _player.CurrentChannel is not null);
+
+        _player.CurrentChannel.Should().BeNull();
+        await _historyStore.DidNotReceive().AddAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_NotShowPicker_When_GroupHasSingleVariant()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+
+        viewModel.SelectedChannel = channel;
+        await WaitUntilAsync(() => _player.CurrentChannel is not null);
+
+        _player.CurrentChannel.Should().Be(channel);
+        await _variantPicker.DidNotReceive().PickVariantAsync(
+            Arg.Any<IReadOnlyList<Channel>>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_ShowFirstPage_When_ListHasMoreThanOnePage()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ManyChannels(45));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleChannels.Should().HaveCount(ChannelsViewModel.VisiblePageSize);
+        viewModel.VisibleChannels[0].Title.Should().Be("Canal 01");
+        viewModel.VisibleChannels[19].Title.Should().Be("Canal 20");
+    }
+
+    [Fact]
+    public async Task Should_LoadNextPages_When_LoadMoreIsInvoked()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ManyChannels(45));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.LoadMoreCommand.Execute(null);
+
+        viewModel.VisibleChannels.Should().HaveCount(40);
+        viewModel.VisibleChannels[39].Title.Should().Be("Canal 40");
+
+        viewModel.LoadMoreCommand.Execute(null);
+
+        viewModel.VisibleChannels.Should().HaveCount(45);
+
+        viewModel.LoadMoreCommand.Execute(null);
+
+        viewModel.VisibleChannels.Should().HaveCount(45);
+    }
+
+    [Fact]
+    public async Task Should_ResetToFirstPage_When_FilterChangesAfterLoadingMore()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ManyChannels(45));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        viewModel.LoadMoreCommand.Execute(null);
+
+        viewModel.SearchText = "Canal 01";
+
+        viewModel.VisibleChannels.Should().ContainSingle(item => item.Title == "Canal 01");
+    }
+
+    [Fact]
+    public async Task Should_NotRebuildVisibleChannels_When_ApplyFilterIsInvokedWithoutChanges()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        int changes = 0;
+        ((INotifyCollectionChanged)viewModel.VisibleChannels).CollectionChanged += (_, _) => changes++;
+
+        viewModel.ApplyFilterCommand.Execute(null);
+
+        changes.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Should_RebuildVisibleChannelsOnce_When_ResetFilterIsCalled()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        viewModel.FilterKind = DomainContentKind.Movie;
+        viewModel.SearchText = "movie";
+        viewModel.SelectedGroupName = "Movies";
+        int resets = 0;
+        ((INotifyCollectionChanged)viewModel.VisibleChannels).CollectionChanged += (_, args) =>
+        {
+            if (args.Action == NotifyCollectionChangedAction.Reset)
+            {
+                resets++;
+            }
+        };
+
+        viewModel.ResetFilter();
+
+        resets.Should().Be(1);
+        viewModel.VisibleChannels.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Should_NotReloadPlaylist_When_ChangingTabs()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.EnterChannelsTabAsync(TestContext.Current.CancellationToken);
+        await viewModel.EnterHomeTabAsync(TestContext.Current.CancellationToken);
+        await viewModel.EnterMoviesTabAsync(TestContext.Current.CancellationToken);
+
+        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    private static ParsedPlaylist ParsedWith(params ParsedPlaylistEntry[] entries) =>
+        new(
+            entries.ToList(),
+            entries.Select(entry => entry.Group).OfType<string>().Distinct().ToList(),
+            null);
+
+    private static ParsedPlaylist ManyChannels(int count)
+    {
+        var entries = new List<ParsedPlaylistEntry>(count);
+        for (int i = 1; i <= count; i++)
+        {
+            entries.Add(new ParsedPlaylistEntry(
+                i,
+                $"Canal {i:00}",
+                new Uri($"https://example.test/canal-{i:00}.m3u8"),
+                null,
+                "Spain",
+                DomainContentKind.Live,
+                null,
+                null));
+        }
+
+        return new ParsedPlaylist(entries, ["Spain"], null);
     }
 
     private static EpgGuide CreateLiveGuide(DateTimeOffset loadedAt) =>

@@ -6,6 +6,8 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
 {
     private const string ResetFiltersOnTabChangeKey = "app_reset_filters_on_tab_change";
     private const string EpgRefreshIntervalHoursKey = "app_epg_refresh_interval_hours";
+    private const string HideSeparatorsKey = "app_hide_separators";
+    private const string GroupChannelsKey = "app_group_channels";
 
     public Task<bool> GetResetFiltersOnTabChangeAsync(CancellationToken cancellationToken)
     {
@@ -30,6 +32,32 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         Preferences.Set(EpgRefreshIntervalHoursKey, hours);
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> GetHideSeparatorsAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(Preferences.Get(HideSeparatorsKey, IAppSettingsStore.DefaultHideSeparators));
+    }
+
+    public Task SaveHideSeparatorsAsync(bool value, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Preferences.Set(HideSeparatorsKey, value);
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> GetGroupChannelsAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(Preferences.Get(GroupChannelsKey, IAppSettingsStore.DefaultGroupChannels));
+    }
+
+    public Task SaveGroupChannelsAsync(bool value, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Preferences.Set(GroupChannelsKey, value);
         return Task.CompletedTask;
     }
 }

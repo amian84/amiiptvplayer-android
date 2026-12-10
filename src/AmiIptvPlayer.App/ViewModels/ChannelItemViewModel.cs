@@ -36,6 +36,14 @@ public sealed partial class ChannelItemViewModel : ObservableObject
 
     public string? Group => Channel.Group;
 
+    // Variantes del mismo canal cuando la agrupación está activada y
+    // este elemento es el representante del grupo (la primera variante).
+    // Null cuando no hay agrupación o el grupo tiene una sola variante.
+    // El favorito y la EPG del grupo son los del representante.
+    public IReadOnlyList<ChannelItemViewModel>? Variants { get; set; }
+
+    public bool HasMultipleVariants => Variants is { Count: > 1 };
+
     public bool IsLive => Channel.Kind is ContentKind.Live;
 
     public string KindLabel => Channel.Kind switch

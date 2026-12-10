@@ -25,6 +25,8 @@ public static class MauiProgram
         builder.Services.AddInfrastructure();
         builder.Services.AddSingleton<IThemeApplier, MauiThemeApplier>();
         builder.Services.AddSingleton<IAppSettingsStore, PreferenceAppSettingsStore>();
+        builder.Services.AddSingleton<IChannelVariantPicker, ShellChannelVariantPicker>();
+        builder.Services.AddSingleton<IPlaybackCoordinator, PlaybackCoordinator>();
         builder.Services.AddSingleton<ChannelsViewModelDependencies>();
         builder.Services.AddSingleton(sp => new SettingsViewModelDependencies(
             sp.GetRequiredService<PlaylistService>(),
@@ -38,6 +40,7 @@ public static class MauiProgram
             sp.GetRequiredService<IEpgDiagnosticsStore>()));
         builder.Services.AddSingleton<ChannelsViewModel>();
         builder.Services.AddSingleton<PlayerViewModel>();
+        builder.Services.AddTransient<SeriesDetailViewModel>();
         builder.Services.AddTransient<GuideViewModel>();
         builder.Services.AddTransient<AddPlaylistViewModel>();
         builder.Services.AddTransient<SettingsViewModel>();
@@ -47,6 +50,7 @@ public static class MauiProgram
         builder.Services.AddTransient<FavouritesPage>();
         builder.Services.AddTransient<MoviesPage>();
         builder.Services.AddTransient<SeriesPage>();
+        builder.Services.AddTransient<SeriesDetailPage>();
         builder.Services.AddTransient<GuidePage>();
         builder.Services.AddTransient<PlayerPage>();
         builder.Services.AddTransient<AddPlaylistPage>();

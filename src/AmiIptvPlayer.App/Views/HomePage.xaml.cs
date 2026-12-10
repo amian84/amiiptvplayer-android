@@ -23,6 +23,13 @@ public sealed partial class HomePage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        // Al volver a Inicio se reanuda el canal que estaba sonando (si lo
+        // había); la pausa al salir está en OnDisappearing.
+        if (_viewModel.ResumeInline())
+        {
+            InlinePlayer.Play();
+        }
+
         _ = SafeFireAndForget.RunAsync(_viewModel.EnterHomeTabAsync(), _logger);
     }
 
@@ -30,6 +37,7 @@ public sealed partial class HomePage : ContentPage
     {
         base.OnDisappearing();
         InlinePlayer.Pause();
+        _viewModel.PauseInline();
     }
 
     // En horizontal el reproductor va a la izquierda y el contenido a la

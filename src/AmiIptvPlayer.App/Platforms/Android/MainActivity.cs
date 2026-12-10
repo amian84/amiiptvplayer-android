@@ -21,7 +21,14 @@ public sealed class MainActivity : MauiAppCompatActivity
             Window?.AddFlags(WindowManagerFlags.Fullscreen);
             if (OperatingSystem.IsAndroidVersionAtLeast(30))
             {
-                Window?.InsetsController?.Hide(WindowInsets.Type.StatusBars() | WindowInsets.Type.NavigationBars());
+                IWindowInsetsController? controller = Window?.InsetsController;
+                if (controller is not null)
+                {
+                    // Inmersivo: las barras solo reaparecen con un gesto y
+                    // se vuelven a ocultar solas.
+                    controller.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
+                    controller.Hide(WindowInsets.Type.StatusBars() | WindowInsets.Type.NavigationBars());
+                }
             }
             else
             {
@@ -34,7 +41,12 @@ public sealed class MainActivity : MauiAppCompatActivity
             Window?.ClearFlags(WindowManagerFlags.Fullscreen);
             if (OperatingSystem.IsAndroidVersionAtLeast(30))
             {
-                Window?.InsetsController?.Show(WindowInsets.Type.StatusBars() | WindowInsets.Type.NavigationBars());
+                IWindowInsetsController? controller = Window?.InsetsController;
+                if (controller is not null)
+                {
+                    controller.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowBarsByTouch;
+                    controller.Show(WindowInsets.Type.StatusBars() | WindowInsets.Type.NavigationBars());
+                }
             }
             else
             {

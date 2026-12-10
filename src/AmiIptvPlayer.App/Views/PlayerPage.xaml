@@ -5,26 +5,23 @@
              xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
              x:Class="AmiIptvPlayer.App.Views.PlayerPage"
              x:DataType="viewmodels:PlayerViewModel"
-             Title="Reproductor"
              BackgroundColor="Black">
-  <!-- Reproductor a pantalla completa: el vídeo ocupa toda la página, sin
-       lista de canales debajo. El título va como texto superpuesto abajo. -->
+  <!-- Reproductor a pantalla completa inmersiva: el vídeo ocupa toda la
+       página, sin barra de navegación ni título superpuesto. La barra de
+       navegación y el menú lateral se ocultan en el code-behind
+       (Shell.SetNavBarIsVisible / SetFlyoutBehavior) y las barras del
+       sistema en MainActivity.SetPlayerFullscreen. Solo se superpone el
+       mensaje de error, y solo cuando lo hay. -->
   <Grid>
     <toolkit:MediaElement x:Name="PlayerElement"
                           Source="{Binding CurrentSource}"
                           ShouldAutoPlay="True"
                           ShouldShowPlaybackControls="True"
                           Aspect="AspectFit" />
-    <VerticalStackLayout VerticalOptions="End"
-                         Padding="12,8"
-                         Spacing="2">
-      <Label Text="{Binding NowPlaying}"
-             FontSize="16"
-             FontAttributes="Bold"
-             TextColor="White"
-             LineBreakMode="TailTruncation" />
-      <Label Text="{Binding ErrorMessage}"
-             TextColor="{DynamicResource LiveBadgeColor}" />
-    </VerticalStackLayout>
+    <Label Text="{Binding ErrorMessage}"
+           IsVisible="{Binding HasError}"
+           TextColor="{DynamicResource LiveBadgeColor}"
+           VerticalOptions="End"
+           Padding="12,8" />
   </Grid>
 </ContentPage>

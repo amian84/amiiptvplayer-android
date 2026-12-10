@@ -32,6 +32,14 @@
         <Label Grid.Column="0" Text="Restablecer filtros al cambiar de pestaña" VerticalOptions="Center" />
         <Switch Grid.Column="1" IsToggled="{Binding ResetFiltersOnTabChange}" />
       </Grid>
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <Label Grid.Column="0" Text="Ocultar canales separadores" VerticalOptions="Center" />
+        <Switch Grid.Column="1" IsToggled="{Binding HideSeparators}" />
+      </Grid>
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <Label Grid.Column="0" Text="Agrupar canales repetidos" VerticalOptions="Center" />
+        <Switch Grid.Column="1" IsToggled="{Binding GroupChannels}" />
+      </Grid>
       <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
         <VerticalStackLayout Spacing="8">
           <Label Text="Guía de TV (EPG)" FontAttributes="Bold" />

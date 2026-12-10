@@ -1,3 +1,4 @@
+using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
 using Microsoft.Extensions.Logging;
@@ -15,4 +16,6 @@ public sealed record ChannelsViewModelDependencies(
     IEpgService EpgService,
     IEpgMatchStore EpgMatchStore,
     TimeProvider TimeProvider,
-    IEpgDiagnosticsStore EpgDiagnosticsStore);
+    IEpgDiagnosticsStore EpgDiagnosticsStore,
+    IChannelVariantPicker VariantPicker,
+    IPlaybackCoordinator PlaybackCoordinator);

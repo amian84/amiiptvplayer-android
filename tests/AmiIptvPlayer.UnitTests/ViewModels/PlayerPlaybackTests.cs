@@ -1,0 +1,273 @@
+using AmiIptvPlayer.App.Services;
+using AmiIptvPlayer.App.ViewModels;
+using AmiIptvPlayer.Application.Options;
+using AmiIptvPlayer.Application.Playlists;
+using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Models;
+using AwesomeAssertions;
+using CommunityToolkit.Maui.Views;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Xunit;
+using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
+
+namespace AmiIptvPlayer.UnitTests.ViewModels;
+
+// Pauta 13 (reproductor único) y pauta 14 (ciclo de vida) a nivel de
+// ViewModel/servicio: nunca suenan dos canales a la vez, al salir de
+// una vista el reproductor se para y al volver se reanuda el mismo canal.
+public sealed class PlayerPlaybackTests
+{
+    private static readonly Uri NewsUri = new("https://example.test/news-one.m3u8");
+    private static readonly Uri SportUri = new("https://example.test/sport-one.m3u8");
+    private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
+
+    private static readonly ParsedPlaylist SampleParsed = new(
+        [
+            new ParsedPlaylistEntry(1, "News One", NewsUri, null, "News", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "Sport One", SportUri, null, "Sports", DomainContentKind.Live, null, null),
+        ],
+        ["News", "Sports"],
+        null);
+
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+
+    private static Uri? SourceUri(MediaSource? source) => (source as UriMediaSource)?.Uri;
+
+    private static (ChannelsViewModel ViewModel, PlayerViewModel Player, PlaybackCoordinator Coordinator) CreatePlayback()
+    {
+        IPlaylistStore playlistStore = Substitute.For<IPlaylistStore>();
+        IFavouriteStore favouriteStore = Substitute.For<IFavouriteStore>();
+        IHistoryStore historyStore = Substitute.For<IHistoryStore>();
+        IAppSettingsStore appSettingsStore = Substitute.For<IAppSettingsStore>();
+        IEpgService epgService = Substitute.For<IEpgService>();
+        IEpgMatchStore epgMatchStore = Substitute.For<IEpgMatchStore>();
+        IEpgDiagnosticsStore epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
+        IChannelVariantPicker variantPicker = Substitute.For<IChannelVariantPicker>();
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
+        playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
+        playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
+        favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
+        appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(true);
+        appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
+        appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
+
+        var coordinator = new PlaybackCoordinator();
+        var player = new PlayerViewModel(coordinator, NullLogger<PlayerViewModel>.Instance);
+        var viewModel = new ChannelsViewModel(new ChannelsViewModelDependencies(
+            service,
+            playlistStore,
+            favouriteStore,
+            historyStore,
+            player,
+            appSettingsStore,
+            NullLogger<ChannelsViewModel>.Instance,
+            epgService,
+            epgMatchStore,
+            TimeProvider.System,
+            epgDiagnosticsStore,
+            variantPicker,
+            coordinator));
+        return (viewModel, player, coordinator);
+    }
+
+    private static async Task<(ChannelsViewModel ViewModel, PlayerViewModel Player, PlaybackCoordinator Coordinator)> CreateLoadedPlaybackAsync(
+        CancellationToken cancellationToken)
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) = CreatePlayback();
+        await viewModel.InitializeAsync(cancellationToken);
+        return (viewModel, player, coordinator);
+    }
+
+    [Fact]
+    public async Task Should_StopInline_When_FullscreenPlaybackStarts()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel inline = viewModel.VisibleChannels[0];
+        ChannelItemViewModel fullscreen = viewModel.VisibleChannels[1];
+        viewModel.PlayInlineCommand.Execute(inline);
+
+        await player.PlayChannelAsync(fullscreen, TestContext.Current.CancellationToken);
+
+        viewModel.InlineSource.Should().BeNull();
+        viewModel.InlineChannel.Should().BeNull();
+        SourceUri(player.CurrentSource).Should().Be(SportUri);
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
+    }
+
+    [Fact]
+    public async Task Should_StopFullscreen_When_InlinePlaybackStarts()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel fullscreen = viewModel.VisibleChannels[0];
+        ChannelItemViewModel inline = viewModel.VisibleChannels[1];
+        await player.PlayChannelAsync(fullscreen, TestContext.Current.CancellationToken);
+
+        viewModel.PlayInlineCommand.Execute(inline);
+
+        player.CurrentSource.Should().BeNull();
+        SourceUri(viewModel.InlineSource).Should().Be(SportUri);
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+    }
+
+    [Fact]
+    public async Task Should_SwitchToSecondChannel_When_AnotherChannelPlaysFullscreen()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, _) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel first = viewModel.VisibleChannels[0];
+        ChannelItemViewModel second = viewModel.VisibleChannels[1];
+        await player.PlayChannelAsync(first, TestContext.Current.CancellationToken);
+
+        await player.PlayChannelAsync(second, TestContext.Current.CancellationToken);
+
+        player.CurrentChannel.Should().Be(second);
+        SourceUri(player.CurrentSource).Should().Be(SportUri);
+    }
+
+    [Fact]
+    public async Task Should_SwitchToSecondChannel_When_AnotherChannelPlaysInline()
+    {
+        (ChannelsViewModel viewModel, _, _) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel first = viewModel.VisibleChannels[0];
+        ChannelItemViewModel second = viewModel.VisibleChannels[1];
+        viewModel.PlayInlineCommand.Execute(first);
+
+        viewModel.PlayInlineCommand.Execute(second);
+
+        viewModel.InlineChannel.Should().Be(second);
+        SourceUri(viewModel.InlineSource).Should().Be(SportUri);
+    }
+
+    [Fact]
+    public async Task Should_StopInlineFromFullscreen_When_PlayInlineFullscreenIsInvoked()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, _) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        viewModel.PlayInlineCommand.Execute(channel);
+
+        // La navegación a PlayerPage falla en tests (sin Shell) y queda
+        // recogida en el ViewModel; la reproducción ya ha cambiado antes.
+        await viewModel.PlayInlineFullscreenCommand.ExecuteAsync(null);
+
+        viewModel.InlineSource.Should().BeNull();
+        SourceUri(player.CurrentSource).Should().Be(NewsUri);
+    }
+
+    [Fact]
+    public async Task Should_KeepInlineSource_When_PauseInlineIsCalled()
+    {
+        (ChannelsViewModel viewModel, _, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        viewModel.PlayInlineCommand.Execute(channel);
+
+        viewModel.PauseInline();
+
+        coordinator.IsPlaying.Should().BeFalse();
+        coordinator.CurrentChannel.Should().Be(channel);
+        viewModel.InlineChannel.Should().Be(channel);
+        SourceUri(viewModel.InlineSource).Should().Be(NewsUri);
+    }
+
+    [Fact]
+    public async Task Should_ResumeSameChannel_When_ResumeInlineIsCalledAfterPause()
+    {
+        (ChannelsViewModel viewModel, _, _) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        viewModel.PlayInlineCommand.Execute(channel);
+        viewModel.PauseInline();
+
+        bool resumed = viewModel.ResumeInline();
+
+        resumed.Should().BeTrue();
+        viewModel.InlineChannel.Should().Be(channel);
+        SourceUri(viewModel.InlineSource).Should().Be(NewsUri);
+    }
+
+    [Fact]
+    public void Should_NotResume_When_ResumeInlineIsCalledWithoutChannel()
+    {
+        (ChannelsViewModel viewModel, _, _) = CreatePlayback();
+
+        bool resumed = viewModel.ResumeInline();
+
+        resumed.Should().BeFalse();
+        viewModel.InlineSource.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_ResumeSameChannel_When_ResumeFullscreenIsCalledAfterPause()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, _) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        await player.PlayChannelAsync(channel, TestContext.Current.CancellationToken);
+        player.PauseFullscreen();
+
+        bool resumed = player.ResumeFullscreen();
+
+        resumed.Should().BeTrue();
+        player.CurrentChannel.Should().Be(channel);
+        SourceUri(player.CurrentSource).Should().Be(NewsUri);
+    }
+
+    [Fact]
+    public void Should_NotResumeFullscreen_When_ResumeFullscreenIsCalledWithoutChannel()
+    {
+        var coordinator = new PlaybackCoordinator();
+        var player = new PlayerViewModel(coordinator, NullLogger<PlayerViewModel>.Instance);
+
+        bool resumed = player.ResumeFullscreen();
+
+        resumed.Should().BeFalse();
+        player.CurrentSource.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_StopBothPlayers_When_StopAllIsCalled()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel inline = viewModel.VisibleChannels[0];
+        ChannelItemViewModel fullscreen = viewModel.VisibleChannels[1];
+        viewModel.PlayInlineCommand.Execute(inline);
+
+        coordinator.StopAll();
+
+        coordinator.IsPlaying.Should().BeFalse();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+        viewModel.InlineSource.Should().BeNull();
+        await player.PlayChannelAsync(fullscreen, TestContext.Current.CancellationToken);
+
+        coordinator.StopAll();
+
+        coordinator.IsPlaying.Should().BeFalse();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+        player.CurrentSource.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_ResumeSameChannel_When_ResumeInlineIsCalledAfterStopAll()
+    {
+        (ChannelsViewModel viewModel, _, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        viewModel.PlayInlineCommand.Execute(channel);
+        coordinator.StopAll();
+
+        bool resumed = viewModel.ResumeInline();
+
+        resumed.Should().BeTrue();
+        viewModel.InlineChannel.Should().Be(channel);
+        SourceUri(viewModel.InlineSource).Should().Be(NewsUri);
+    }
+}

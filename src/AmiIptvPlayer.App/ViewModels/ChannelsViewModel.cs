@@ -5,6 +5,7 @@ using System.Text;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Channels;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Domain.Results;
 using CommunityToolkit.Maui.Views;
@@ -26,6 +27,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private readonly IEpgService _epgService;
     private readonly IEpgMatchStore _epgMatchStore;
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore;
+    private readonly IChannelVariantPicker _variantPicker;
+    private readonly IPlaybackCoordinator _playbackCoordinator;
     private readonly TimeProvider _timeProvider;
     private readonly List<ChannelItemViewModel> _allChannels = [];
     private bool _initialized;
@@ -37,6 +40,26 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // cargado/regenerado en esta sesión.
     private Dictionary<string, string>? _epgMatches;
     private DateTimeOffset _epgMatchesLoadedAt;
+
+    // Ajustes de visualización (Ajustes): ocultar separadores y agrupar
+    // canales repetidos, ambos activados por defecto.
+    private bool _hideSeparators = true;
+    private bool _groupChannels = true;
+
+    // Lista filtrada y agrupada completa (cacheada en memoria) y cuántos
+    // de sus elementos se muestran ya en VisibleChannels: la lista se
+    // pagina de 20 en 20 al hacer scroll, sin volver a descargar nada.
+    private List<ChannelItemViewModel> _filteredItems = [];
+    private int _visibleItemCount;
+
+    // Firma del último filtro aplicado: ApplyFilter no reconstruye
+    // VisibleChannels si nada ha cambiado desde la última aplicación.
+    private FilterSignature? _lastAppliedSignature;
+    private int _channelsVersion;
+
+    // Mientras está activo, los cambios de propiedad no aplican el
+    // filtro: ResetFilter aplica una sola vez al final.
+    private bool _suppressFilterApply;
 
     public ChannelsViewModel(ChannelsViewModelDependencies dependencies)
     {
@@ -51,10 +74,16 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _epgService = dependencies.EpgService;
         _epgMatchStore = dependencies.EpgMatchStore;
         _epgDiagnosticsStore = dependencies.EpgDiagnosticsStore;
+        _variantPicker = dependencies.VariantPicker;
+        _playbackCoordinator = dependencies.PlaybackCoordinator;
         _timeProvider = dependencies.TimeProvider;
+        _playbackCoordinator.PlaybackChanged += OnPlaybackChanged;
     }
 
     public const string AllGroupsLabel = "Todos";
+
+    // Elementos visibles por página al hacer scroll.
+    public const int VisiblePageSize = 20;
 
     public IReadOnlyList<ChannelItemViewModel> AllChannels => _allChannels;
 
@@ -71,11 +100,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     public ObservableCollection<ContentSection> MovieSections { get; } = [];
 
-    public ObservableCollection<ContentSection> SeriesSections { get; } = [];
+    // Series agrupadas por título base, con sus temporadas y episodios.
+    public ObservableCollection<SeriesGroup> SeriesGroups { get; } = [];
 
     public bool HasNoMovieSections => MovieSections.Count == 0;
 
-    public bool HasNoSeriesSections => SeriesSections.Count == 0;
+    public bool HasNoSeriesGroups => SeriesGroups.Count == 0;
 
     [ObservableProperty]
     private string _selectedGroupName = AllGroupsLabel;
@@ -85,6 +115,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     [ObservableProperty]
     private ChannelItemViewModel? _selectedChannel;
+
+    // Serie seleccionada en SeriesPage: al elegirla se abre su detalle
+    // (temporadas y episodios) y la selección se limpia.
+    [ObservableProperty]
+    private SeriesGroup? _selectedSeriesGroup;
 
     [ObservableProperty]
     private string? _selectedGroup;
@@ -142,6 +177,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     public async Task EnterHomeTabAsync(CancellationToken cancellationToken = default)
     {
+        if (await RefreshDisplaySettingsAsync(cancellationToken))
+        {
+            BuildHomeCarousels();
+            BuildSections();
+        }
+
         if (await ShouldResetFiltersAsync(cancellationToken))
         {
             ResetFilter();
@@ -154,6 +195,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     public async Task EnterChannelsTabAsync(CancellationToken cancellationToken = default)
     {
+        if (await RefreshDisplaySettingsAsync(cancellationToken))
+        {
+            BuildHomeCarousels();
+            BuildSections();
+        }
+
         if (await ShouldResetFiltersAsync(cancellationToken))
         {
             ResetFilter();
@@ -164,6 +211,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     public async Task EnterFavouritesTabAsync(CancellationToken cancellationToken = default)
     {
+        if (await RefreshDisplaySettingsAsync(cancellationToken))
+        {
+            BuildHomeCarousels();
+            BuildSections();
+        }
+
         if (await ShouldResetFiltersAsync(cancellationToken))
         {
             ResetFilter();
@@ -177,6 +230,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     public async Task EnterMoviesTabAsync(CancellationToken cancellationToken = default)
     {
+        if (await RefreshDisplaySettingsAsync(cancellationToken))
+        {
+            BuildHomeCarousels();
+            BuildSections();
+        }
+
         if (await ShouldResetFiltersAsync(cancellationToken))
         {
             ResetFilter();
@@ -189,6 +248,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     public async Task EnterSeriesTabAsync(CancellationToken cancellationToken = default)
     {
+        if (await RefreshDisplaySettingsAsync(cancellationToken))
+        {
+            BuildHomeCarousels();
+            BuildSections();
+        }
+
         if (await ShouldResetFiltersAsync(cancellationToken))
         {
             ResetFilter();
@@ -199,13 +264,24 @@ public sealed partial class ChannelsViewModel : ObservableObject
         await InitializeAsync(cancellationToken);
     }
 
+    // Restablece el filtro una sola vez: mientras se cambian las
+    // propiedades, ApplyFilter queda suprimido y se aplica al final.
     public void ResetFilter()
     {
-        FilterKind = null;
-        FavouriteKind = null;
-        ShowFavouritesOnly = false;
-        SelectedGroupName = AllGroupsLabel;
-        SearchText = string.Empty;
+        _suppressFilterApply = true;
+        try
+        {
+            FilterKind = null;
+            FavouriteKind = null;
+            ShowFavouritesOnly = false;
+            SelectedGroupName = AllGroupsLabel;
+            SearchText = string.Empty;
+        }
+        finally
+        {
+            _suppressFilterApply = false;
+        }
+
         ApplyFilter();
     }
 
@@ -248,6 +324,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 _allChannels.Add(item);
             }
 
+            _channelsVersion++;
             GroupNames.Clear();
             GroupNames.Add(AllGroupsLabel);
             foreach (string group in playlist.Groups)
@@ -260,7 +337,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
             SelectedGroupName = AllGroupsLabel;
             SelectedGroup = null;
 
-            ApplyFilter();
+            // La lista queda cacheada en memoria (_allChannels): al cambiar
+            // de pestaña no se vuelve a descargar ni a parsear; solo se
+            // relee el ajuste de visualización y se reaplica el filtro.
+            await RefreshDisplaySettingsAsync(cancellationToken);
             BuildHomeCarousels();
             BuildSections();
             await EnrichEpgAsync(active.Id, cancellationToken);
@@ -279,19 +359,19 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private void BuildHomeCarousels()
     {
         NowPlayingItems.Clear();
-        foreach (ChannelItemViewModel item in _allChannels.Where(item => item.Channel.Kind is ContentKind.Live).Take(20))
+        foreach (ChannelItemViewModel item in DisplayableItems().Where(item => item.Channel.Kind is ContentKind.Live).Take(20))
         {
             NowPlayingItems.Add(item);
         }
 
         TopMovies.Clear();
-        foreach (ChannelItemViewModel item in _allChannels.Where(item => item.Channel.Kind is ContentKind.Movie).Take(10))
+        foreach (ChannelItemViewModel item in DisplayableItems().Where(item => item.Channel.Kind is ContentKind.Movie).Take(10))
         {
             TopMovies.Add(item);
         }
 
         TopSeries.Clear();
-        foreach (ChannelItemViewModel item in _allChannels.Where(item => item.Channel.Kind is ContentKind.Episode).Take(10))
+        foreach (ChannelItemViewModel item in DisplayableItems().Where(item => item.Channel.Kind is ContentKind.Episode).Take(10))
         {
             TopSeries.Add(item);
         }
@@ -300,12 +380,24 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private void BuildSections()
     {
         MovieSections.Clear();
-        AddSections(MovieSections, _allChannels.Where(item => item.Channel.Kind is ContentKind.Movie).ToList());
-        SeriesSections.Clear();
-        AddSections(SeriesSections, _allChannels.Where(item => item.Channel.Kind is ContentKind.Episode).ToList());
+        AddSections(MovieSections, DisplayableItems().Where(item => item.Channel.Kind is ContentKind.Movie).ToList());
+        SeriesGroups.Clear();
+        foreach (SeriesGroup group in SeriesGrouping.GroupEpisodes(
+            DisplayableItems().Where(item => item.Channel.Kind is ContentKind.Episode).Select(item => item.Channel)))
+        {
+            SeriesGroups.Add(group);
+        }
+
         OnPropertyChanged(nameof(HasNoMovieSections));
-        OnPropertyChanged(nameof(HasNoSeriesSections));
+        OnPropertyChanged(nameof(HasNoSeriesGroups));
     }
+
+    // Canales que se pueden mostrar en carruseles y secciones: con el
+    // ajuste activado, los separadores quedan fuera de todas las listas.
+    private IEnumerable<ChannelItemViewModel> DisplayableItems() =>
+        _hideSeparators
+            ? _allChannels.Where(item => !ChannelSeparators.IsSeparator(item.Title))
+            : _allChannels;
 
     private static void AddSections(ObservableCollection<ContentSection> sections, List<ChannelItemViewModel> items)
     {
@@ -879,13 +971,92 @@ public sealed partial class ChannelsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void PlayInline(ChannelItemViewModel item)
+    private async Task PlayInlineAsync(ChannelItemViewModel item, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(item);
-        InlineChannel = item;
-        InlineSource = MediaSource.FromUri(item.Channel.StreamUrl);
-        InlineNowPlaying = item.Title;
-        OnPropertyChanged(nameof(HasInlineChannel));
+        try
+        {
+            ChannelItemViewModel? toPlay = await ResolveVariantAsync(item, cancellationToken);
+            if (toPlay is null)
+            {
+                return;
+            }
+
+            // El coordinador para el reproductor a pantalla completa antes
+            // de arrancar el de línea; el manejador del evento aplica la
+            // fuente al reproductor en línea.
+            _playbackCoordinator.Play(PlaybackTarget.Inline, toPlay);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            ErrorMessage = "The channel could not be played.";
+            LogPlayChannelFailed(ex);
+        }
+    }
+
+    // Pausa del ciclo de vida (HomePage.OnDisappearing): el canal se
+    // conserva para reanudarlo al volver a Inicio.
+    public void PauseInline() => _playbackCoordinator.Pause(PlaybackTarget.Inline);
+
+    // Reanudación del ciclo de vida (HomePage.OnAppearing): devuelve true
+    // cuando hay un canal que reanudar, para que la página llame a Play()
+    // sobre el reproductor en línea.
+    public bool ResumeInline()
+    {
+        if (_playbackCoordinator.CurrentChannel is null)
+        {
+            return false;
+        }
+
+        if (_playbackCoordinator.IsPlaying && _playbackCoordinator.ActiveTarget == PlaybackTarget.Inline)
+        {
+            return false;
+        }
+
+        _playbackCoordinator.ResumePlayback(PlaybackTarget.Inline);
+        return true;
+    }
+
+    // Aplica el estado del coordinador al reproductor en línea: si otro
+    // reproductor ha tomado el relevo (o se ha hecho stop), la fuente se
+    // vacía y el MediaElement se para; si este es el activo y está
+    // sonando, se asegura la fuente del canal actual. En pausa se
+    // conserva la fuente para reanudar desde la posición.
+    private void OnPlaybackChanged(object? sender, EventArgs e)
+    {
+        if (_playbackCoordinator.ActiveTarget != PlaybackTarget.Inline)
+        {
+            InlineSource = null;
+            InlineChannel = null;
+            InlineNowPlaying = null;
+            return;
+        }
+
+        if (!_playbackCoordinator.IsPlaying)
+        {
+            return;
+        }
+
+        ChannelItemViewModel? channel = _playbackCoordinator.CurrentChannel;
+        if (channel is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (InlineChannel != channel || InlineSource is null)
+            {
+                InlineChannel = channel;
+                InlineSource = MediaSource.FromUri(channel.Channel.StreamUrl);
+                InlineNowPlaying = channel.Title;
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "The channel could not be played.";
+            LogPlayChannelFailed(ex);
+        }
     }
 
     [RelayCommand]
@@ -899,8 +1070,67 @@ public sealed partial class ChannelsViewModel : ObservableObject
         await Task.CompletedTask;
     }
 
+    // Aplica el filtro a la lista cacheada en memoria, sin volver a
+    // descargar ni parsear nada. Si la firma del filtro no ha cambiado
+    // desde la última aplicación, no reconstruye VisibleChannels.
     [RelayCommand]
-    private void ApplyFilter()
+    private void ApplyFilter() => RebuildVisibleChannels(FilterApplyMode.SkipIfUnchanged);
+
+    private void ApplyFilterForced() => RebuildVisibleChannels(FilterApplyMode.Force);
+
+    private void RebuildVisibleChannels(FilterApplyMode mode)
+    {
+        if (_suppressFilterApply)
+        {
+            return;
+        }
+
+        FilterSignature signature = BuildFilterSignature();
+        if (mode == FilterApplyMode.SkipIfUnchanged && signature == _lastAppliedSignature)
+        {
+            return;
+        }
+
+        // IsBusy se mantiene activo mientras se reconstruye la lista
+        // visible, para que se vean los spinners; si ya estaba activo
+        // (carga de la lista en curso), se deja como estaba.
+        bool wasBusy = IsBusy;
+        IsBusy = true;
+        try
+        {
+            _filteredItems = BuildFilteredItems();
+            _lastAppliedSignature = signature;
+            _visibleItemCount = Math.Min(VisiblePageSize, _filteredItems.Count);
+            VisibleChannels.Clear();
+            foreach (ChannelItemViewModel item in _filteredItems.Take(_visibleItemCount))
+            {
+                VisibleChannels.Add(item);
+            }
+        }
+        finally
+        {
+            if (!wasBusy)
+            {
+                IsBusy = false;
+            }
+        }
+    }
+
+    // Firma de todo lo que determina la lista visible: el filtro, los
+    // ajustes de visualización y la versión de la lista cargada.
+    private FilterSignature BuildFilterSignature() => new(
+        FilterKind,
+        ShowFavouritesOnly,
+        FavouriteKind,
+        SelectedGroup,
+        SearchText,
+        _hideSeparators,
+        _groupChannels,
+        _channelsVersion);
+
+    // Lista completa filtrada (y agrupada, si aplica): queda cacheada en
+    // memoria y VisibleChannels solo muestra sus primeras páginas.
+    private List<ChannelItemViewModel> BuildFilteredItems()
     {
         IEnumerable<ChannelItemViewModel> query = _allChannels;
 
@@ -928,11 +1158,102 @@ public sealed partial class ChannelsViewModel : ObservableObject
             query = query.Where(item => item.Title.Contains(SearchText, StringComparison.OrdinalIgnoreCase));
         }
 
-        VisibleChannels.Clear();
-        foreach (ChannelItemViewModel item in query)
+        if (_hideSeparators)
         {
-            VisibleChannels.Add(item);
+            query = query.Where(item => !ChannelSeparators.IsSeparator(item.Title));
         }
+
+        var filtered = query.ToList();
+        return _groupChannels ? GroupItems(filtered) : UngroupItems(filtered);
+    }
+
+    // Un elemento por grupo de canales repetidos: el representante es la
+    // primera variante y guarda todas las variantes para el popup.
+    private static List<ChannelItemViewModel> GroupItems(List<ChannelItemViewModel> items)
+    {
+        var groups = new Dictionary<string, List<ChannelItemViewModel>>(StringComparer.Ordinal);
+        var order = new List<string>();
+        foreach (ChannelItemViewModel item in items)
+        {
+            string key = ChannelGrouping.GroupKey(item.Channel);
+            if (!groups.TryGetValue(key, out List<ChannelItemViewModel>? group))
+            {
+                group = [];
+                groups[key] = group;
+                order.Add(key);
+            }
+
+            group.Add(item);
+        }
+
+        var representatives = new List<ChannelItemViewModel>(order.Count);
+        foreach (string key in order)
+        {
+            List<ChannelItemViewModel> group = groups[key];
+            ChannelItemViewModel representative = group[0];
+            representative.Variants = group.Count > 1 ? group : null;
+            for (int i = 1; i < group.Count; i++)
+            {
+                group[i].Variants = null;
+            }
+
+            representatives.Add(representative);
+        }
+
+        return representatives;
+    }
+
+    // Sin agrupación, todos los canales sueltos y sin variantes
+    // pendientes de una agrupación anterior.
+    private static List<ChannelItemViewModel> UngroupItems(List<ChannelItemViewModel> items)
+    {
+        foreach (ChannelItemViewModel item in items)
+        {
+            item.Variants = null;
+        }
+
+        return items;
+    }
+
+    // Siguiente página de 20 elementos al hacer scroll (CollectionView:
+    // RemainingItemsThresholdReachedCommand). No-op cuando ya está todo.
+    [RelayCommand]
+    private void LoadMore()
+    {
+        if (_visibleItemCount >= _filteredItems.Count)
+        {
+            return;
+        }
+
+        int nextCount = Math.Min(_visibleItemCount + VisiblePageSize, _filteredItems.Count);
+        for (int i = _visibleItemCount; i < nextCount; i++)
+        {
+            VisibleChannels.Add(_filteredItems[i]);
+        }
+
+        _visibleItemCount = nextCount;
+    }
+
+    // Relee los ajustes de visualización (separadores y agrupación) y,
+    // si han cambiado desde la última lectura, reaplica el filtro.
+    // Devuelve true cuando algún ajuste cambió.
+    private async Task<bool> RefreshDisplaySettingsAsync(CancellationToken cancellationToken)
+    {
+        bool hideSeparators = await _appSettingsStore.GetHideSeparatorsAsync(cancellationToken);
+        bool groupChannels = await _appSettingsStore.GetGroupChannelsAsync(cancellationToken);
+        bool changed = hideSeparators != _hideSeparators || groupChannels != _groupChannels;
+        _hideSeparators = hideSeparators;
+        _groupChannels = groupChannels;
+        if (changed)
+        {
+            ApplyFilterForced();
+        }
+        else
+        {
+            ApplyFilter();
+        }
+
+        return changed;
     }
 
     private async Task SelectChannelAsync(ChannelItemViewModel channel, CancellationToken cancellationToken)
@@ -940,8 +1261,14 @@ public sealed partial class ChannelsViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(channel);
         try
         {
-            await _playerViewModel.PlayChannelAsync(channel, cancellationToken);
-            await _historyStore.AddAsync(channel.Channel.StreamUrl, cancellationToken);
+            ChannelItemViewModel? toPlay = await ResolveVariantAsync(channel, cancellationToken);
+            if (toPlay is null)
+            {
+                return;
+            }
+
+            await _playerViewModel.PlayChannelAsync(toPlay, cancellationToken);
+            await _historyStore.AddAsync(toPlay.Channel.StreamUrl, cancellationToken);
             await Shell.Current.GoToAsync("PlayerPage");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -949,6 +1276,22 @@ public sealed partial class ChannelsViewModel : ObservableObject
             ErrorMessage = "The channel could not be played.";
             LogPlayChannelFailed(ex);
         }
+    }
+
+    // Con más de una variante, el usuario elige cuál reproducir; con una
+    // sola, se reproduce directo sin popup; si cancela, no se reproduce.
+    private async Task<ChannelItemViewModel?> ResolveVariantAsync(ChannelItemViewModel channel, CancellationToken cancellationToken)
+    {
+        if (channel.Variants is not { Count: > 1 } variants)
+        {
+            return channel;
+        }
+
+        var variantChannels = variants
+            .Select(item => item.Channel)
+            .ToList();
+        Channel? chosen = await _variantPicker.PickVariantAsync(variantChannels, cancellationToken);
+        return chosen is null ? null : variants.First(item => item.Channel == chosen);
     }
 
     [RelayCommand]
@@ -970,7 +1313,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
             if (ShowFavouritesOnly)
             {
-                ApplyFilter();
+                ApplyFilterForced();
             }
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -1033,6 +1376,23 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
     }
 
+    // Ruta al detalle de una serie, con su clave como parámetro. Se
+    // prueba sin navegar: Shell.Current no existe en los tests. La ruta
+    // va por nombre, nunca por tipo de página: los ViewModels se
+    // compilan enlazados en el proyecto de tests, sin el ensamblado
+    // de las vistas.
+    public static string SeriesDetailRoute(string seriesKey)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(seriesKey);
+        return $"SeriesDetailPage?series={Uri.EscapeDataString(seriesKey)}";
+    }
+
+    private static async Task NavigateToSeriesDetailAsync(string seriesKey, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await Shell.Current.GoToAsync(SeriesDetailRoute(seriesKey));
+    }
+
     [RelayCommand]
     private async Task GoToAddPlaylistAsync(CancellationToken cancellationToken)
     {
@@ -1061,6 +1421,20 @@ public sealed partial class ChannelsViewModel : ObservableObject
             SelectChannelAsync(value, CancellationToken.None),
             _logger,
             _ => ErrorMessage = "The channel could not be played.");
+    }
+
+    partial void OnSelectedSeriesGroupChanged(SeriesGroup? value)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        SelectedSeriesGroup = null;
+        _ = SafeFireAndForget.RunAsync(
+            NavigateToSeriesDetailAsync(value.Key, CancellationToken.None),
+            _logger,
+            _ => ErrorMessage = "The series could not be opened.");
     }
 
     partial void OnSelectedGroupChanged(string? value)
@@ -1093,6 +1467,23 @@ public sealed partial class ChannelsViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(HasInlineChannel));
         OnPropertyChanged(nameof(HasNoInlineChannel));
+    }
+
+    // Firma del filtro aplicado: todo lo que determina la lista visible.
+    private sealed record FilterSignature(
+        ContentKind? FilterKind,
+        bool ShowFavouritesOnly,
+        ContentKind? FavouriteKind,
+        string? SelectedGroup,
+        string SearchText,
+        bool HideSeparators,
+        bool GroupChannels,
+        int ChannelsVersion);
+
+    private enum FilterApplyMode
+    {
+        SkipIfUnchanged,
+        Force,
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the active playlist.")]
