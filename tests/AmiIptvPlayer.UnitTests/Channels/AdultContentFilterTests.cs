@@ -115,7 +115,8 @@ public sealed class AdultContentFilterTests
             TimeProvider.System,
             _epgDiagnosticsStore,
             _variantPicker,
-            playbackCoordinator));
+            playbackCoordinator,
+            NullLogService.Instance));
     }
 
     [Fact]

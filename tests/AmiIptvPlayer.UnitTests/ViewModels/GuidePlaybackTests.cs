@@ -104,7 +104,8 @@ public sealed class GuidePlaybackTests
             TimeProvider.System,
             epgDiagnosticsStore,
             variantPicker,
-            coordinator));
+            coordinator,
+            NullLogService.Instance));
         var guide = new GuideViewModel(
             channels,
             guideEpgService,

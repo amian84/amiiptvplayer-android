@@ -63,7 +63,8 @@ public sealed class EpisodeDetailViewModelTests
             TimeProvider.System,
             _epgDiagnosticsStore,
             _variantPicker,
-            playbackCoordinator));
+            playbackCoordinator,
+            NullLogService.Instance));
         return new EpisodeDetailViewModel(
             channels,
             _appSettingsStore,
@@ -210,7 +211,8 @@ public sealed class SeriesDetailEpisodeNavigationTests
             TimeProvider.System,
             _epgDiagnosticsStore,
             _variantPicker,
-            playbackCoordinator));
+            playbackCoordinator,
+            NullLogService.Instance));
         await channels.InitializeAsync(TestContext.Current.CancellationToken);
         return channels;
     }

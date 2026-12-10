@@ -34,6 +34,7 @@ public sealed class SettingsViewModelTests
     private readonly IAppSettingsStore _appSettingsStore = Substitute.For<IAppSettingsStore>();
     private readonly IEpgService _epgService = Substitute.For<IEpgService>();
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
+    private readonly ILogService _logService = Substitute.For<ILogService>();
 
     private SettingsViewModel CreateViewModel()
     {
@@ -49,6 +50,7 @@ public sealed class SettingsViewModelTests
         _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
         _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
         _appSettingsStore.GetTmdbApiKeyAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
+        _appSettingsStore.GetDebugLoggingEnabledAsync(Arg.Any<CancellationToken>()).Returns(false);
         _epgService.GetEpgUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
         _epgService.GetLastUpdatedAsync(Arg.Any<CancellationToken>()).Returns((DateTimeOffset?)null);
         return new SettingsViewModel(new SettingsViewModelDependencies(
@@ -60,7 +62,8 @@ public sealed class SettingsViewModelTests
             NullLogger<SettingsViewModel>.Instance,
             "1.0.0",
             _epgService,
-            _epgDiagnosticsStore));
+            _epgDiagnosticsStore,
+            _logService));
     }
 
     [Fact]
@@ -371,5 +374,64 @@ public sealed class SettingsViewModelTests
         viewModel.HistoryCount.Should().Be(0);
         viewModel.StatusMessage.Should().Be("Historial borrado.");
         await _historyStore.Received(1).ClearAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_LoadDebugLogging_When_SettingsAreLoaded()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _appSettingsStore.GetDebugLoggingEnabledAsync(Arg.Any<CancellationToken>()).Returns(true);
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.DebugLoggingEnabled.Should().BeTrue();
+        _logService.Received(1).SetEnabled(true);
+    }
+
+    [Fact]
+    public async Task Should_LoadDebugLoggingDisabled_When_StoreReturnsDefault()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.DebugLoggingEnabled.Should().BeFalse();
+        _logService.Received(1).SetEnabled(false);
+    }
+
+    [Fact]
+    public async Task Should_SaveDebugLogging_When_DebugLoggingChanges()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.DebugLoggingEnabled = true;
+
+        _logService.Received(1).SetEnabled(true);
+        for (int i = 0; i < 100; i++)
+        {
+            try
+            {
+                await _appSettingsStore.Received(1).SaveDebugLoggingEnabledAsync(true, Arg.Any<CancellationToken>());
+                return;
+            }
+            catch (NSubstitute.Exceptions.ReceivedCallsException)
+            {
+                await Task.Yield();
+            }
+        }
+
+        await _appSettingsStore.Received(1).SaveDebugLoggingEnabledAsync(true, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_ShowNoDebugLogMessage_When_ShareIsRequestedWithoutLog()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _logService.ExistsAsync(Arg.Any<CancellationToken>()).Returns(false);
+
+        await viewModel.ShareDebugLogCommand.ExecuteAsync(null);
+
+        viewModel.DebugLogStatusMessage.Should().Be("Aún no hay registro de depuración.");
     }
 }

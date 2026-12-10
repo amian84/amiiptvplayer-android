@@ -66,13 +66,15 @@ public sealed class StartupViewModelTests
             TimeProvider.System,
             _epgDiagnosticsStore,
             _variantPicker,
-            playbackCoordinator));
+            playbackCoordinator,
+            NullLogService.Instance));
         return new StartupViewModel(
             channels,
             _playlistStore,
             _epgService,
             NullLogger<StartupViewModel>.Instance,
-            "1.0.0");
+            "1.0.0",
+            NullLogService.Instance);
     }
 
     private static EpgGuide EmptyGuide() =>

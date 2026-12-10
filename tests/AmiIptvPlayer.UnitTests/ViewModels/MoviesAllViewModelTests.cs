@@ -66,7 +66,8 @@ public sealed class MoviesAllViewModelTests
             TimeProvider.System,
             _epgDiagnosticsStore,
             _variantPicker,
-            playbackCoordinator));
+            playbackCoordinator,
+            NullLogService.Instance));
         return new MoviesAllViewModel(channels, NullLogger<MoviesAllViewModel>.Instance);
     }
 

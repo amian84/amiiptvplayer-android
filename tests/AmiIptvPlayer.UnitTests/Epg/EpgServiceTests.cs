@@ -180,7 +180,8 @@ public sealed class EpgServiceTests : IDisposable
             _parser,
             _guideStore,
             new JsonFileStore<string>(Path.Combine(_directory, "epg-url.json")),
-            NullLogger<EpgService>.Instance);
+            NullLogger<EpgService>.Instance,
+            NullLogService.Instance);
     }
 
     private sealed class FakeHandler : HttpMessageHandler

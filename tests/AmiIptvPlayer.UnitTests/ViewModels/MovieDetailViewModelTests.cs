@@ -61,7 +61,8 @@ public sealed class MovieDetailViewModelTests
             TimeProvider.System,
             _epgDiagnosticsStore,
             _variantPicker,
-            playbackCoordinator));
+            playbackCoordinator,
+            NullLogService.Instance));
         return new MovieDetailViewModel(
             channels,
             _appSettingsStore,

@@ -20,6 +20,7 @@ public sealed partial class EpgService : IEpgService
     private readonly IEpgGuideStore _guideStore;
     private readonly JsonFileStore<string> _epgUrlStore;
     private readonly ILogger<EpgService> _logger;
+    private readonly ILogService _logService;
     private EpgGuide? _cachedGuide;
 
     public EpgService(
@@ -27,18 +28,21 @@ public sealed partial class EpgService : IEpgService
         IXmlTvParser parser,
         IEpgGuideStore guideStore,
         JsonFileStore<string> epgUrlStore,
-        ILogger<EpgService> logger)
+        ILogger<EpgService> logger,
+        ILogService logService)
     {
         ArgumentNullException.ThrowIfNull(httpClientFactory);
         ArgumentNullException.ThrowIfNull(parser);
         ArgumentNullException.ThrowIfNull(guideStore);
         ArgumentNullException.ThrowIfNull(epgUrlStore);
         ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(logService);
         _httpClient = httpClientFactory.CreateClient("Epg");
         _parser = parser;
         _guideStore = guideStore;
         _epgUrlStore = epgUrlStore;
         _logger = logger;
+        _logService = logService;
     }
 
     public async Task<string?> GetEpgUrlAsync(CancellationToken cancellationToken)
@@ -91,6 +95,7 @@ public sealed partial class EpgService : IEpgService
             if (!response.IsSuccessStatusCode)
             {
                 LogDownloadFailedStatus(_logger, uri.Host, (int)response.StatusCode);
+                _logService.LogWarning("EPG", $"Descarga de la EPG falló ({uri.Host}): HTTP {(int)response.StatusCode}.");
                 return Result.Failure<EpgGuide>(
                     EpgErrors.DownloadFailed($"The server returned HTTP {(int)response.StatusCode}."));
             }
@@ -99,21 +104,25 @@ public sealed partial class EpgService : IEpgService
             EpgGuide guide = _parser.Parse(stream, cancellationToken);
             await _guideStore.SaveAsync(guide, cancellationToken);
             _cachedGuide = guide;
+            _logService.LogInfo("EPG", $"Guía descargada de {uri.Host}: {guide.ProgrammesByChannel.Count} canales, {guide.ProgrammesByChannel.Values.Sum(programmes => programmes.Count)} programas.");
             return Result.Success(guide);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             LogDownloadTimedOut(_logger, uri.Host, ex);
+            _logService.LogWarning("EPG", $"Descarga de la EPG agotó el tiempo ({uri.Host}).");
             return Result.Failure<EpgGuide>(EpgErrors.DownloadFailed("The download timed out."));
         }
         catch (HttpRequestException ex)
         {
             LogDownloadFailed(_logger, uri.Host, ex);
+            _logService.LogWarning("EPG", $"Descarga de la EPG falló ({uri.Host}).", ex);
             return Result.Failure<EpgGuide>(EpgErrors.DownloadFailed(ex.Message));
         }
         catch (InvalidDataException ex)
         {
             LogInvalidFormat(_logger, uri.Host, ex);
+            _logService.LogWarning("EPG", $"La EPG de {uri.Host} no es XMLTV válido.", ex);
             return Result.Failure<EpgGuide>(EpgErrors.InvalidFormat(ex.Message));
         }
     }

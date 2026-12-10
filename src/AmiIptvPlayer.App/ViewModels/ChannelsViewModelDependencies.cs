@@ -18,4 +18,5 @@ public sealed record ChannelsViewModelDependencies(
     TimeProvider TimeProvider,
     IEpgDiagnosticsStore EpgDiagnosticsStore,
     IChannelVariantPicker VariantPicker,
-    IPlaybackCoordinator PlaybackCoordinator);
+    IPlaybackCoordinator PlaybackCoordinator,
+    ILogService LogService);

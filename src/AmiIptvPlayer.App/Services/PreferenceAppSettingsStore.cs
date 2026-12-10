@@ -11,6 +11,11 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     private const string HideAdultContentKey = "app_hide_adult_content";
     private const string TmdbApiKeyKey = "TmdbApiKey";
 
+    // Clave del interruptor de registros de depuración (pauta 47):
+    // pública para que App la lea al arrancar y sincronice el servicio
+    // de logs antes del primer paso del arranque.
+    public const string DebugLoggingEnabledKey = "app_debug_logging_enabled";
+
     public Task<bool> GetResetFiltersOnTabChangeAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -73,6 +78,19 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         Preferences.Set(HideAdultContentKey, value);
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> GetDebugLoggingEnabledAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(Preferences.Get(DebugLoggingEnabledKey, IAppSettingsStore.DefaultDebugLoggingEnabled));
+    }
+
+    public Task SaveDebugLoggingEnabledAsync(bool value, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Preferences.Set(DebugLoggingEnabledKey, value);
         return Task.CompletedTask;
     }
 

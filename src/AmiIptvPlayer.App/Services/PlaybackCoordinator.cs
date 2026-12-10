@@ -1,4 +1,5 @@
 using AmiIptvPlayer.App.ViewModels;
+using AmiIptvPlayer.Application.Ports;
 
 namespace AmiIptvPlayer.App.Services;
 
@@ -8,6 +9,13 @@ namespace AmiIptvPlayer.App.Services;
 // el canal para reanudarlo al volver a una vista con reproductor.
 public sealed class PlaybackCoordinator : IPlaybackCoordinator
 {
+    private readonly ILogService _logService;
+
+    public PlaybackCoordinator(ILogService? logService = null)
+    {
+        _logService = logService ?? NullLogService.Instance;
+    }
+
     public PlaybackTarget ActiveTarget { get; private set; } = PlaybackTarget.None;
 
     public ChannelItemViewModel? CurrentChannel { get; private set; }
@@ -35,6 +43,7 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
         CurrentChannel = channel;
         ActiveTarget = target;
         IsPlaying = true;
+        _logService.LogInfo("Reproducción", $"Play ({target}): {channel.Title}.");
         PlaybackChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -46,6 +55,7 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
         }
 
         IsPlaying = false;
+        _logService.LogInfo("Reproducción", $"Pausa ({target}): {CurrentChannel?.Title ?? "sin canal"}.");
         PlaybackChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -63,6 +73,7 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
 
         ActiveTarget = target;
         IsPlaying = true;
+        _logService.LogInfo("Reproducción", $"Reanudar ({target}): {CurrentChannel.Title}.");
         PlaybackChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -77,6 +88,7 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
         // se reanuda ese mismo canal.
         ActiveTarget = PlaybackTarget.None;
         IsPlaying = false;
+        _logService.LogInfo("Reproducción", "Stop: ningún canal sonando.");
         PlaybackChanged?.Invoke(this, EventArgs.Empty);
     }
 }

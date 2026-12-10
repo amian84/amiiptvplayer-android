@@ -1,4 +1,5 @@
 using AmiIptvPlayer.App.Services;
+using AmiIptvPlayer.Application.Ports;
 using CommunityToolkit.Maui.Views;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
@@ -26,6 +27,7 @@ public sealed partial class PlayerViewModel : ObservableObject
 
     private readonly IPlaybackCoordinator _playbackCoordinator;
     private readonly ILogger<PlayerViewModel> _logger;
+    private readonly ILogService _logService;
     private readonly TimeProvider _timeProvider;
 
     // Temporizador del borrado automático del error y secuencia del
@@ -34,12 +36,13 @@ public sealed partial class PlayerViewModel : ObservableObject
     private ITimer? _errorTimer;
     private int _errorSequence;
 
-    public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null)
+    public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null, ILogService? logService = null)
     {
         ArgumentNullException.ThrowIfNull(playbackCoordinator);
         ArgumentNullException.ThrowIfNull(logger);
         _playbackCoordinator = playbackCoordinator;
         _logger = logger;
+        _logService = logService ?? NullLogService.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _playbackCoordinator.PlaybackChanged += OnPlaybackChanged;
     }
@@ -100,6 +103,7 @@ public sealed partial class PlayerViewModel : ObservableObject
         {
             // El coordinador para el reproductor en línea antes de
             // arrancar este; el manejador del evento aplica la fuente.
+            _logService.LogInfo("Reproducción", $"Reproducir canal a pantalla completa: {channel.Title}.");
             _playbackCoordinator.Play(PlaybackTarget.Fullscreen, channel);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -107,6 +111,7 @@ public sealed partial class PlayerViewModel : ObservableObject
             IsBusy = false;
             SetError(PlaybackErrorMessage);
             LogPlayChannelFailed(ex);
+            _logService.LogError("Reproducción", $"No se pudo reproducir el canal a pantalla completa: {channel.Title}.", ex);
         }
 
         return Task.CompletedTask;
@@ -124,6 +129,9 @@ public sealed partial class PlayerViewModel : ObservableObject
         IsBusy = false;
         SetError(PlaybackErrorMessage);
         LogPlaybackFailed(errorDetail ?? "Unknown playback failure.");
+        // El detalle técnico lo escribe el servicio de logs: las URLs
+        // que pueda traer se redactan allí antes de escribir.
+        _logService.LogError("Reproducción", $"Fallo de reproducción: {errorDetail ?? "sin detalle"}.");
     }
 
     // El MediaElement ha cargado el stream (MediaOpened): se acabó la
@@ -132,6 +140,7 @@ public sealed partial class PlayerViewModel : ObservableObject
     {
         IsBusy = false;
         ClearError();
+        _logService.LogInfo("Reproducción", $"Stream abierto: {CurrentChannel?.Title ?? "sin canal"}.");
     }
 
     // Limpieza explícita del error (pauta 37): al cambiar de vista

@@ -78,7 +78,8 @@ public sealed class GuideViewModelTests
             TimeProvider.System,
             Substitute.For<IEpgDiagnosticsStore>(),
             Substitute.For<IChannelVariantPicker>(),
-            _playbackCoordinator));
+            _playbackCoordinator,
+            NullLogService.Instance));
         return new GuideViewModel(
             channels,
             Substitute.For<IEpgService>(),

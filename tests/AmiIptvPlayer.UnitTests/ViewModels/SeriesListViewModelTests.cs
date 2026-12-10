@@ -63,7 +63,8 @@ public sealed class SeriesListViewModelTests
             TimeProvider.System,
             _epgDiagnosticsStore,
             _variantPicker,
-            playbackCoordinator));
+            playbackCoordinator,
+            NullLogService.Instance));
         return new SeriesListViewModel(channels, NullLogger<SeriesListViewModel>.Instance);
     }
 

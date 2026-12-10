@@ -64,7 +64,8 @@ public sealed class ChannelsErrorClearingTests
             TimeProvider.System,
             epgDiagnosticsStore,
             variantPicker,
-            coordinator));
+            coordinator,
+            NullLogService.Instance));
     }
 
     [Fact]

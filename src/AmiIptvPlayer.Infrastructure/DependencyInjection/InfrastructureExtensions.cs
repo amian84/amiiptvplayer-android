@@ -4,6 +4,7 @@ using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Infrastructure.Epg;
+using AmiIptvPlayer.Infrastructure.Logging;
 using AmiIptvPlayer.Infrastructure.Persistence;
 using AmiIptvPlayer.Infrastructure.Playlists;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,13 +46,21 @@ public static class InfrastructureExtensions
             new EpgMatchStore(new JsonFileStore<EpgMatchFile>(LocalFilePath("epg-matches.json"))));
         services.AddSingleton<IEpgDiagnosticsStore>(_ =>
             new EpgDiagnosticsFileStore(LocalFilePath("epg-diagnostics.txt")));
+        // Registro de depuración (pauta 47): un solo fichero
+        // app-debug.log, compartible desde Ajustes; solo escribe cuando
+        // el interruptor está activado (por defecto desactivado).
+        services.AddSingleton<ILogService>(provider =>
+            new AppLogService(
+                LocalFilePath("app-debug.log"),
+                provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IEpgService>(provider =>
             new EpgService(
                 provider.GetRequiredService<IHttpClientFactory>(),
                 provider.GetRequiredService<IXmlTvParser>(),
                 provider.GetRequiredService<IEpgGuideStore>(),
                 new JsonFileStore<string>(LocalFilePath("epg-url.json")),
-                provider.GetRequiredService<ILogger<EpgService>>()));
+                provider.GetRequiredService<ILogger<EpgService>>(),
+                provider.GetRequiredService<ILogService>()));
         return services;
     }
 

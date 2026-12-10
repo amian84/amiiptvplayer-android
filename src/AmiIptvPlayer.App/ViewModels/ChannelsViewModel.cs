@@ -29,6 +29,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore;
     private readonly IChannelVariantPicker _variantPicker;
     private readonly IPlaybackCoordinator _playbackCoordinator;
+    private readonly ILogService _logService;
     private readonly TimeProvider _timeProvider;
     private readonly List<ChannelItemViewModel> _allChannels = [];
     private bool _initialized;
@@ -90,6 +91,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _epgDiagnosticsStore = dependencies.EpgDiagnosticsStore;
         _variantPicker = dependencies.VariantPicker;
         _playbackCoordinator = dependencies.PlaybackCoordinator;
+        _logService = dependencies.LogService;
         _timeProvider = dependencies.TimeProvider;
         _playbackCoordinator.PlaybackChanged += OnPlaybackChanged;
     }
@@ -195,7 +197,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     }
 
     public Task EnterHomeTabAsync(CancellationToken cancellationToken = default) =>
-        EnterTabAsync(async token =>
+        EnterTabAsync("Inicio", async token =>
         {
             if (await RefreshDisplaySettingsAsync(token))
             {
@@ -213,7 +215,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }, cancellationToken);
 
     public Task EnterChannelsTabAsync(CancellationToken cancellationToken = default) =>
-        EnterTabAsync(async token =>
+        EnterTabAsync("Canales", async token =>
         {
             if (await RefreshDisplaySettingsAsync(token))
             {
@@ -228,7 +230,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }, cancellationToken);
 
     public Task EnterFavouritesTabAsync(CancellationToken cancellationToken = default) =>
-        EnterTabAsync(async token =>
+        EnterTabAsync("Favoritos", async token =>
         {
             if (await RefreshDisplaySettingsAsync(token))
             {
@@ -247,7 +249,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }, cancellationToken);
 
     public Task EnterMoviesTabAsync(CancellationToken cancellationToken = default) =>
-        EnterTabAsync(async token =>
+        EnterTabAsync("Cine", async token =>
         {
             if (await RefreshDisplaySettingsAsync(token))
             {
@@ -265,7 +267,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }, cancellationToken);
 
     public Task EnterSeriesTabAsync(CancellationToken cancellationToken = default) =>
-        EnterTabAsync(async token =>
+        EnterTabAsync("Series", async token =>
         {
             if (await RefreshDisplaySettingsAsync(token))
             {
@@ -286,9 +288,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // se cede una vez para que se pinte aunque la vista ya esté cacheada
     // e instantánea; al terminar la preparación se baja siempre. Sin
     // Task.Delay: solo el trabajo real y una cesión.
-    private async Task EnterTabAsync(Func<CancellationToken, Task> prepare, CancellationToken cancellationToken)
+    private async Task EnterTabAsync(string sectionName, Func<CancellationToken, Task> prepare, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sectionName);
         ArgumentNullException.ThrowIfNull(prepare);
+        _logService.LogInfo("Navegación", $"Entrando en {sectionName}.");
         IsBusy = true;
         try
         {
@@ -339,6 +343,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             if (active is null)
             {
                 HasNoPlaylist = true;
+                _logService.LogInfo("Lista", "Sin lista activa guardada.");
                 return;
             }
 
@@ -346,6 +351,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             if (result.IsFailure || result.Value is null)
             {
                 ErrorMessage = result.DomainError?.Message ?? "No se pudo cargar la lista.";
+                _logService.LogWarning("Lista", $"No se pudo cargar la lista activa ({active.Name}): {ErrorMessage}");
                 // La carga falló (p. ej. un fallo transitorio de red): se
                 // permite reintentarlo, así que la próxima entrada en una
                 // pestaña vuelve a descargar la lista en vez de quedarse
@@ -377,6 +383,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             // previously selected group is no longer in the list.
             SelectedGroupName = AllGroupsLabel;
             SelectedGroup = null;
+            _logService.LogInfo("Lista", $"Lista cargada: {active.Name}, {_allChannels.Count} canales, {_allGroupNames.Count} grupos.");
 
             // La lista queda cacheada en memoria (_allChannels): al cambiar
             // de pestaña no se vuelve a descargar ni a parsear; solo se
@@ -390,6 +397,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         {
             ErrorMessage = "No se pudo cargar la lista.";
             LogLoadFailed(ex);
+            _logService.LogError("Lista", "No se pudo cargar la lista.", ex);
             // Como en el fallo de descarga: se permite reintentarlo en
             // la próxima entrada en una pestaña (pauta 46).
             _initialized = false;
@@ -548,11 +556,22 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 ApplyEpgToItem(item, now);
             }
 
+            if (_epgGuide is null)
+            {
+                _logService.LogInfo("EPG", "Sin guía EPG para la lista.");
+            }
+            else
+            {
+                int withProgramme = _allChannels.Count(item => item.HasEpgProgramme);
+                _logService.LogInfo("EPG", $"EPG aplicada: {withProgramme} de {_allChannels.Count} canales con programa en emisión.");
+            }
+
             await WriteEpgDiagnosticsAsync(cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             LogEpgFailed(ex);
+            _logService.LogWarning("EPG", "No se pudo aplicar la EPG a la lista.", ex);
             foreach (ChannelItemViewModel item in _allChannels)
             {
                 item.EpgStatusText = "Sin EPG — configúrala en Ajustes.";
@@ -1099,6 +1118,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             // El coordinador para el reproductor a pantalla completa antes
             // de arrancar el de línea; el manejador del evento aplica la
             // fuente al reproductor en línea.
+            _logService.LogInfo("Reproducción", $"Reproducir canal en línea: {toPlay.Title}.");
             _playbackCoordinator.Play(PlaybackTarget.Inline, toPlay);
             ErrorMessage = null;
         }
@@ -1106,6 +1126,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         {
             ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
             LogPlayChannelFailed(ex);
+            _logService.LogError("Reproducción", $"No se pudo reproducir el canal en línea: {item.Title}.", ex);
         }
     }
 
@@ -1376,6 +1397,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
         bool groupChannels = await _appSettingsStore.GetGroupChannelsAsync(cancellationToken);
         bool hideAdultContent = await _appSettingsStore.GetHideAdultContentAsync(cancellationToken);
         bool changed = hideSeparators != _hideSeparators || groupChannels != _groupChannels || hideAdultContent != _hideAdultContent;
+        if (hideAdultContent != _hideAdultContent)
+        {
+            _logService.LogInfo("Lista", hideAdultContent ? "Filtro de adultos activado." : "Filtro de adultos desactivado.");
+        }
+
         _hideSeparators = hideSeparators;
         _groupChannels = groupChannels;
         _hideAdultContent = hideAdultContent;
@@ -1423,6 +1449,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         {
             ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
             LogPlayChannelFailed(ex);
+            _logService.LogError("Reproducción", $"No se pudo reproducir el canal a pantalla completa: {channel.Title}.", ex);
         }
         finally
         {

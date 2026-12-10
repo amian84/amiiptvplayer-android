@@ -21,6 +21,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly ILogger<SettingsViewModel> _logger;
     private readonly IEpgService _epgService;
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore;
+    private readonly ILogService _logService;
     private bool _loadingSettings;
 
     public SettingsViewModel(SettingsViewModelDependencies dependencies)
@@ -35,6 +36,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _appVersion = dependencies.AppVersion;
         _epgService = dependencies.EpgService;
         _epgDiagnosticsStore = dependencies.EpgDiagnosticsStore;
+        _logService = dependencies.LogService;
     }
 
     [ObservableProperty]
@@ -65,6 +67,14 @@ public sealed partial class SettingsViewModel : ObservableObject
     // defecto DESACTIVADO: con el ajuste apagado se ve todo como ahora.
     [ObservableProperty]
     private bool _hideAdultContent = IAppSettingsStore.DefaultHideAdultContent;
+
+    // Registros de depuración (pauta 47): escribir el log de la app en
+    // un fichero compartible, por defecto DESACTIVADO.
+    [ObservableProperty]
+    private bool _debugLoggingEnabled = IAppSettingsStore.DefaultDebugLoggingEnabled;
+
+    [ObservableProperty]
+    private string? _debugLogStatusMessage;
 
     [ObservableProperty]
     private string? _statusMessage;
@@ -115,6 +125,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             bool groupChannels = await _appSettingsStore.GetGroupChannelsAsync(cancellationToken);
             bool hideAdultContent = await _appSettingsStore.GetHideAdultContentAsync(cancellationToken);
             int epgRefreshIntervalHours = await _appSettingsStore.GetEpgRefreshIntervalHoursAsync(cancellationToken);
+            bool debugLoggingEnabled = await _appSettingsStore.GetDebugLoggingEnabledAsync(cancellationToken);
             _loadingSettings = true;
             try
             {
@@ -123,11 +134,17 @@ public sealed partial class SettingsViewModel : ObservableObject
                 GroupChannels = groupChannels;
                 HideAdultContent = hideAdultContent;
                 EpgRefreshIntervalHours = epgRefreshIntervalHours;
+                DebugLoggingEnabled = debugLoggingEnabled;
             }
             finally
             {
                 _loadingSettings = false;
             }
+
+            // El servicio de logs se sincroniza con el ajuste cada vez
+            // que se abren los Ajustes, por si el ajuste cambió fuera de
+            // esta vista (al arrancar ya se sincronizó en App).
+            _logService.SetEnabled(debugLoggingEnabled);
 
             IReadOnlyList<SavedPlaylist> saved = await _playlistStore.GetAllAsync(cancellationToken);
             SavedPlaylistCount = saved.Count;
@@ -181,6 +198,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             {
                 EpgStatusMessage = "URL de EPG borrada.";
                 EpgLastUpdated = "EPG no cargada.";
+                _logService.LogInfo("EPG", "URL de EPG borrada.");
                 return;
             }
 
@@ -212,10 +230,12 @@ public sealed partial class SettingsViewModel : ObservableObject
             {
                 EpgStatusMessage = "EPG actualizada.";
                 EpgLastUpdated = $"EPG actualizada: {result.Value.LoadedAt:dd/MM/yyyy HH:mm}.";
+                _logService.LogInfo("EPG", $"EPG actualizada: {result.Value.ProgrammesByChannel.Count} canales, {result.Value.ProgrammesByChannel.Values.Sum(programmes => programmes.Count)} programas.");
             }
             else
             {
                 EpgStatusMessage = result.DomainError?.Message ?? "The EPG could not be refreshed.";
+                _logService.LogWarning("EPG", $"No se pudo refrescar la EPG: {result.DomainError?.Message ?? "sin detalle"}.");
             }
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -272,6 +292,34 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             EpgStatusMessage = "The EPG diagnostics could not be shared.";
             LogShareEpgDiagnosticsFailed(ex);
+        }
+    }
+
+    // Comparte el registro de depuración con el Share del sistema. Si
+    // aún no hay registro (los registros están desactivados o todavía no
+    // se escribió nada), lo dice en el estado en vez de abrir el Share
+    // vacío.
+    [RelayCommand]
+    private async Task ShareDebugLogAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (!await _logService.ExistsAsync(cancellationToken))
+            {
+                DebugLogStatusMessage = "Aún no hay registro de depuración.";
+                return;
+            }
+
+            await Share.Default.RequestAsync(new ShareFileRequest
+            {
+                Title = "Registro de depuración",
+                File = new ShareFile(_logService.FilePath),
+            });
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            DebugLogStatusMessage = "The debug log could not be shared.";
+            LogShareDebugLogFailed(ex);
         }
     }
 
@@ -406,6 +454,35 @@ public sealed partial class SettingsViewModel : ObservableObject
             _ => StatusMessage = "The setting could not be saved.");
     }
 
+    // Interruptor de registros de depuración (pauta 47): guarda el
+    // ajuste y activa/desactiva el servicio de logs en el momento. Al
+    // desactivar se escribe primero la línea de desactivación y luego
+    // se apaga, para que quede constancia; al activar se enciende
+    // primero y luego se escribe la línea.
+    partial void OnDebugLoggingEnabledChanged(bool value)
+    {
+        if (_loadingSettings)
+        {
+            return;
+        }
+
+        if (value)
+        {
+            _logService.SetEnabled(true);
+            _logService.LogInfo("Ajustes", "Registros de depuración activados.");
+        }
+        else
+        {
+            _logService.LogInfo("Ajustes", "Registros de depuración desactivados.");
+            _logService.SetEnabled(false);
+        }
+
+        _ = SafeFireAndForget.RunAsync(
+            _appSettingsStore.SaveDebugLoggingEnabledAsync(value, CancellationToken.None),
+            _logger,
+            _ => StatusMessage = "The setting could not be saved.");
+    }
+
     partial void OnEpgRefreshIntervalHoursChanged(int value)
     {
         if (_loadingSettings)
@@ -445,4 +522,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [LoggerMessage(EventId = 9, Level = LogLevel.Error, Message = "Failed to save the TMDB API key.")]
     private partial void LogSaveTmdbApiKeyFailed(Exception exception);
+
+    [LoggerMessage(EventId = 10, Level = LogLevel.Error, Message = "Failed to share the debug log file.")]
+    private partial void LogShareDebugLogFailed(Exception exception);
 }

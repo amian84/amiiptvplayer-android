@@ -82,6 +82,18 @@
           <Label Text="{Binding TmdbStatusMessage}" />
         </VerticalStackLayout>
       </Border>
+      <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
+        <VerticalStackLayout Spacing="8">
+          <Label Text="Registros de depuración" FontAttributes="Bold" />
+          <Label Text="Guarda lo que hace la app en un fichero para ver el error exacto cuando algo falla. Actívalo solo para depurar; el fichero se limita a 1 MB y nunca guarda URLs completas ni claves." FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <Label Grid.Column="0" Text="Registros de depuración" VerticalOptions="Center" />
+            <Switch Grid.Column="1" IsToggled="{Binding DebugLoggingEnabled}" />
+          </Grid>
+          <Button Text="Compartir registro" Command="{Binding ShareDebugLogCommand}" />
+          <Label Text="{Binding DebugLogStatusMessage}" />
+        </VerticalStackLayout>
+      </Border>
       <Button Text="Mis listas" Command="{Binding GoToPlaylistsCommand}" />
       <Button Text="Temas" Command="{Binding GoToThemesCommand}" />
       <Button Text="Favoritos" Command="{Binding GoToFavouritesCommand}" />

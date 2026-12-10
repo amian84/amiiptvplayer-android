@@ -279,6 +279,32 @@
   el hilo de UI está bloqueado y el spinner no llega a pintarse; hacerlo
   asíncrono rompería el contrato síncrono que afirman los tests
   existentes (`VisibleChannels` justo después de cambiar el filtro).
+- Registros de depuración (pauta 47): `ILogService` / `AppLogService`
+  (Infrastructure/Logging) escribe líneas con fecha/hora, nivel y
+  etiqueta en `LocalApplicationData/AmiIptvPlayer/app-debug.log`, con
+  rotación a 1 MB (conserva la segunda mitad, las líneas más recientes).
+  Nunca lanza: cualquier fallo de E/S se traga. Las URLs se redactan
+  como `[url]` antes de escribir, así que nunca quedan credenciales de
+  listas en el fichero. Interruptor «Registros de depuración» en
+  Ajustes (`IAppSettingsStore`, clave `app_debug_logging_enabled`),
+  por defecto DESACTIVADO: con él apagado no se escribe nada; al
+  activarlo se escribe la línea de activación y al desactivarlo la de
+  desactivación antes de apagar. Botón «Compartir registro» en Ajustes
+  (igual que el de la EPG). El interruptor se sincroniza al arrancar
+  (`App.CreateWindow` lee la preferencia directamente, para que el
+  servicio escriba desde el primer paso del arranque), al cargar
+  Ajustes y al cambiar el interruptor. Se loguea: pasos del arranque
+  (sin lista / error de carga / con o sin EPG), carga de la lista
+  (nombre, nº de canales y grupos, error si falla), EPG (descarga con
+  host, nº de canales y programas; resumen de aplicación a la lista),
+  reproducción (play/pausa/reanudar/stop del coordinador, play en línea
+  y a pantalla completa, MediaFailed con su detalle y MediaOpened),
+  cambio de sección (Inicio/Canales/Favoritos/Cine/Series),
+  activación y guardado de listas, y filtro de adultos. Los ViewModels
+  y servicios que no reciben un `ILogService` real usan
+  `NullLogService.Instance` (parámetro opcional en `PlayerViewModel`,
+  `PlaybackCoordinator` y `AddPlaylistViewModel`; parámetro obligatorio
+  en los records de dependencias y en `StartupViewModel`/`EpgService`).
 - Pósters de Cine: las carátulas se cargan con `UriImageSource` en caché
   (`CachedImageSourceConverter`: `CachingEnabled=true`, `CacheValidity`
   30 días) y el marco usa `CardBackgroundColor` como placeholder en vez

@@ -70,7 +70,8 @@ public sealed class PlayerPlaybackTests
             TimeProvider.System,
             epgDiagnosticsStore,
             variantPicker,
-            coordinator));
+            coordinator,
+            NullLogService.Instance));
         return (viewModel, player, coordinator);
     }
 

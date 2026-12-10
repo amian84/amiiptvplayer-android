@@ -64,7 +64,8 @@ public sealed class SeriesDetailViewModelTests
             TimeProvider.System,
             _epgDiagnosticsStore,
             _variantPicker,
-            playbackCoordinator));
+            playbackCoordinator,
+            NullLogService.Instance));
         await channels.InitializeAsync(TestContext.Current.CancellationToken);
         return channels;
     }

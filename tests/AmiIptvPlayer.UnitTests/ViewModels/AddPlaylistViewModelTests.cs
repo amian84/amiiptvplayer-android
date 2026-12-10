@@ -70,7 +70,8 @@ public sealed class AddPlaylistViewModelTests
             TimeProvider.System,
             _epgDiagnosticsStore,
             _variantPicker,
-            playbackCoordinator));
+            playbackCoordinator,
+            NullLogService.Instance));
         _viewModel = new AddPlaylistViewModel(service, _playlistStore, _channelsViewModel, NullLogger<AddPlaylistViewModel>.Instance);
     }
 

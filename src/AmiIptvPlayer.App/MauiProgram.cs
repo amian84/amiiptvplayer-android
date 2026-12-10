@@ -42,7 +42,8 @@ public static class MauiProgram
             sp.GetRequiredService<ILogger<SettingsViewModel>>(),
             AppInfo.VersionString,
             sp.GetRequiredService<IEpgService>(),
-            sp.GetRequiredService<IEpgDiagnosticsStore>()));
+            sp.GetRequiredService<IEpgDiagnosticsStore>(),
+            sp.GetRequiredService<ILogService>()));
         builder.Services.AddSingleton<ChannelsViewModel>();
         builder.Services.AddSingleton<PlayerViewModel>();
         builder.Services.AddTransient<SeriesDetailViewModel>();

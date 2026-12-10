@@ -34,6 +34,7 @@ public sealed partial class StartupViewModel : ObservableObject
     private readonly IPlaylistStore _playlistStore;
     private readonly IEpgService _epgService;
     private readonly ILogger<StartupViewModel> _logger;
+    private readonly ILogService _logService;
     private bool _started;
 
     public StartupViewModel(
@@ -41,17 +42,20 @@ public sealed partial class StartupViewModel : ObservableObject
         IPlaylistStore playlistStore,
         IEpgService epgService,
         ILogger<StartupViewModel> logger,
-        string appVersion)
+        string appVersion,
+        ILogService logService)
     {
         ArgumentNullException.ThrowIfNull(channelsViewModel);
         ArgumentNullException.ThrowIfNull(playlistStore);
         ArgumentNullException.ThrowIfNull(epgService);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentException.ThrowIfNullOrWhiteSpace(appVersion);
+        ArgumentNullException.ThrowIfNull(logService);
         _channelsViewModel = channelsViewModel;
         _playlistStore = playlistStore;
         _epgService = epgService;
         _logger = logger;
+        _logService = logService;
         AppVersion = appVersion;
     }
 
@@ -123,7 +127,8 @@ public sealed partial class StartupViewModel : ObservableObject
             RequiredService<IPlaylistStore>(services),
             RequiredService<IEpgService>(services),
             RequiredService<ILogger<StartupViewModel>>(services),
-            appVersion);
+            appVersion,
+            RequiredService<ILogService>(services));
     }
 
     private static T RequiredService<T>(IServiceProvider services)
@@ -143,6 +148,7 @@ public sealed partial class StartupViewModel : ObservableObject
 
         _started = true;
         IsBusy = true;
+        _logService.LogInfo("Arranque", "Inicio del arranque.");
         try
         {
             // Paso 1 «Inicializando»: comprobar si hay lista guardada.
@@ -158,6 +164,7 @@ public sealed partial class StartupViewModel : ObservableObject
                 MarkRemainingStepsDone();
                 HasNoPlaylist = true;
                 IsBusy = false;
+                _logService.LogInfo("Arranque", "Sin lista guardada.");
                 return;
             }
 
@@ -178,6 +185,7 @@ public sealed partial class StartupViewModel : ObservableObject
                 ErrorMessage = PlaylistLoadErrorMessage;
                 HasError = true;
                 IsBusy = false;
+                _logService.LogWarning("Arranque", $"No se pudo cargar la lista: {_channelsViewModel.ErrorMessage}");
                 return;
             }
 
@@ -196,6 +204,7 @@ public sealed partial class StartupViewModel : ObservableObject
 
             CurrentStepText = "Listo";
             IsBusy = false;
+            _logService.LogInfo("Arranque", HasEpg ? "Arranque completado: con EPG." : "Arranque completado: sin EPG.");
             LoadCompleted?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -206,6 +215,7 @@ public sealed partial class StartupViewModel : ObservableObject
             ErrorMessage = UnexpectedErrorMessage;
             HasError = true;
             IsBusy = false;
+            _logService.LogError("Arranque", "El arranque falló.", ex);
         }
     }
 
@@ -220,6 +230,7 @@ public sealed partial class StartupViewModel : ObservableObject
             return;
         }
 
+        _logService.LogInfo("Arranque", "Continuar a la app pulsado.");
         LoadCompleted?.Invoke(this, EventArgs.Empty);
     }
 

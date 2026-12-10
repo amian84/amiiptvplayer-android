@@ -1,8 +1,10 @@
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.App.Views;
+using AmiIptvPlayer.Application.Ports;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Storage;
 
 namespace AmiIptvPlayer.App;
 
@@ -42,7 +44,22 @@ public sealed partial class App : Microsoft.Maui.Controls.Application
             services.GetRequiredService<ILogger<StartupPage>>());
         startupPage.StartupCompleted += OnStartupCompleted;
         _window = new Window(startupPage);
+        SyncDebugLogging(services);
         return _window;
+    }
+
+    // Registros de depuración (pauta 47): el interruptor de Ajustes se
+    // lee aquí, al arrancar, para que el servicio escriba desde el
+    // primer paso del arranque; Ajustes lo vuelve a sincronizar al
+    // cargar y al cambiar el interruptor.
+    private static void SyncDebugLogging(IServiceProvider services)
+    {
+        if (services.GetService<ILogService>() is { } logService)
+        {
+            logService.SetEnabled(Preferences.Get(
+                PreferenceAppSettingsStore.DebugLoggingEnabledKey,
+                IAppSettingsStore.DefaultDebugLoggingEnabled));
+        }
     }
 
     private void OnStartupCompleted(object? sender, EventArgs e)

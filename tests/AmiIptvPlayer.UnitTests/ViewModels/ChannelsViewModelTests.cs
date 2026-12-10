@@ -90,7 +90,8 @@ public sealed class ChannelsViewModelTests
             _timeProvider,
             _epgDiagnosticsStore,
             _variantPicker,
-            _playbackCoordinator));
+            _playbackCoordinator,
+            NullLogService.Instance));
     }
 
     [Fact]

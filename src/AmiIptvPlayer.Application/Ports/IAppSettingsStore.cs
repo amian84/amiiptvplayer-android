@@ -16,6 +16,11 @@ public interface IAppSettingsStore
     // DESACTIVADO: con el ajuste apagado se ve todo como ahora.
     const bool DefaultHideAdultContent = false;
 
+    // Registros de depuración (pauta 47): escribir el log de la app en
+    // un fichero compartible, por defecto DESACTIVADO para que el
+    // fichero no crezca siempre.
+    const bool DefaultDebugLoggingEnabled = false;
+
     Task<bool> GetResetFiltersOnTabChangeAsync(CancellationToken cancellationToken);
 
     Task SaveResetFiltersOnTabChangeAsync(bool value, CancellationToken cancellationToken);
@@ -35,6 +40,10 @@ public interface IAppSettingsStore
     Task<bool> GetHideAdultContentAsync(CancellationToken cancellationToken);
 
     Task SaveHideAdultContentAsync(bool value, CancellationToken cancellationToken);
+
+    Task<bool> GetDebugLoggingEnabledAsync(CancellationToken cancellationToken);
+
+    Task SaveDebugLoggingEnabledAsync(bool value, CancellationToken cancellationToken);
 
     // Clave API de TMDB, puesta por cada usuario que quiera información
     // extra de películas y series. Sin clave no hay matching TMDB.

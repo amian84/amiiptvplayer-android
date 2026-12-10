@@ -16,12 +16,14 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     private readonly IPlaylistStore _playlistStore;
     private readonly ChannelsViewModel _channelsViewModel;
     private readonly ILogger<AddPlaylistViewModel> _logger;
+    private readonly ILogService _logService;
 
     public AddPlaylistViewModel(
         PlaylistService playlistService,
         IPlaylistStore playlistStore,
         ChannelsViewModel channelsViewModel,
-        ILogger<AddPlaylistViewModel> logger)
+        ILogger<AddPlaylistViewModel> logger,
+        ILogService? logService = null)
     {
         ArgumentNullException.ThrowIfNull(playlistService);
         ArgumentNullException.ThrowIfNull(playlistStore);
@@ -31,6 +33,7 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         _playlistStore = playlistStore;
         _channelsViewModel = channelsViewModel;
         _logger = logger;
+        _logService = logService ?? NullLogService.Instance;
         UserAgent = PlaylistOptions.Default.DefaultUserAgent;
         TimeoutSeconds = PlaylistOptions.Default.DefaultTimeoutSeconds;
         RefreshOnStart = PlaylistOptions.Default.RefreshOnStart;
@@ -127,11 +130,14 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
             if (result.IsFailure)
             {
                 StatusMessage = result.DomainError?.Message ?? "The playlist could not be loaded.";
+                _logService.LogWarning("Lista", $"No se pudo cargar la lista nueva ({saved.Name}): {StatusMessage}");
                 return;
             }
 
             await _playlistStore.SaveAsync(saved, cancellationToken);
             await _playlistStore.SetActiveAsync(saved.Id, cancellationToken);
+            int entries = result.Value?.Channels.Count ?? 0;
+            _logService.LogInfo("Lista", $"Lista guardada y activada: {saved.Name}, {entries} entradas.");
 
             await LoadSavedPlaylistsCoreAsync(cancellationToken);
             await _channelsViewModel.ReloadAsync(cancellationToken);
@@ -163,11 +169,13 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
             await LoadSavedPlaylistsCoreAsync(cancellationToken);
             await _channelsViewModel.ReloadAsync(cancellationToken);
             StatusMessage = $"Lista activa: {playlist.Name}.";
+            _logService.LogInfo("Lista", $"Lista activada: {playlist.Name}.");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             StatusMessage = "The playlist could not be activated.";
             LogSetActiveFailed(ex);
+            _logService.LogError("Lista", $"No se pudo activar la lista: {playlist.Name}.", ex);
         }
         finally
         {
