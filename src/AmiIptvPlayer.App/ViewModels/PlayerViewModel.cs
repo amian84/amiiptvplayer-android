@@ -38,6 +38,38 @@ public sealed partial class PlayerViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasError;
 
+    // Carga del stream en curso: se activa al asignar una fuente nueva y
+    // se apaga cuando el MediaElement abre el stream (MediaOpened) o
+    // falla (MediaFailed). Sin él, abrir el reproductor dejaba la UI
+    // quieta mientras ExoPlayer almacenaba en búfer (pauta 31).
+    [ObservableProperty]
+    private bool _isBusy;
+
+    // Rutas Shell de las secciones de origen, por nombre de página y
+    // nunca por tipo: los ViewModels se compilan enlazados en el
+    // proyecto de tests, sin el ensamblado de las vistas (igual que
+    // SeriesDetailRoute en ChannelsViewModel).
+    public static string? RouteForOriginPage(string pageTypeName) => pageTypeName switch
+    {
+        "HomePage" => "//HomePage",
+        "ChannelsPage" => "//ChannelsPage",
+        "FavouritesPage" => "//FavouritesPage",
+        "MoviesPage" => "//MoviesPage",
+        "SeriesPage" => "//SeriesPage",
+        "GuidePage" => "//GuidePage",
+        "SettingsPage" => "//SettingsPage",
+        _ => null,
+    };
+
+    // Ruta de salida del reproductor: siempre la ruta absoluta de la
+    // sección de origen (Canales por defecto). No se usa GoToAsync(".."):
+    // el Pop solo saca una página, así que con dos PlayerPage apiladas
+    // (o cualquier página intermedia) el usuario seguiría dentro de un
+    // reproductor; la navegación absoluta aterriza seguro en la sección
+    // de origen y cierra el reproductor (pauta 27).
+    public static string ResolveExitRoute(string? originRoute) =>
+        string.IsNullOrWhiteSpace(originRoute) ? "//ChannelsPage" : originRoute;
+
     public Task PlayChannelAsync(ChannelItemViewModel channel, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channel);
@@ -51,11 +83,34 @@ public sealed partial class PlayerViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
+            IsBusy = false;
             ErrorMessage = "The channel could not be played.";
             LogPlayChannelFailed(ex);
         }
 
         return Task.CompletedTask;
+    }
+
+    // Fallo de reproducción del MediaElement (MediaFailed): ExoPlayer no
+    // pudo cargar o decodificar el stream. Sin este puente el reproductor
+    // se quedaba en negro sin decir nada: el fallo nunca llegaba a la UI.
+    // Es el caso de los canales M+ cuando el dispositivo no tiene
+    // decodificador para su códec (pauta 26): la app no puede saber el
+    // códec desde aquí, pero el usuario ve por fin por qué no suena. El
+    // detalle técnico queda en los logs, no en la UI.
+    public void ReportPlaybackFailure(string? errorDetail)
+    {
+        IsBusy = false;
+        ErrorMessage = "No se pudo reproducir este canal. El dispositivo no puede decodificar el stream o la señal no está disponible.";
+        LogPlaybackFailed(errorDetail ?? "Unknown playback failure.");
+    }
+
+    // El MediaElement ha cargado el stream (MediaOpened): se acabó la
+    // espera y se limpia cualquier error anterior.
+    public void ReportPlaybackOpened()
+    {
+        IsBusy = false;
+        ErrorMessage = null;
     }
 
     // Pausa del ciclo de vida (PlayerPage.OnDisappearing): el canal se
@@ -91,6 +146,7 @@ public sealed partial class PlayerViewModel : ObservableObject
         if (_playbackCoordinator.ActiveTarget != PlaybackTarget.Fullscreen)
         {
             CurrentSource = null;
+            IsBusy = false;
             return;
         }
 
@@ -112,10 +168,13 @@ public sealed partial class PlayerViewModel : ObservableObject
                 CurrentChannel = channel;
                 CurrentSource = MediaSource.FromUri(channel.Channel.StreamUrl);
                 NowPlaying = channel.Title;
+                ErrorMessage = null;
+                IsBusy = true;
             }
         }
         catch (Exception ex)
         {
+            IsBusy = false;
             ErrorMessage = "The channel could not be played.";
             LogPlayChannelFailed(ex);
         }
@@ -125,4 +184,7 @@ public sealed partial class PlayerViewModel : ObservableObject
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to play the selected channel.")]
     private partial void LogPlayChannelFailed(Exception exception);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "Playback failed: {Reason}")]
+    private partial void LogPlaybackFailed(string reason);
 }

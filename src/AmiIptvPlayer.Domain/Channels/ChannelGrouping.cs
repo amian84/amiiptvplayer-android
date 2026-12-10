@@ -5,26 +5,32 @@ using AmiIptvPlayer.Domain.Models;
 namespace AmiIptvPlayer.Domain.Channels;
 
 // Clave de agrupación de canales repetidos: variantes del mismo canal
-// ("La 1 HD 1080", "La 1 HD", "Antena 3 FHD"...) comparten clave y se
-// muestran como un solo elemento. Se usa el tvg-id cuando lo hay y no
-// está vacío; si no, el nombre base del título. En ambos casos se
-// normaliza igual (tildes, mayúsculas, calidad, país, variante), así
-// que una variante con tvg-id agrupa con otra sin él cuando el nombre
-// base coincide ("LA 1 ES" -> "la1", igual que "La 1 HD" -> "la1").
-// El tipo (directo/película/episodio) forma parte de la clave para no
-// mezclar un canal con una película del mismo nombre.
+// ("La 1 HD 1080", "La 1 HD", "M+ HD", "M+ SD"...) comparten clave y se
+// muestran como un solo elemento. Manda el nombre base del título: el
+// tvg-id solo se usa cuando el título no deja un nombre base (p. ej.
+// título "HD ES"). El tvg-id está vacío en la inmensa mayoría de la
+// lista y a veces es erróneo o distinto por variante ("M+ HD" frente a
+// "M+ SD"), así que no puede mandar sobre el título: dos variantes con
+// el mismo nombre base y tvg-ids distintos son el mismo canal.
+// En ambos casos se normaliza igual (tildes, mayúsculas, calidad,
+// país, variante). El tipo (directo/película/episodio) forma parte de
+// la clave para no mezclar un canal con una película del mismo nombre.
 public static class ChannelGrouping
 {
-    private static readonly string[] QualityTokens = ["hd", "fhd", "uhd", "4k", "1080", "720"];
+    private static readonly string[] QualityTokens = ["hd", "fhd", "uhd", "4k", "1080", "720", "sd", "hevc"];
 
     public static string GroupKey(Channel channel)
     {
         ArgumentNullException.ThrowIfNull(channel);
-        string source = string.IsNullOrWhiteSpace(channel.TvgId) ? channel.Title : channel.TvgId;
-        string baseName = BaseName(source);
+        string baseName = BaseName(channel.Title);
         if (string.IsNullOrWhiteSpace(baseName))
         {
-            baseName = NormalizeFallback(source);
+            baseName = BaseName(channel.TvgId);
+        }
+
+        if (string.IsNullOrWhiteSpace(baseName))
+        {
+            baseName = NormalizeFallback(string.IsNullOrWhiteSpace(channel.Title) ? channel.TvgId : channel.Title);
         }
 
         return channel.Kind + ":" + baseName;
@@ -32,12 +38,12 @@ public static class ChannelGrouping
 
     // Nombre base: se quitan las tildes y se parte en tokens por todo lo
     // que no sea letra o dígito; se eliminan el token de país "es" en
-    // cualquier posición, los tokens de calidad (hd/fhd/uhd/4k/1080/720),
-    // el token "opción" de los sufijos de variante ("opción A"/"opción B")
-    // y el "tve" inicial ("TVE LA 1 ES" -> "la1"). Los sufijos de
-    // variante sueltos ("A"/"B") se quitan solo al final del título y
-    // solo si queda algo más ("Antena 3 A" -> "antena3", "A" -> "a").
-    // El token "tv" NO se quita ("ES - Aragón TV" -> "aragontv").
+    // cualquier posición, los tokens de calidad (hd/fhd/uhd/4k/1080/720/
+    // sd/hevc), el token "opción" de los sufijos de variante ("opción A"/
+    // "opción B") y el "tve" inicial ("TVE LA 1 ES" -> "la1"). Los
+    // sufijos de variante sueltos ("A"/"B") se quitan solo al final del
+    // título y solo si queda algo más ("Antena 3 A" -> "antena3", "A" ->
+    // "a"). El token "tv" NO se quita ("ES - Aragón TV" -> "aragontv").
     private static string BaseName(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))

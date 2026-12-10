@@ -28,8 +28,20 @@
         <BindableLayout.ItemTemplate>
           <DataTemplate x:DataType="viewmodels:SeriesSeasonViewModel">
             <VerticalStackLayout Spacing="6">
-              <Label Text="{Binding Label}" FontAttributes="Bold" FontSize="18" />
-              <VerticalStackLayout BindableLayout.ItemsSource="{Binding Episodes}" Spacing="2">
+              <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                <Grid.GestureRecognizers>
+                  <TapGestureRecognizer Command="{Binding ToggleExpandedCommand}" />
+                </Grid.GestureRecognizers>
+                <Label Grid.Column="0" Text="{Binding Label}" FontAttributes="Bold" FontSize="18" />
+                <Label Grid.Column="1"
+                       Text="{Binding ExpandGlyph}"
+                       FontSize="18"
+                       TextColor="{DynamicResource SecondaryTextColor}"
+                       VerticalOptions="Center" />
+              </Grid>
+              <VerticalStackLayout BindableLayout.ItemsSource="{Binding Episodes}"
+                                   Spacing="2"
+                                   IsVisible="{Binding IsExpanded}">
                 <BindableLayout.ItemTemplate>
                   <DataTemplate x:DataType="viewmodels:ChannelItemViewModel">
                     <Border Padding="10"

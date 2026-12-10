@@ -132,6 +132,39 @@ public sealed class SeriesDetailViewModelTests
         detail.Title.Should().Be("Sausage Party: Foodtopia");
     }
 
+    [Fact]
+    public async Task Should_StartCollapsed_When_SeriesIsLoaded()
+    {
+        ChannelsViewModel channels = await CreateChannelsViewModelAsync();
+        var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
+
+        detail.LoadSeries(channels.SeriesGroups[0].Key);
+
+        // Pauta 33: las temporadas salen colapsadas por defecto.
+        detail.Seasons.Should().HaveCount(2);
+        detail.Seasons.Should().OnlyContain(season => !season.IsExpanded);
+        detail.Seasons.Should().OnlyContain(season => season.ExpandGlyph == "▸");
+    }
+
+    [Fact]
+    public async Task Should_ExpandAndCollapse_When_ToggleExpandedCommandIsExecuted()
+    {
+        ChannelsViewModel channels = await CreateChannelsViewModelAsync();
+        var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
+        detail.LoadSeries(channels.SeriesGroups[0].Key);
+
+        detail.Seasons[0].ToggleExpandedCommand.Execute(null);
+
+        detail.Seasons[0].IsExpanded.Should().BeTrue();
+        detail.Seasons[0].ExpandGlyph.Should().Be("▾");
+        detail.Seasons[1].IsExpanded.Should().BeFalse();
+
+        detail.Seasons[0].ToggleExpandedCommand.Execute(null);
+
+        detail.Seasons[0].IsExpanded.Should().BeFalse();
+        detail.Seasons[0].ExpandGlyph.Should().Be("▸");
+    }
+
     [Theory]
     [InlineData(1, 1, "1 episodio · 1 temporada")]
     [InlineData(1, 2, "1 episodio · 2 temporadas")]

@@ -142,6 +142,26 @@ public sealed class ChannelsViewModelTests
         viewModel.VisibleChannels[0].Title.Should().Be("Sport One");
     }
 
+    // Pauta 36: la búsqueda de arriba busca dentro del grupo
+    // seleccionado, no en toda la lista: con el grupo "News", "sport"
+    // no encuentra nada aunque "Sport One" exista en otro grupo.
+    [Fact]
+    public async Task Should_SearchWithinSelectedGroup_When_GroupAndSearchTextAreSet()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        viewModel.SelectedGroupName = "News";
+
+        viewModel.SearchText = "sport";
+
+        viewModel.VisibleChannels.Should().BeEmpty();
+
+        viewModel.SearchText = "news";
+
+        viewModel.VisibleChannels.Should().HaveCount(1);
+        viewModel.VisibleChannels[0].Title.Should().Be("News One");
+    }
+
     [Fact]
     public async Task Should_ShowAllChannels_When_SelectedGroupNameIsTodos()
     {
@@ -907,6 +927,28 @@ public sealed class ChannelsViewModelTests
 
         await _epgService.DidNotReceive().RefreshAsync(Arg.Any<CancellationToken>());
         viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
+    }
+
+    // Pauta 25: "M+ HD 1080", "M+ HD" y "M+ SD" (con tvg-id distinto por
+    // variante) son un solo elemento con popup de variantes; "M.
+    // Originales" es otro canal distinto y no se agrupa con M+.
+    [Fact]
+    public async Task Should_GroupMovistarPlusVariants_When_TvgIdsDifferByVariant()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "M+ HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, "M+ HD 1080", null),
+            new ParsedPlaylistEntry(2, "M+ HD", MovieUri, null, "Spain", DomainContentKind.Live, "M+ HD", null),
+            new ParsedPlaylistEntry(3, "M+ SD", SportUri, null, "Spain", DomainContentKind.Live, "M+ SD", null),
+            new ParsedPlaylistEntry(4, "M. Originales", new Uri("https://example.test/m-originales.m3u8"), null, "Spain", DomainContentKind.Live, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleChannels.Should().HaveCount(2);
+        ChannelItemViewModel grouped = viewModel.VisibleChannels.First(channel => channel.Title == "M+ HD 1080");
+        grouped.Variants.Should().HaveCount(3);
+        viewModel.VisibleChannels.First(channel => channel.Title == "M. Originales").Variants.Should().BeNull();
     }
 
     [Fact]

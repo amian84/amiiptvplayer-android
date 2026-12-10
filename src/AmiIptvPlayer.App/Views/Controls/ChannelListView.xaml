@@ -8,10 +8,43 @@
     <SearchBar Grid.Row="0"
                Placeholder="Buscar canales"
                Text="{Binding SearchText}" />
-    <Picker Grid.Row="1"
-            Title="Grupo"
-            ItemsSource="{Binding GroupNames}"
-            SelectedItem="{Binding SelectedGroupName}" />
+    <!-- Slide horizontal de grupos, igual que el de Inicio: un chip por
+         grupo ("Todos" primero). La búsqueda de arriba filtra dentro del
+         grupo seleccionado (ChannelsViewModel aplica SelectedGroup antes
+         que SearchText). Antes era un Picker de una fila. -->
+    <CollectionView Grid.Row="1"
+                    ItemsSource="{Binding GroupNames}"
+                    SelectedItem="{Binding SelectedGroupName}"
+                    SelectionMode="Single"
+                    HeightRequest="44">
+      <CollectionView.ItemsLayout>
+        <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+      </CollectionView.ItemsLayout>
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="x:String">
+          <Border WidthRequest="110"
+                  Padding="10,6"
+                  BackgroundColor="{DynamicResource CardBackgroundColor}"
+                  StrokeShape="RoundRectangle 20,20,20,20">
+            <VisualStateManager.VisualStateGroups>
+              <VisualStateGroup x:Name="CommonStates">
+                <VisualState x:Name="Normal" />
+                <VisualState x:Name="Selected">
+                  <VisualState.Setters>
+                    <Setter Property="BackgroundColor" Value="{DynamicResource AccentColor}" />
+                  </VisualState.Setters>
+                </VisualState>
+              </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+            <Label Text="{Binding .}"
+                   HorizontalOptions="Center"
+                   VerticalOptions="Center"
+                   LineBreakMode="TailTruncation"
+                   MaxLines="1" />
+          </Border>
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
     <ActivityIndicator Grid.Row="2"
                        IsRunning="{Binding IsBusy}"
                        IsVisible="{Binding IsBusy}" />
@@ -45,16 +78,22 @@
                        LineBreakMode="TailTruncation"
                        MaxLines="1" />
                 <Label Text="{Binding Group}" TextColor="{DynamicResource SecondaryTextColor}" FontSize="12" />
+                <!-- Imagen del programa EPG completa, sin recortar:
+                     AspectFit en el marco 160x90 (16:9). Con AspectFill
+                     las imágenes que no son 16:9 (pósters, fotos
+                     cuadradas) salían recortadas y no se veía el
+                     contenido. El fondo del marco es el de la fila, así
+                     que las bandas del encuadre se funden con ella. -->
                 <Grid ColumnDefinitions="160,*" ColumnSpacing="8" IsVisible="{Binding HasEpgProgramme}">
                   <Border Grid.Column="0"
-                          BackgroundColor="Black"
+                          BackgroundColor="{DynamicResource CardBackgroundColor}"
                           StrokeShape="RoundRectangle 4,4,4,4"
                           HeightRequest="90"
                           WidthRequest="160">
                     <Image Source="{Binding EpgIconUrl}"
                            HeightRequest="90"
                            WidthRequest="160"
-                           Aspect="AspectFill" />
+                           Aspect="AspectFit" />
                   </Border>
                   <Label Grid.Column="1"
                          Text="{Binding CurrentProgrammeTitle}"

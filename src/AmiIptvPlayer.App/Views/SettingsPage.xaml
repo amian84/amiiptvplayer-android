@@ -69,10 +69,18 @@
           <Button Text="Compartir registro EPG" Command="{Binding ShareEpgDiagnosticsCommand}" />
         </VerticalStackLayout>
       </Border>
+      <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
+        <VerticalStackLayout Spacing="8">
+          <Label Text="TMDB" FontAttributes="Bold" />
+          <Label Text="Clave API de TMDB (opcional). La pone cada usuario que quiera información extra de películas y series; sin clave se muestra solo la información de la lista." FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
+          <Entry Placeholder="Tu clave de TMDB" Text="{Binding TmdbApiKey}" />
+          <Button Text="Guardar clave TMDB" Command="{Binding SaveTmdbApiKeyCommand}" />
+          <Label Text="{Binding TmdbStatusMessage}" />
+        </VerticalStackLayout>
+      </Border>
       <Button Text="Mis listas" Command="{Binding GoToPlaylistsCommand}" />
       <Button Text="Temas" Command="{Binding GoToThemesCommand}" />
       <Button Text="Favoritos" Command="{Binding GoToFavouritesCommand}" />
-      <Button Text="Cuenta Xtream" Command="{Binding ShowXtreamInfoCommand}" />
       <Button Text="Descargas" Command="{Binding ShowDownloadsInfoCommand}" />
       <Button Text="Borrar historial" Command="{Binding ClearHistoryCommand}" />
       <Button Text="Acerca de Ami IPTV" Command="{Binding ShowAboutCommand}" />

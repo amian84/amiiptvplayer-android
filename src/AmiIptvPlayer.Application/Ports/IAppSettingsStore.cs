@@ -27,4 +27,10 @@ public interface IAppSettingsStore
     Task<bool> GetGroupChannelsAsync(CancellationToken cancellationToken);
 
     Task SaveGroupChannelsAsync(bool value, CancellationToken cancellationToken);
+
+    // Clave API de TMDB, puesta por cada usuario que quiera información
+    // extra de películas y series. Sin clave no hay matching TMDB.
+    Task<string?> GetTmdbApiKeyAsync(CancellationToken cancellationToken);
+
+    Task SaveTmdbApiKeyAsync(string? apiKey, CancellationToken cancellationToken);
 }

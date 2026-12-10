@@ -28,11 +28,12 @@
   (`ChannelItemViewModel`, `SavedPlaylistItemViewModel`), y la selección de un `CollectionView` se
   hace con `SelectedItem` + el parcial `OnSelected<Prop>Changed`, nunca con
   `BindingContext.X` desde una plantilla (XamlC no lo resuelve).
-- El filtro por grupo es un `Picker` de una fila en `ChannelListView`, con
-  `GroupNames` (`"Todos"` primero) y `SelectedGroupName` en
-  `ChannelsViewModel`; `SelectedGroup` sigue siendo la única fuente de
-  verdad del filtro. Al cargar una lista, el Picker vuelve siempre a
-  `"Todos"`. Los iconos de la barra inferior son SVG `MauiImage`
+- El filtro por grupo es un slide horizontal de chips en `ChannelListView`
+  (como el de Inicio), con `GroupNames` (`"Todos"` primero) y
+  `SelectedGroupName` en `ChannelsViewModel`; `SelectedGroup` sigue siendo
+  la única fuente de verdad del filtro. Al cargar una lista, el grupo vuelve
+  siempre a `"Todos"`. La búsqueda (`SearchText`) filtra dentro del grupo
+  seleccionado. Los iconos de la barra inferior son SVG `MauiImage`
   (`Resources/Images/`) referenciados desde `AppShell.xaml`.
 - Navegación por menú lateral (`Flyout` en `AppShell.xaml`): Inicio
   (`HomePage`), Favoritos, Canales, Cine (`MoviesPage`), Series
@@ -83,12 +84,12 @@
   configúrala en Ajustes."; con EPG pero sin programa para el canal,
   "EPG no disponible para este canal.". El botón "ⓘ" de cada canal abre
   la ficha con el programa actual y ofrece reproducir. La imagen del
-  programa EPG en la fila del canal es de 160x90 (16:9, `AspectFill` en
-  `ChannelListView.xaml`, con el tamaño explícito también en la `Image`
-  para que rellene el marco exacto): se decidió hacerla más grande y con
-  recorte manteniendo proporción en vez de solo ajustar el marco, porque
-  `AspectFill` ya rellenaba sin deformar y lo que faltaba era tamaño;
-  160x90 cabe en la fila sin quitar sitio al título.
+  programa EPG en la fila del canal es de 160x90 con `AspectFit` en
+  `ChannelListView.xaml` y el fondo del marco en `CardBackgroundColor`:
+  las imágenes de programa no son todas 16:9 (pósters, fotos cuadradas)
+  y con `AspectFill` se recortaban; con `AspectFit` la imagen se ve
+  completa, una 16:9 llena el marco exacto y las demás muestran bandas
+  que se funden con la fila.
 - Lista real de David (19.853 entradas, 21 grupos): la cabecera es solo
   `#EXTM3U`, SIN `url-tvg`, así que la EPG solo puede venir de Ajustes.
   El `tvg-id` está vacío en 19.731 entradas; cuando tiene valor es como
@@ -99,23 +100,42 @@
   «#Vamos ES» son canales reales, no separadores. En Ajustes hay dos
   interruptores, ambos por defecto a true: «Ocultar canales
   separadores» (`ChannelSeparators.IsSeparator`) y «Agrupar canales
-  repetidos» (`ChannelGrouping.GroupKey`: por tvg-id si lo hay, si no
-  por nombre base sin calidad/país/variante; al reproducir un grupo con
-  varias variantes sale un ActionSheet para elegir). La lista filtrada
+  repetidos» (`ChannelGrouping.GroupKey`: manda el nombre base del título
+  sin calidad/país/variante —incluidos `sd` y `hevc`— y el tvg-id solo se
+  usa si el título no deja nombre base; así «M+ HD 1080», «M+ HD» y
+  «M+ SD» agrupan aunque traigan tvg-ids distintos, y «M. Originales»
+  no agrupa con «M+». Al reproducir un grupo con varias variantes sale
+  un ActionSheet para elegir). La lista filtrada
   y agrupada queda cacheada en memoria (`_filteredItems`) y
   `VisibleChannels` muestra solo las 20 primeras, cargando tandas de 20
   al hacer scroll (`RemainingItemsThreshold`); `ApplyFilter` no
   reconstruye si la firma del filtro no ha cambiado, y cambiar de
   pestaña no vuelve a descargar la lista.
 - Cine y Series usan solo los datos del M3U (nombre y carátula si la trae):
-  Cine tiene secciones Top 10, Recientes y hasta 3 grupos. Series agrupa
+  Cine tiene secciones Top 10, Recientes y hasta 3 grupos, y un botón
+  «Ver todo» que abre `MoviesAllPage` (`MoviesAllViewModel`): slide
+  horizontal de grupos arriba («Todos» primero), lupa para buscar solo
+  dentro de las películas (dentro del grupo marcado, si hay uno),
+  películas ordenadas alfabéticamente y paginación de 20 en 20. Al tocar
+  una película se abre su ficha (`MovieDetailPage` + `MovieDetailViewModel`,
+  ruta `MovieDetailPage?movie=<url>`), no el popup de EPG: portada arriba
+  con la puntuación al lado, título debajo, descripción, actores y botón
+  de reproducir abajo del todo. Sin clave TMDB el título es el del M3U,
+  la descripción dice que se configure la apikey de TMDB en Ajustes y la
+  puntuación es «-»; con clave, esos campos son el hueco para rellenarlos
+  con TMDB (la llamada a TMDB no está implementada). La clave se guarda
+  en Ajustes (`IAppSettingsStore.GetTmdbApiKeyAsync`, campo «Clave API de
+  TMDB (opcional)», vacía por defecto). Series agrupa
   los episodios en un único elemento por serie (`SeriesGrouping` en
   Domain: título base sin año, SxxEyy ni calidad/idioma; temporadas del
   Sxx, «Sin temporada» si no trae código), y al entrar en una serie
   (`SeriesDetailPage` + `SeriesDetailViewModel`, ruta
-  `SeriesDetailPage?series=<clave>`) se listan sus temporadas con sus
-  episodios en orden, cada uno reproducible desde su ficha. Sin TMDB,
-  sin matching, sin campo de clave TMDB.
+  `SeriesDetailPage?series=<clave>`) se listan sus temporadas colapsadas
+  por defecto (se expanden al tocarlas) con sus episodios en orden, cada
+  uno reproducible desde su ficha. La lista de Series (`SeriesListViewModel`,
+  que envuelve el `ChannelsViewModel` en solo lectura) tiene slide de
+  grupos arriba y lupa para buscar dentro de las series (dentro del grupo
+  marcado, si hay uno). Sin TMDB, sin matching.
 - Favoritos tiene submenú Canales / Películas / Series
   (`FavouriteKind` en `ChannelsViewModel`).
 - Guía (`GuideViewModel`): parrilla por horas (ventana -30 min / +4 h),
@@ -129,18 +149,31 @@
   (`Shell.SetNavBarIsVisible` / `SetFlyoutBehavior`) y fuerza horizontal
   a pantalla completa en Android (`MainActivity.SetPlayerFullscreen`, con
   las barras del sistema en modo inmersivo transitorio); al salir lo
-  restaura todo. El botón atrás de Android y el gesto atrás cierran el
-  reproductor y vuelven a la sección de origen (`OnBackButtonPressed` en
-  `PlayerPage`: Pop con `GoToAsync("..")`; si la pila no tiene a dónde
-  volver, navega a la ruta de origen guardada al abrir la página
-  —`//HomePage`, `//ChannelsPage`, `//GuidePage`…; por defecto
-  `//ChannelsPage`—). La pausa y la restauración las hace
-  `OnDisappearing` al salir; el canal se conserva en el coordinador
-  (pauta 14). El botón de pantalla completa de los controles del propio
-  reproductor NO se puede enganchar: en CommunityToolkit MediaElement
-  10.0.0 lo gestiona en privado su vista Android
-  (`MauiMediaElement.OnFullscreenButtonClick`, sin evento público), así
-  que esa vía no cierra la página; la salida es el atrás del sistema.
+  restaura todo. La salida es siempre navegación absoluta a la ruta de
+  origen guardada al abrir la página (`PlayerViewModel.ResolveExitRoute`,
+  por defecto `//ChannelsPage`): el botón atrás de Android, el gesto
+  atrás y el botón de salir de pantalla completa de los controles cierran
+  el reproductor y vuelven a la sección de origen, haya una o dos
+  `PlayerPage` apiladas. El botón de los controles sí se engancha:
+  `PlayerPage` suscribe `PlayerView.FullscreenButtonClick` (evento
+  público de `AndroidX.Media3.UI.PlayerView`) buscando el `PlayerView`
+  en la jerarquía del `MediaElement` (`CoordinatorLayout > RelativeLayout
+  > PlayerView` en el toolkit 10.0.0); si no se encuentra, queda un
+  warning en logs y la salida sigue siendo el atrás del sistema. La
+  pausa y la restauración las hace `OnDisappearing` al salir; el canal se
+  conserva en el coordinador (pauta 14). Si el reproductor falla
+  (`MediaElement.MediaFailed`), `PlayerPage` avisa a `PlayerViewModel`
+  (`ReportPlaybackFailure`): se muestra un mensaje de error claro en
+  español en la página (el detalle técnico solo va a logs) en vez de
+  quedarse en negro; `MediaOpened` limpia el error y apaga el spinner
+  (`IsBusy` en `PlayerViewModel`, activo al asignar fuente nueva). El
+  reproductor en línea de Inicio aún no escucha `MediaFailed`. Diagnóstico
+  M+: el `MediaElement` usa ExoPlayer (Media3) y no expone API para
+  forzar decodificación por software; Media3 no trae decodificador
+  software de AC-3/E-AC-3 ni la extensión FFmpeg, así que si un stream
+  M+ es HEVC + AC-3 y el dispositivo no tiene decodificador hardware,
+  el fallo se muestra con ese mensaje; empaquetar FFmpeg queda fuera de
+  alcance.
   Sin servicio en primer plano de Android: `MauiProgram` llama a
   `UseMauiCommunityToolkitMediaElement(false)` para que el MediaElement
   no publique nunca la notificación «Ami IPTV se está ejecutando»
@@ -169,6 +202,21 @@
   se libera en `finally`); sin él, dos `GoToAsync("PlayerPage")` seguidos
   apilan dos `PlayerPage` (transient, cada una con su `MediaElement`) y
   suenan las dos a la vez.
+- Ajustes: sin botón «Cuenta Xtream» (eliminado); campo «Clave API de TMDB
+  (opcional)» con guardado por botón (`IAppSettingsStore`, clave
+  `TmdbApiKey`, vacía por defecto). Guardar/refrescar la EPG muestra
+  spinner. Listas guardadas («Añadir lista»): la lista activa se marca
+  con «Activa» en color de acento y su botón queda deshabilitado; al
+  activar otra se recarga su contenido (`ReloadAsync`).
+- Spinner, regla general: todo proceso que deje la UI no responsiva
+  muestra spinner (`IsBusy` + `Task.Yield()` antes del trabajo pesado),
+  sin excepciones: entrar en cada sección, cambiar de grupo o búsqueda,
+  volver atrás, abrir detalles y abrir el reproductor. Excepción
+  conocida: el refiltro síncrono de Canales al cambiar de grupo/búsqueda
+  activa `IsBusy` pero el hilo de UI está bloqueado y el spinner no llega
+  a pintarse; hacerlo asíncrono rompería el contrato síncrono que afirman
+  los tests existentes (`VisibleChannels` justo después de cambiar el
+  filtro).
 - Antes de entregar: self-grep DN-01…DN-19, `dotnet build`,
   `dotnet format --verify-no-changes` y `dotnet test`.
 

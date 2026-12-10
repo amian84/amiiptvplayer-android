@@ -339,4 +339,105 @@ public sealed class PlayerPlaybackTests
         player.CurrentSource.Should().BeNull();
         SourceUri(viewModel.InlineSource).Should().Be(NewsUri);
     }
+
+    // Pauta 26: cuando ExoPlayer falla (p. ej. códec sin decodificador
+    // en el dispositivo, como los canales M+), el usuario ve un mensaje
+    // claro en vez de una pantalla en negro: antes el fallo nunca
+    // llegaba a la UI porque nada escuchaba MediaFailed.
+    [Fact]
+    public async Task Should_ShowPlaybackError_When_ReportPlaybackFailureIsCalled()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, _) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        await player.PlayChannelAsync(channel, TestContext.Current.CancellationToken);
+
+        player.ReportPlaybackFailure("Decoder init failed.");
+
+        player.HasError.Should().BeTrue();
+        player.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+        player.IsBusy.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_ClearPlaybackError_When_ReportPlaybackOpenedIsCalled()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, _) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        await player.PlayChannelAsync(channel, TestContext.Current.CancellationToken);
+        player.ReportPlaybackFailure("Decoder init failed.");
+
+        player.ReportPlaybackOpened();
+
+        player.HasError.Should().BeFalse();
+        player.ErrorMessage.Should().BeNull();
+        player.IsBusy.Should().BeFalse();
+    }
+
+    // Pauta 31: al abrir el reproductor el spinner está activo mientras
+    // ExoPlayer almacena en búfer, y se apaga al abrir el stream; si un
+    // canal falla y se elige otro, el error anterior no se queda.
+    [Fact]
+    public async Task Should_BeBusyUntilOpened_When_NewChannelStartsPlaying()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, _) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+
+        await player.PlayChannelAsync(channel, TestContext.Current.CancellationToken);
+
+        player.IsBusy.Should().BeTrue();
+
+        player.ReportPlaybackOpened();
+
+        player.IsBusy.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_ClearPlaybackError_When_NewChannelPlaysAfterFailure()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, _) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel first = viewModel.VisibleChannels[0];
+        ChannelItemViewModel second = viewModel.VisibleChannels[1];
+        await player.PlayChannelAsync(first, TestContext.Current.CancellationToken);
+        player.ReportPlaybackFailure("Decoder init failed.");
+
+        await player.PlayChannelAsync(second, TestContext.Current.CancellationToken);
+
+        player.HasError.Should().BeFalse();
+        player.ErrorMessage.Should().BeNull();
+        player.IsBusy.Should().BeTrue();
+        player.CurrentChannel.Should().Be(second);
+    }
+
+    // Pauta 27: la salida del reproductor es la ruta absoluta de la
+    // sección de origen, nunca un Pop relativo.
+    [Fact]
+    public void Should_ReturnOriginRoute_When_ResolvingExitRouteWithChannelsOrigin() =>
+        PlayerViewModel.ResolveExitRoute(PlayerViewModel.RouteForOriginPage("ChannelsPage"))
+            .Should().Be("//ChannelsPage");
+
+    [Fact]
+    public void Should_ReturnOriginRoute_When_ResolvingExitRouteWithHomeOrigin() =>
+        PlayerViewModel.ResolveExitRoute(PlayerViewModel.RouteForOriginPage("HomePage"))
+            .Should().Be("//HomePage");
+
+    [Fact]
+    public void Should_ReturnOriginRoute_When_ResolvingExitRouteWithGuideOrigin() =>
+        PlayerViewModel.ResolveExitRoute(PlayerViewModel.RouteForOriginPage("GuidePage"))
+            .Should().Be("//GuidePage");
+
+    [Fact]
+    public void Should_ReturnChannelsRoute_When_ResolvingExitRouteWithoutOrigin() =>
+        PlayerViewModel.ResolveExitRoute(null).Should().Be("//ChannelsPage");
+
+    [Fact]
+    public void Should_ReturnChannelsRoute_When_ResolvingExitRouteWithBlankOrigin() =>
+        PlayerViewModel.ResolveExitRoute("  ").Should().Be("//ChannelsPage");
+
+    [Fact]
+    public void Should_ReturnNull_When_OriginPageIsUnknown() =>
+        PlayerViewModel.RouteForOriginPage("UnknownPage").Should().BeNull();
 }

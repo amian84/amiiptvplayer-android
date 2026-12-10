@@ -1020,6 +1020,14 @@ public sealed partial class ChannelsViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(item);
         try
         {
+            // Las películas no muestran el popup de EPG: abren su ficha
+            // (MovieDetailPage), igual que en «Ver todo» de Cine.
+            if (item.Channel.Kind is ContentKind.Movie)
+            {
+                await Shell.Current.GoToAsync(MovieDetailViewModel.MovieDetailRoute(item));
+                return;
+            }
+
             (string title, string message) = BuildChannelInfo(item);
             bool play = await Shell.Current.DisplayAlertAsync(title, message, "Reproducir", "Cerrar");
             if (play)

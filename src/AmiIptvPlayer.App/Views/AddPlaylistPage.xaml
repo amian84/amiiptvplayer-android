@@ -40,11 +40,17 @@
                 <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
                   <Label Text="{Binding Name}" FontAttributes="Bold" />
                   <Label Text="{Binding Url}" TextColor="{DynamicResource SecondaryTextColor}" FontSize="12" />
+                  <Label Text="Activa"
+                         IsVisible="{Binding IsActive}"
+                         TextColor="{DynamicResource AccentColor}"
+                         FontAttributes="Bold"
+                         FontSize="12" />
                 </VerticalStackLayout>
                 <Button Grid.Column="1"
                         Text="Activa"
                         Command="{Binding SetActiveCommand}"
                         CommandParameter="{Binding SavedPlaylist}"
+                        IsEnabled="{Binding IsNotActive}"
                         Padding="8,4" />
                 <Button Grid.Column="2"
                         Text="Borrar"

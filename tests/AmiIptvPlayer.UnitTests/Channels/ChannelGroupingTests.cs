@@ -27,6 +27,44 @@ public sealed class ChannelGroupingTests
         ChannelGrouping.GroupKey(Live("LA 1 720")).Should().Be(key);
     }
 
+    // Pauta 25: "M+ HD 1080", "M+ HD" y "M+ SD" son un solo canal con
+    // popup de variantes. Antes no agrupaban: el token "sd" no estaba
+    // en QualityTokens ("M+ SD" daba "msd" en vez de "m") y el tvg-id
+    // mandaba sobre el título, así que tvg-ids distintos por variante
+    // daban claves distintas.
+    [Fact]
+    public void Should_ReturnSameKey_When_MovistarPlusVariantsDifferByQuality()
+    {
+        string key = ChannelGrouping.GroupKey(Live("M+ HD 1080"));
+
+        ChannelGrouping.GroupKey(Live("M+ HD")).Should().Be(key);
+        ChannelGrouping.GroupKey(Live("M+ SD")).Should().Be(key);
+        ChannelGrouping.GroupKey(Live("M+")).Should().Be(key);
+    }
+
+    [Fact]
+    public void Should_ReturnSameKey_When_MovistarPlusVariantsHaveDifferentTvgIds()
+    {
+        string key = ChannelGrouping.GroupKey(Live("M+ HD 1080", "M+ HD 1080"));
+
+        ChannelGrouping.GroupKey(Live("M+ HD", "M+ HD")).Should().Be(key);
+        ChannelGrouping.GroupKey(Live("M+ SD", "M+ SD")).Should().Be(key);
+    }
+
+    [Fact]
+    public void Should_ReturnDifferentKeys_When_MOriginalesIsComparedWithMovistarPlus() =>
+        ChannelGrouping.GroupKey(Live("M. Originales"))
+            .Should().NotBe(ChannelGrouping.GroupKey(Live("M+ HD")));
+
+    [Fact]
+    public void Should_ReturnSameKey_When_LaUnoVariantsHaveDifferentTvgIds()
+    {
+        string key = ChannelGrouping.GroupKey(Live("La 1 HD 1080", "LA 1 HD"));
+
+        ChannelGrouping.GroupKey(Live("La 1 HD", "LA 1 HD")).Should().Be(key);
+        ChannelGrouping.GroupKey(Live("La 1 SD", "LA 1 SD")).Should().Be(key);
+    }
+
     [Fact]
     public void Should_ReturnSameKey_When_TitlesDifferOnlyByVariantSuffix()
     {

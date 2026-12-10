@@ -1,0 +1,150 @@
+using AmiIptvPlayer.App.Services;
+using AmiIptvPlayer.App.ViewModels;
+using AmiIptvPlayer.Application.Options;
+using AmiIptvPlayer.Application.Playlists;
+using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Models;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Xunit;
+using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
+
+namespace AmiIptvPlayer.UnitTests.ViewModels;
+
+public sealed class MovieDetailViewModelTests
+{
+    private static readonly Uri MovieUri = new("https://example.test/zorro.mp4");
+    private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+
+    private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
+    private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
+    private readonly IHistoryStore _historyStore = Substitute.For<IHistoryStore>();
+    private readonly IAppSettingsStore _appSettingsStore = Substitute.For<IAppSettingsStore>();
+    private readonly IEpgService _epgService = Substitute.For<IEpgService>();
+    private readonly IEpgMatchStore _epgMatchStore = Substitute.For<IEpgMatchStore>();
+    private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
+    private readonly IChannelVariantPicker _variantPicker = Substitute.For<IChannelVariantPicker>();
+
+    private MovieDetailViewModel CreateViewModel(string? tmdbApiKey = null)
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
+            [
+                new ParsedPlaylistEntry(1, "Zorro", MovieUri, "https://example.test/zorro.png", "Cine", DomainContentKind.Movie, null, null),
+                new ParsedPlaylistEntry(2, "News One", new Uri("https://example.test/news.m3u8"), null, "News", DomainContentKind.Live, null, null),
+            ],
+            ["Cine", "News"],
+            null));
+        var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
+        _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
+        _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
+        _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _appSettingsStore.GetTmdbApiKeyAsync(Arg.Any<CancellationToken>()).Returns(tmdbApiKey);
+        var playbackCoordinator = new PlaybackCoordinator();
+        var player = new PlayerViewModel(playbackCoordinator, NullLogger<PlayerViewModel>.Instance);
+        var channels = new ChannelsViewModel(new ChannelsViewModelDependencies(
+            service,
+            _playlistStore,
+            _favouriteStore,
+            _historyStore,
+            player,
+            _appSettingsStore,
+            NullLogger<ChannelsViewModel>.Instance,
+            _epgService,
+            _epgMatchStore,
+            TimeProvider.System,
+            _epgDiagnosticsStore,
+            _variantPicker,
+            playbackCoordinator));
+        return new MovieDetailViewModel(
+            channels,
+            _appSettingsStore,
+            player,
+            _variantPicker,
+            NullLogger<MovieDetailViewModel>.Instance);
+    }
+
+    [Fact]
+    public async Task Should_ShowM3uTitleAndTmdbHint_When_NoTmdbApiKeyIsConfigured()
+    {
+        MovieDetailViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadMovieAsync(MovieUri.ToString(), TestContext.Current.CancellationToken);
+
+        viewModel.HasMovie.Should().BeTrue();
+        viewModel.Title.Should().Be("Zorro");
+        viewModel.LogoUrl.Should().Be("https://example.test/zorro.png");
+        viewModel.Description.Should().Be(MovieDetailViewModel.NoTmdbDescription);
+        viewModel.ActorsText.Should().Be(MovieDetailViewModel.NoTmdbActors);
+        viewModel.RatingText.Should().Be(MovieDetailViewModel.NoRating);
+        viewModel.TmdbApiKeyConfigured.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_MarkTmdbAsConfigured_When_ApiKeyExists()
+    {
+        MovieDetailViewModel viewModel = CreateViewModel("tmdb-key");
+
+        await viewModel.LoadMovieAsync(MovieUri.ToString(), TestContext.Current.CancellationToken);
+
+        // La llamada a TMDB todavía no está implementada: con clave, los
+        // campos quedan vacíos para que el matching los rellene.
+        viewModel.TmdbApiKeyConfigured.Should().BeTrue();
+        viewModel.Title.Should().Be("Zorro");
+        viewModel.Description.Should().BeEmpty();
+        viewModel.ActorsText.Should().BeEmpty();
+        viewModel.RatingText.Should().Be(MovieDetailViewModel.NoRating);
+    }
+
+    [Fact]
+    public async Task Should_ShowNoMovie_When_MovieKeyIsUnknown()
+    {
+        MovieDetailViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadMovieAsync("https://example.test/no-existe.mp4", TestContext.Current.CancellationToken);
+
+        viewModel.HasMovie.Should().BeFalse();
+        viewModel.HasNoMovie.Should().BeTrue();
+        viewModel.Title.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Should_ShowNoMovie_When_MovieKeyIsEmpty()
+    {
+        MovieDetailViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadMovieAsync(null, TestContext.Current.CancellationToken);
+
+        viewModel.HasMovie.Should().BeFalse();
+        viewModel.HasNoMovie.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_ShowSpinner_When_LoadingMovieAsync()
+    {
+        MovieDetailViewModel viewModel = CreateViewModel();
+
+        Task loading = viewModel.LoadMovieAsync(MovieUri.ToString(), TestContext.Current.CancellationToken);
+
+        viewModel.IsBusy.Should().BeTrue();
+        await loading;
+        viewModel.IsBusy.Should().BeFalse();
+        viewModel.Title.Should().Be("Zorro");
+    }
+
+    [Fact]
+    public async Task Should_DoNothing_When_PlayingWithoutMovie()
+    {
+        MovieDetailViewModel viewModel = CreateViewModel();
+
+        await viewModel.PlayMovieCommand.ExecuteAsync(null);
+
+        viewModel.ErrorMessage.Should().BeNull();
+    }
+}

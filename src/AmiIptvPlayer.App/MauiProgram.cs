@@ -46,6 +46,8 @@ public static class MauiProgram
         builder.Services.AddSingleton<ChannelsViewModel>();
         builder.Services.AddSingleton<PlayerViewModel>();
         builder.Services.AddTransient<SeriesDetailViewModel>();
+        builder.Services.AddTransient<MovieDetailViewModel>();
+        builder.Services.AddTransient<SeriesListViewModel>();
         builder.Services.AddTransient<MoviesAllViewModel>();
         builder.Services.AddTransient<GuideViewModel>();
         builder.Services.AddTransient<AddPlaylistViewModel>();
@@ -58,6 +60,7 @@ public static class MauiProgram
         builder.Services.AddTransient<MoviesAllPage>();
         builder.Services.AddTransient<SeriesPage>();
         builder.Services.AddTransient<SeriesDetailPage>();
+        builder.Services.AddTransient<MovieDetailPage>();
         builder.Services.AddTransient<GuidePage>();
         builder.Services.AddTransient<PlayerPage>();
         builder.Services.AddTransient<AddPlaylistPage>();

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
+             x:Class="AmiIptvPlayer.App.Views.MovieDetailPage"
+             x:DataType="viewmodels:MovieDetailViewModel"
+             Title="{Binding Title}">
+  <ScrollView Padding="12">
+    <VerticalStackLayout Spacing="12">
+      <VerticalStackLayout Spacing="8"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsBusy}">
+        <ActivityIndicator IsRunning="{Binding IsBusy}" />
+        <Label Text="Cargando película…"
+               HorizontalOptions="Center"
+               TextColor="{DynamicResource SecondaryTextColor}" />
+      </VerticalStackLayout>
+      <HorizontalStackLayout Spacing="12" IsVisible="{Binding HasMovie}">
+        <Border BackgroundColor="Black" StrokeShape="RoundRectangle 8,8,8,8" HeightRequest="240" WidthRequest="160">
+          <Image Source="{Binding LogoUrl}" Aspect="AspectFill" />
+        </Border>
+        <VerticalStackLayout Spacing="4" VerticalOptions="Center">
+          <Label Text="Puntuación" TextColor="{DynamicResource SecondaryTextColor}" FontSize="14" />
+          <Label Text="{Binding RatingText}" FontAttributes="Bold" FontSize="28" />
+        </VerticalStackLayout>
+      </HorizontalStackLayout>
+      <Label Text="{Binding Title}"
+             FontAttributes="Bold"
+             FontSize="20"
+             LineBreakMode="WordWrap"
+             IsVisible="{Binding HasMovie}" />
+      <Label Text="{Binding Description}"
+             LineBreakMode="WordWrap"
+             IsVisible="{Binding HasMovie}" />
+      <VerticalStackLayout Spacing="4" IsVisible="{Binding HasMovie}">
+        <Label Text="Actores" FontAttributes="Bold" FontSize="16" />
+        <Label Text="{Binding ActorsText}" LineBreakMode="WordWrap" />
+      </VerticalStackLayout>
+      <Button Text="Reproducir"
+              Command="{Binding PlayMovieCommand}"
+              IsVisible="{Binding HasMovie}"
+              HorizontalOptions="Fill" />
+      <Label Text="Película no encontrada en la lista."
+             IsVisible="{Binding HasNoMovie}"
+             TextColor="{DynamicResource SecondaryTextColor}"
+             FontSize="12" />
+      <Label Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
+    </VerticalStackLayout>
+  </ScrollView>
+</ContentPage>

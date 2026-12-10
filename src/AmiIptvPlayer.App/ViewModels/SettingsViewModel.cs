@@ -81,6 +81,14 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private string? _epgLastUpdated;
 
+    // Clave API de TMDB, puesta por cada usuario que quiera información
+    // extra de películas y series. Sin clave no hay matching TMDB.
+    [ObservableProperty]
+    private string _tmdbApiKey = string.Empty;
+
+    [ObservableProperty]
+    private string? _tmdbStatusMessage;
+
     // Periodicidad de actualización de la EPG, en horas (24 h por defecto).
     // Opciones que se ofrecen en Ajustes.
     public IReadOnlyList<int> EpgRefreshIntervalOptions { get; } = [6, 12, 24, 48, 168];
@@ -133,6 +141,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             EpgUrl = await _epgService.GetEpgUrlAsync(cancellationToken) ?? string.Empty;
             DateTimeOffset? lastUpdated = await _epgService.GetLastUpdatedAsync(cancellationToken);
             EpgLastUpdated = lastUpdated is null ? "EPG no cargada." : $"EPG actualizada: {lastUpdated:dd/MM/yyyy HH:mm}.";
+            TmdbApiKey = await _appSettingsStore.GetTmdbApiKeyAsync(cancellationToken) ?? string.Empty;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -148,8 +157,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveEpgUrlAsync(CancellationToken cancellationToken)
     {
+        // Guardar la URL y cargar la guía es trabajo pesado (descarga):
+        // el spinner se activa y se cede una vez para que se pinte.
+        IsBusy = true;
         try
         {
+            await Task.Yield();
             Result saved = await _epgService.SaveEpgUrlAsync(string.IsNullOrWhiteSpace(EpgUrl) ? null : EpgUrl.Trim(), cancellationToken);
             if (saved.IsFailure)
             {
@@ -172,13 +185,21 @@ public sealed partial class SettingsViewModel : ObservableObject
             EpgStatusMessage = "The EPG URL could not be saved.";
             LogSaveEpgUrlFailed(ex);
         }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     [RelayCommand]
     private async Task RefreshEpgAsync(CancellationToken cancellationToken)
     {
+        // Refrescar la guía descarga el documento XMLTV: el spinner se
+        // activa y se cede una vez para que se pinte antes del trabajo.
+        IsBusy = true;
         try
         {
+            await Task.Yield();
             Result<EpgGuide> result = await _epgService.RefreshAsync(cancellationToken);
             if (result is { IsSuccess: true, Value: not null })
             {
@@ -194,6 +215,29 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             EpgStatusMessage = "The EPG could not be refreshed.";
             LogRefreshEpgFailed(ex);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    // Guarda la clave API de TMDB puesta por el usuario. Vacía la borra:
+    // sin clave, las películas y series muestran solo la información de
+    // la lista, sin matching TMDB. Guardar en Preferences es inmediato,
+    // así que no necesita spinner.
+    [RelayCommand]
+    private async Task SaveTmdbApiKeyAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _appSettingsStore.SaveTmdbApiKeyAsync(string.IsNullOrWhiteSpace(TmdbApiKey) ? null : TmdbApiKey.Trim(), cancellationToken);
+            TmdbStatusMessage = string.IsNullOrWhiteSpace(TmdbApiKey) ? "Clave de TMDB borrada." : "Clave de TMDB guardada.";
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            TmdbStatusMessage = "The TMDB API key could not be saved.";
+            LogSaveTmdbApiKeyFailed(ex);
         }
     }
 
@@ -288,14 +332,6 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task ShowXtreamInfoAsync(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        StatusMessage = "La cuenta Xtream llegará en una próxima versión.";
-        return Task.CompletedTask;
-    }
-
-    [RelayCommand]
     private Task ShowDownloadsInfoAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -386,4 +422,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [LoggerMessage(EventId = 8, Level = LogLevel.Error, Message = "Failed to share the EPG diagnostics file.")]
     private partial void LogShareEpgDiagnosticsFailed(Exception exception);
+
+    [LoggerMessage(EventId = 9, Level = LogLevel.Error, Message = "Failed to save the TMDB API key.")]
+    private partial void LogSaveTmdbApiKeyFailed(Exception exception);
 }

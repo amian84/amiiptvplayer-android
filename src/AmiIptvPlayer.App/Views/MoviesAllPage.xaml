@@ -5,12 +5,44 @@
              x:Class="AmiIptvPlayer.App.Views.MoviesAllPage"
              x:DataType="viewmodels:MoviesAllViewModel"
              Title="Todas las películas">
-  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Padding="12" RowSpacing="8">
-    <Picker Grid.Row="0"
-            Title="Grupo"
-            ItemsSource="{Binding MovieGroupNames}"
-            SelectedItem="{Binding SelectedMovieGroupName}" />
-    <VerticalStackLayout Grid.Row="1"
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Padding="12" RowSpacing="8">
+    <CollectionView Grid.Row="0"
+                    ItemsSource="{Binding MovieGroupNames}"
+                    SelectedItem="{Binding SelectedMovieGroupName}"
+                    SelectionMode="Single"
+                    HeightRequest="44">
+      <CollectionView.ItemsLayout>
+        <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+      </CollectionView.ItemsLayout>
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="x:String">
+          <Border WidthRequest="110"
+                  Padding="10,6"
+                  BackgroundColor="{DynamicResource CardBackgroundColor}"
+                  StrokeShape="RoundRectangle 20,20,20,20">
+            <VisualStateManager.VisualStateGroups>
+              <VisualStateGroup x:Name="CommonStates">
+                <VisualState x:Name="Normal" />
+                <VisualState x:Name="Selected">
+                  <VisualState.Setters>
+                    <Setter Property="BackgroundColor" Value="{DynamicResource AccentColor}" />
+                  </VisualState.Setters>
+                </VisualState>
+              </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+            <Label Text="{Binding .}"
+                   HorizontalOptions="Center"
+                   VerticalOptions="Center"
+                   LineBreakMode="TailTruncation"
+                   MaxLines="1" />
+          </Border>
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
+    <SearchBar Grid.Row="1"
+               Placeholder="Buscar películas…"
+               Text="{Binding SearchText}" />
+    <VerticalStackLayout Grid.Row="2"
                          Spacing="8"
                          HorizontalOptions="Center"
                          IsVisible="{Binding IsBusy}">
@@ -19,8 +51,10 @@
              HorizontalOptions="Center"
              TextColor="{DynamicResource SecondaryTextColor}" />
     </VerticalStackLayout>
-    <CollectionView Grid.Row="2"
+    <CollectionView Grid.Row="3"
                     ItemsSource="{Binding VisibleMovies}"
+                    SelectedItem="{Binding SelectedMovie}"
+                    SelectionMode="Single"
                     RemainingItemsThreshold="5"
                     RemainingItemsThresholdReachedCommand="{Binding LoadMoreMoviesCommand}">
       <CollectionView.EmptyView>
@@ -34,10 +68,6 @@
                   Margin="0,0,0,8"
                   BackgroundColor="{DynamicResource CardBackgroundColor}"
                   StrokeShape="RoundRectangle 12,12,12,12">
-            <Border.GestureRecognizers>
-              <TapGestureRecognizer Command="{Binding ShowInfoCommand}"
-                                    CommandParameter="{Binding .}" />
-            </Border.GestureRecognizers>
             <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="10">
               <Border Grid.Column="0"
                       BackgroundColor="Black"
@@ -65,11 +95,11 @@
         </DataTemplate>
       </CollectionView.ItemTemplate>
     </CollectionView>
-    <Label Grid.Row="3"
+    <Label Grid.Row="4"
            Text="Sin películas en esta lista. Las carátulas y los nombres son los que trae la lista M3U; sin TMDB no hay valoraciones ni géneros."
            IsVisible="{Binding HasNoMovies}"
            TextColor="{DynamicResource SecondaryTextColor}"
            FontSize="12" />
-    <Label Grid.Row="4" Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
+    <Label Grid.Row="5" Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
   </Grid>
 </ContentPage>

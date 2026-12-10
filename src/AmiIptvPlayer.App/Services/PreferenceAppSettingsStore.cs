@@ -8,6 +8,7 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     private const string EpgRefreshIntervalHoursKey = "app_epg_refresh_interval_hours";
     private const string HideSeparatorsKey = "app_hide_separators";
     private const string GroupChannelsKey = "app_group_channels";
+    private const string TmdbApiKeyKey = "TmdbApiKey";
 
     public Task<bool> GetResetFiltersOnTabChangeAsync(CancellationToken cancellationToken)
     {
@@ -58,6 +59,20 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         Preferences.Set(GroupChannelsKey, value);
+        return Task.CompletedTask;
+    }
+
+    public Task<string?> GetTmdbApiKeyAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string stored = Preferences.Get(TmdbApiKeyKey, string.Empty);
+        return Task.FromResult(string.IsNullOrWhiteSpace(stored) ? null : stored);
+    }
+
+    public Task SaveTmdbApiKeyAsync(string? apiKey, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Preferences.Set(TmdbApiKeyKey, string.IsNullOrWhiteSpace(apiKey) ? string.Empty : apiKey.Trim());
         return Task.CompletedTask;
     }
 }

@@ -48,6 +48,7 @@ public sealed class SettingsViewModelTests
         _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
         _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
         _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _appSettingsStore.GetTmdbApiKeyAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
         _epgService.GetEpgUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
         _epgService.GetLastUpdatedAsync(Arg.Any<CancellationToken>()).Returns((DateTimeOffset?)null);
         return new SettingsViewModel(new SettingsViewModelDependencies(
@@ -66,12 +67,18 @@ public sealed class SettingsViewModelTests
     public async Task Should_ShowSpinner_When_SettingsAreLoaded()
     {
         SettingsViewModel viewModel = CreateViewModel();
+        // La carga se retiene en la primera lectura para que la
+        // comprobación del spinner no dependa de quién gane la carrera
+        // entre el hilo del test y la continuación tras Task.Yield().
+        var settingsTcs = new TaskCompletionSource<bool>();
+        _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(settingsTcs.Task);
 
         Task loading = viewModel.LoadCommand.ExecuteAsync(null);
 
         // El spinner está activo durante la carga, aunque Ajustes sea
         // una vista ligera, y se baja al terminar sin quedarse en true.
         viewModel.IsBusy.Should().BeTrue();
+        settingsTcs.SetResult(false);
         await loading;
         viewModel.IsBusy.Should().BeFalse();
     }
@@ -264,6 +271,93 @@ public sealed class SettingsViewModelTests
         }
 
         await _appSettingsStore.Received(1).SaveGroupChannelsAsync(false, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_LoadTmdbApiKey_When_SettingsAreLoaded()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _appSettingsStore.GetTmdbApiKeyAsync(Arg.Any<CancellationToken>()).Returns("tmdb-key-123");
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.TmdbApiKey.Should().Be("tmdb-key-123");
+    }
+
+    [Fact]
+    public async Task Should_LoadEmptyTmdbApiKey_When_StoreReturnsNull()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.TmdbApiKey.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Should_SaveTmdbApiKey_When_SaveTmdbApiKeyIsInvoked()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        viewModel.TmdbApiKey = "tmdb-key-123";
+
+        await viewModel.SaveTmdbApiKeyCommand.ExecuteAsync(null);
+
+        await _appSettingsStore.Received(1).SaveTmdbApiKeyAsync("tmdb-key-123", Arg.Any<CancellationToken>());
+        viewModel.TmdbStatusMessage.Should().Be("Clave de TMDB guardada.");
+    }
+
+    [Fact]
+    public async Task Should_ClearTmdbApiKey_When_SaveTmdbApiKeyIsInvokedWithEmptyKey()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        viewModel.TmdbApiKey = "   ";
+
+        await viewModel.SaveTmdbApiKeyCommand.ExecuteAsync(null);
+
+        await _appSettingsStore.Received(1).SaveTmdbApiKeyAsync(null, Arg.Any<CancellationToken>());
+        viewModel.TmdbStatusMessage.Should().Be("Clave de TMDB borrada.");
+    }
+
+    [Fact]
+    public async Task Should_ShowSpinner_When_EpgUrlIsSaved()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        var guide = new EpgGuide(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
+        // El guardado se retiene hasta que el test lo libera, para que
+        // la comprobación del spinner no dependa de una carrera.
+        var saveTcs = new TaskCompletionSource<Result>();
+        _epgService.SaveEpgUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(saveTcs.Task);
+        _epgService.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Result.Success<EpgGuide>(guide));
+        viewModel.EpgUrl = "https://example.test/epg.xml";
+
+        Task saving = viewModel.SaveEpgUrlCommand.ExecuteAsync(null);
+
+        // Guardar la URL y cargar la guía es trabajo pesado: el spinner
+        // está activo durante la descarga y se baja al terminar.
+        viewModel.IsBusy.Should().BeTrue();
+        saveTcs.SetResult(Result.Success());
+        await saving;
+        viewModel.IsBusy.Should().BeFalse();
+        viewModel.EpgStatusMessage.Should().Be("EPG actualizada.");
+    }
+
+    [Fact]
+    public async Task Should_ShowSpinner_When_EpgIsRefreshed()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        var guide = new EpgGuide(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
+        // El refresco se retiene hasta que el test lo libera, para que
+        // la comprobación del spinner no dependa de una carrera.
+        var refreshTcs = new TaskCompletionSource<Result<EpgGuide>>();
+        _epgService.RefreshAsync(Arg.Any<CancellationToken>()).Returns(refreshTcs.Task);
+
+        Task refreshing = viewModel.RefreshEpgCommand.ExecuteAsync(null);
+
+        viewModel.IsBusy.Should().BeTrue();
+        refreshTcs.SetResult(Result.Success<EpgGuide>(guide));
+        await refreshing;
+        viewModel.IsBusy.Should().BeFalse();
+        viewModel.EpgStatusMessage.Should().Be("EPG actualizada.");
     }
 
     [Fact]

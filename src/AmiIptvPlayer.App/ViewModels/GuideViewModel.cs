@@ -247,6 +247,25 @@ public sealed partial class GuideViewModel : ObservableObject
         }
     }
 
+    // Cambio de grupo: la parrilla se reconstruye con spinner (pauta
+    // 31). Antes se lanzaba sin IsBusy y la UI se quedaba quieta mientras
+    // se filtraban los canales y sus programas.
+    private async Task RebuildRowsWithSpinnerAsync(CancellationToken cancellationToken)
+    {
+        IsBusy = true;
+        try
+        {
+            // Cede una vez para que el spinner se pinte antes del trabajo
+            // pesado, igual que en LoadAsync.
+            await Task.Yield();
+            await BuildRowsAsync(cancellationToken);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     partial void OnSelectedGroupNameChanged(string value)
     {
         if (!_initialized)
@@ -254,7 +273,7 @@ public sealed partial class GuideViewModel : ObservableObject
             return;
         }
 
-        _ = SafeFireAndForget.RunAsync(BuildRowsAsync(CancellationToken.None), _logger);
+        _ = SafeFireAndForget.RunAsync(RebuildRowsWithSpinnerAsync(CancellationToken.None), _logger);
     }
 
     partial void OnHasSelectionChanged(bool value) => OnPropertyChanged(nameof(HasNoSelection));

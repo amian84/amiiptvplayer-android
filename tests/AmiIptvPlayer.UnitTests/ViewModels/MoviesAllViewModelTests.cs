@@ -91,12 +91,81 @@ public sealed class MoviesAllViewModelTests
         await viewModel.EnterAsync(TestContext.Current.CancellationToken);
 
         viewModel.SelectedMovieGroupName = "Comedia";
+        await viewModel.ApplyMovieFilterAsync(TestContext.Current.CancellationToken);
 
         viewModel.VisibleMovies.Select(item => item.Title).Should().ContainInOrder("banana", "Casa");
 
         viewModel.SelectedMovieGroupName = "Cine";
+        await viewModel.ApplyMovieFilterAsync(TestContext.Current.CancellationToken);
 
         viewModel.VisibleMovies.Select(item => item.Title).Should().ContainInOrder("Águila", "Zorro");
+    }
+
+    [Fact]
+    public async Task Should_FilterByTitleWithinAllMovies_When_Searching()
+    {
+        MoviesAllViewModel viewModel = CreateViewModel();
+        await viewModel.EnterAsync(TestContext.Current.CancellationToken);
+
+        viewModel.SearchText = "a";
+        await viewModel.ApplyMovieFilterAsync(TestContext.Current.CancellationToken);
+
+        // "a" casa con Águila, banana y Casa, sin distinguir mayúsculas
+        // ni tildes; "Zorro" queda fuera. Orden alfabético.
+        viewModel.VisibleMovies.Select(item => item.Title).Should().ContainInOrder("Águila", "banana", "Casa");
+        viewModel.HasNoMovies.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_FilterByTitleWithinSelectedGroup_When_Searching()
+    {
+        MoviesAllViewModel viewModel = CreateViewModel();
+        await viewModel.EnterAsync(TestContext.Current.CancellationToken);
+
+        viewModel.SelectedMovieGroupName = "Comedia";
+        viewModel.SearchText = "banana";
+        await viewModel.ApplyMovieFilterAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleMovies.Select(item => item.Title).Should().ContainSingle(title => title == "banana");
+
+        // La misma búsqueda en "Cine" no casa con ninguna película.
+        viewModel.SelectedMovieGroupName = "Cine";
+        await viewModel.ApplyMovieFilterAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleMovies.Should().BeEmpty();
+        viewModel.HasNoMovies.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_ShowNoMovies_When_SearchHasNoMatch()
+    {
+        MoviesAllViewModel viewModel = CreateViewModel();
+        await viewModel.EnterAsync(TestContext.Current.CancellationToken);
+
+        viewModel.SearchText = "sin-coincidencias";
+        await viewModel.ApplyMovieFilterAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleMovies.Should().BeEmpty();
+        viewModel.HasNoMovies.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Should_BuildMovieDetailRoute_When_MovieIsGiven()
+    {
+        var movie = new ChannelItemViewModel(
+            new Channel(
+                1,
+                "Zorro",
+                new Uri("https://example.test/zorro.mp4"),
+                null,
+                "Cine",
+                DomainContentKind.Movie,
+                null,
+                null),
+            Substitute.For<System.Windows.Input.ICommand>());
+
+        MovieDetailViewModel.MovieDetailRoute(movie).Should().Be(
+            "MovieDetailPage?movie=https%3A%2F%2Fexample.test%2Fzorro.mp4");
     }
 
     [Fact]

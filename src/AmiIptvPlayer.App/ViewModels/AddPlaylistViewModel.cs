@@ -62,19 +62,35 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     [RelayCommand]
     private async Task LoadSavedPlaylistsAsync(CancellationToken cancellationToken)
     {
+        // Cargar las listas deja la UI no responsiva si hay muchas:
+        // el spinner se activa y se cede una vez para que se pinte.
+        IsBusy = true;
         try
         {
-            IReadOnlyList<SavedPlaylist> saved = await _playlistStore.GetAllAsync(cancellationToken);
-            SavedPlaylists.Clear();
-            foreach (SavedPlaylist playlist in saved)
-            {
-                SavedPlaylists.Add(new SavedPlaylistItemViewModel(playlist, SetActiveCommand, DeleteCommand));
-            }
+            await Task.Yield();
+            await LoadSavedPlaylistsCoreAsync(cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             StatusMessage = "The saved playlists could not be loaded.";
             LogLoadSavedPlaylistsFailed(ex);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    // Carga sin tocar IsBusy: la usan SaveAndLoadAsync, SetActiveAsync y
+    // DeleteAsync, que ya gestionan el spinner del trabajo completo.
+    private async Task LoadSavedPlaylistsCoreAsync(CancellationToken cancellationToken)
+    {
+        IReadOnlyList<SavedPlaylist> saved = await _playlistStore.GetAllAsync(cancellationToken);
+        SavedPlaylist? active = await _playlistStore.GetActiveAsync(cancellationToken);
+        SavedPlaylists.Clear();
+        foreach (SavedPlaylist playlist in saved)
+        {
+            SavedPlaylists.Add(new SavedPlaylistItemViewModel(playlist, SetActiveCommand, DeleteCommand, playlist.Id == active?.Id));
         }
     }
 
@@ -96,6 +112,7 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         IsBusy = true;
         try
         {
+            await Task.Yield();
             var saved = new SavedPlaylist(
                 Guid.NewGuid().ToString("N"),
                 string.IsNullOrWhiteSpace(PlaylistName) ? uri.Host : PlaylistName,
@@ -116,7 +133,7 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
             await _playlistStore.SaveAsync(saved, cancellationToken);
             await _playlistStore.SetActiveAsync(saved.Id, cancellationToken);
 
-            await LoadSavedPlaylistsAsync(cancellationToken);
+            await LoadSavedPlaylistsCoreAsync(cancellationToken);
             await _channelsViewModel.ReloadAsync(cancellationToken);
             await Shell.Current.GoToAsync("//ChannelsPage");
         }
@@ -135,15 +152,26 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     private async Task SetActiveAsync(SavedPlaylist playlist, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(playlist);
+        // Activar otra lista la recarga (refresco) y la marca como
+        // activa: el spinner se activa y se cede una vez para que se
+        // pinte antes del trabajo pesado.
+        IsBusy = true;
         try
         {
+            await Task.Yield();
             await _playlistStore.SetActiveAsync(playlist.Id, cancellationToken);
+            await LoadSavedPlaylistsCoreAsync(cancellationToken);
+            await _channelsViewModel.ReloadAsync(cancellationToken);
             StatusMessage = $"Lista activa: {playlist.Name}.";
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             StatusMessage = "The playlist could not be activated.";
             LogSetActiveFailed(ex);
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 
@@ -154,7 +182,7 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         try
         {
             await _playlistStore.DeleteAsync(playlist.Id, cancellationToken);
-            await LoadSavedPlaylistsAsync(cancellationToken);
+            await LoadSavedPlaylistsCoreAsync(cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

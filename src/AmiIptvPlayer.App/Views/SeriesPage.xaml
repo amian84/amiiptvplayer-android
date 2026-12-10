@@ -4,10 +4,46 @@
              xmlns:models="clr-namespace:AmiIptvPlayer.Domain.Models;assembly=AmiIptvPlayer.Domain"
              xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
              x:Class="AmiIptvPlayer.App.Views.SeriesPage"
-             x:DataType="viewmodels:ChannelsViewModel"
+             x:DataType="viewmodels:SeriesListViewModel"
              Title="Series">
-  <Grid RowDefinitions="Auto,*,Auto,Auto" Padding="12" RowSpacing="8">
-    <VerticalStackLayout Grid.Row="0"
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Padding="12" RowSpacing="8">
+    <CollectionView Grid.Row="0"
+                    ItemsSource="{Binding SeriesGroupNames}"
+                    SelectedItem="{Binding SelectedSeriesGroupName}"
+                    SelectionMode="Single"
+                    HeightRequest="44">
+      <CollectionView.ItemsLayout>
+        <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+      </CollectionView.ItemsLayout>
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="x:String">
+          <Border WidthRequest="110"
+                  Padding="10,6"
+                  BackgroundColor="{DynamicResource CardBackgroundColor}"
+                  StrokeShape="RoundRectangle 20,20,20,20">
+            <VisualStateManager.VisualStateGroups>
+              <VisualStateGroup x:Name="CommonStates">
+                <VisualState x:Name="Normal" />
+                <VisualState x:Name="Selected">
+                  <VisualState.Setters>
+                    <Setter Property="BackgroundColor" Value="{DynamicResource AccentColor}" />
+                  </VisualState.Setters>
+                </VisualState>
+              </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+            <Label Text="{Binding .}"
+                   HorizontalOptions="Center"
+                   VerticalOptions="Center"
+                   LineBreakMode="TailTruncation"
+                   MaxLines="1" />
+          </Border>
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
+    <SearchBar Grid.Row="1"
+               Placeholder="Buscar series…"
+               Text="{Binding SearchText}" />
+    <VerticalStackLayout Grid.Row="2"
                          Spacing="8"
                          HorizontalOptions="Center"
                          IsVisible="{Binding IsBusy}">
@@ -16,8 +52,8 @@
              HorizontalOptions="Center"
              TextColor="{DynamicResource SecondaryTextColor}" />
     </VerticalStackLayout>
-    <CollectionView Grid.Row="1"
-                    ItemsSource="{Binding SeriesGroups}"
+    <CollectionView Grid.Row="3"
+                    ItemsSource="{Binding FilteredSeriesGroups}"
                     SelectedItem="{Binding SelectedSeriesGroup}"
                     SelectionMode="Single">
       <CollectionView.ItemTemplate>
@@ -56,11 +92,11 @@
         </DataTemplate>
       </CollectionView.ItemTemplate>
     </CollectionView>
-    <Label Grid.Row="2"
+    <Label Grid.Row="4"
            Text="Sin series en esta lista. Las carátulas y los nombres son los que trae la lista M3U; sin TMDB no hay valoraciones ni géneros."
            IsVisible="{Binding HasNoSeriesGroups}"
            TextColor="{DynamicResource SecondaryTextColor}"
            FontSize="12" />
-    <Label Grid.Row="3" Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
+    <Label Grid.Row="5" Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
   </Grid>
 </ContentPage>

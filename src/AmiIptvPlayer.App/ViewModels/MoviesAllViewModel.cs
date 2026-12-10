@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using AmiIptvPlayer.App.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -6,10 +7,14 @@ using Microsoft.Extensions.Logging;
 namespace AmiIptvPlayer.App.ViewModels;
 
 // «Ver todo» de Cine: todas las películas en lista para ir bajando,
-// con póster y título, un Picker de grupo arriba ("Todos" primero) y
-// paginación dinámica de 20 en 20, como Canales. Reutiliza el filtrado
-// y el orden de ChannelsViewModel (GetMoviesSorted): no duplica la
-// lógica de filtrado ni de ordenación, solo pagina su resultado.
+// con póster y título, un slide horizontal de grupos arriba ("Todos"
+// primero, como en Inicio), una lupa para buscar solo dentro de las
+// películas (dentro del grupo marcado, si hay uno) y paginación
+// dinámica de 20 en 20, como Canales. Reutiliza el filtrado y el orden
+// de ChannelsViewModel (GetMoviesSorted): no duplica la lógica de
+// filtrado ni de ordenación, solo pagina su resultado y aplica la
+// búsqueda. Al tocar una película se abre su ficha (MovieDetailPage),
+// no el popup de EPG.
 public sealed partial class MoviesAllViewModel : ObservableObject
 {
     private readonly ChannelsViewModel _channelsViewModel;
@@ -33,6 +38,16 @@ public sealed partial class MoviesAllViewModel : ObservableObject
     [ObservableProperty]
     private string _selectedMovieGroupName = ChannelsViewModel.AllGroupsLabel;
 
+    // Búsqueda solo dentro de las películas; si hay un grupo marcado,
+    // la búsqueda es dentro de ese grupo.
+    [ObservableProperty]
+    private string _searchText = string.Empty;
+
+    // Película tocada en la lista: abre su ficha. Se resetea al
+    // navegar, como SelectedSeriesGroup en ChannelsViewModel.
+    [ObservableProperty]
+    private ChannelItemViewModel? _selectedMovie;
+
     [ObservableProperty]
     private bool _isBusy;
 
@@ -55,7 +70,7 @@ public sealed partial class MoviesAllViewModel : ObservableObject
             await Task.Yield();
             await _channelsViewModel.InitializeAsync(cancellationToken);
             RebuildMovieGroups();
-            ApplyMovieFilter();
+            await ApplyMovieFilterAsync(cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -102,12 +117,37 @@ public sealed partial class MoviesAllViewModel : ObservableObject
         }
     }
 
+    // Reaplica el filtro con spinner: se activa y se cede una vez para
+    // que se pinte antes del trabajo pesado (ordenar todas las
+    // películas), también al cambiar de grupo o de búsqueda (pauta 31).
+    // Público para que los tests puedan esperar a que termine el
+    // filtrado lanzado desde los cambios de propiedad.
+    public async Task ApplyMovieFilterAsync(CancellationToken cancellationToken = default)
+    {
+        IsBusy = true;
+        try
+        {
+            await Task.Yield();
+            ApplyMovieFilter();
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     private void ApplyMovieFilter()
     {
         string? group = SelectedMovieGroupName == ChannelsViewModel.AllGroupsLabel
             ? null
             : SelectedMovieGroupName;
-        _filteredMovies = _channelsViewModel.GetMoviesSorted(group).ToList();
+        IEnumerable<ChannelItemViewModel> query = _channelsViewModel.GetMoviesSorted(group);
+        if (!string.IsNullOrWhiteSpace(SearchText))
+        {
+            query = query.Where(item => item.Title.Contains(SearchText, StringComparison.OrdinalIgnoreCase));
+        }
+
+        _filteredMovies = query.ToList();
         _visibleMovieCount = Math.Min(ChannelsViewModel.VisiblePageSize, _filteredMovies.Count);
         VisibleMovies.Clear();
         foreach (ChannelItemViewModel item in _filteredMovies.Take(_visibleMovieCount))
@@ -118,7 +158,31 @@ public sealed partial class MoviesAllViewModel : ObservableObject
         HasNoMovies = _filteredMovies.Count == 0;
     }
 
-    partial void OnSelectedMovieGroupNameChanged(string value) => ApplyMovieFilter();
+    partial void OnSelectedMovieGroupNameChanged(string value) =>
+        _ = SafeFireAndForget.RunAsync(ApplyMovieFilterAsync(), _logger);
+
+    partial void OnSearchTextChanged(string value) =>
+        _ = SafeFireAndForget.RunAsync(ApplyMovieFilterAsync(), _logger);
+
+    partial void OnSelectedMovieChanged(ChannelItemViewModel? value)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        SelectedMovie = null;
+        _ = SafeFireAndForget.RunAsync(NavigateToMovieDetailAsync(value), _logger);
+    }
+
+    // Ruta a la ficha de la película. Se prueba sin navegar:
+    // Shell.Current no existe en los tests. La ruta va por nombre,
+    // nunca por tipo de página.
+    private static async Task NavigateToMovieDetailAsync(ChannelItemViewModel movie)
+    {
+        ArgumentNullException.ThrowIfNull(movie);
+        await Shell.Current.GoToAsync(MovieDetailViewModel.MovieDetailRoute(movie));
+    }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the movies list.")]
     private partial void LogLoadFailed(Exception exception);

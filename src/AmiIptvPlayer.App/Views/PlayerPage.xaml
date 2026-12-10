@@ -18,6 +18,13 @@
                           ShouldAutoPlay="True"
                           ShouldShowPlaybackControls="True"
                           Aspect="AspectFit" />
+    <!-- Spinner mientras ExoPlayer almacena en búfer: se apaga cuando el
+         stream abre (MediaOpened) o falla (MediaFailed), nunca se queda
+         girando (pauta 31). -->
+    <ActivityIndicator IsRunning="{Binding IsBusy}"
+                       IsVisible="{Binding IsBusy}"
+                       VerticalOptions="Center"
+                       HorizontalOptions="Center" />
     <Label Text="{Binding ErrorMessage}"
            IsVisible="{Binding HasError}"
            TextColor="{DynamicResource LiveBadgeColor}"
