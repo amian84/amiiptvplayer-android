@@ -1,14 +1,18 @@
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.App.Views;
+using AmiIptvPlayer.App.Views.Controls;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Domain.Results;
 using AmiIptvPlayer.Infrastructure.DependencyInjection;
-using CommunityToolkit.Maui;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+
+#if ANDROID
+using AmiIptvPlayer.App.Platforms.Android.Handlers;
+#endif
 
 namespace AmiIptvPlayer.App;
 
@@ -19,12 +23,19 @@ public static class MauiProgram
         MauiAppBuilder builder = MauiApp.CreateBuilder();
         builder
             .UseMauiApp<App>()
-            // Sin servicio en primer plano de Android: con true el
-            // MediaElement publica la notificación «Ami IPTV se está
-            // ejecutando» (sesión multimedia de ExoPlayer) aunque no
-            // suene nada. Decisión de David (pauta 21): que no aparezca
-            // en ningún caso, ni reproduciendo ni en pausa.
-            .UseMauiCommunityToolkitMediaElement(false);
+#if ANDROID
+            // Reproductor propio (pauta 50): ExoPlayer con la extensión
+            // FFmpeg, en vez del MediaElement del toolkit, que no deja
+            // inyectar renderers. Sin el toolkit tampoco hay servicio en
+            // primer plano de Android, así que nunca aparece la
+            // notificación «Ami IPTV se está ejecutando» (decisión de
+            // David, pauta 21: eliminada del todo).
+            .ConfigureMauiHandlers(handlers =>
+            {
+                handlers.AddHandler<ExoPlayerView, ExoPlayerViewHandler>();
+            })
+#endif
+            ;
 
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure();

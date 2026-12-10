@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+             xmlns:controls="clr-namespace:AmiIptvPlayer.App.Views.Controls"
              xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
              x:Class="AmiIptvPlayer.App.Views.PlayerPage"
              x:DataType="viewmodels:PlayerViewModel"
@@ -13,11 +13,11 @@
        sistema en MainActivity.SetPlayerFullscreen. Solo se superpone el
        mensaje de error, y solo cuando lo hay. -->
   <Grid>
-    <toolkit:MediaElement x:Name="PlayerElement"
-                          Source="{Binding CurrentSource}"
-                          ShouldAutoPlay="True"
-                          ShouldShowPlaybackControls="True"
-                          Aspect="AspectFit" />
+    <controls:ExoPlayerView x:Name="PlayerElement"
+                            Source="{Binding CurrentSource}"
+                            ShouldAutoPlay="True"
+                            ShouldShowPlaybackControls="True"
+                            Aspect="AspectFit" />
     <!-- Spinner mientras ExoPlayer almacena en búfer: se apaga cuando el
          stream abre (MediaOpened) o falla (MediaFailed), nunca se queda
          girando (pauta 31). -->

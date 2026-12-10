@@ -6,8 +6,11 @@
   <ItemGroup>
     <PackageVersion Include="AmiIptvParser" Version="1.0.0" />
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
-    <PackageVersion Include="CommunityToolkit.Maui.MediaElement" Version="10.0.0" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageVersion Include="Xamarin.AndroidX.Media3.Common" Version="1.8.0" />
+    <PackageVersion Include="Xamarin.AndroidX.Media3.Decoder" Version="1.8.0" />
+    <PackageVersion Include="Xamarin.AndroidX.Media3.ExoPlayer" Version="1.8.0" />
+    <PackageVersion Include="Xamarin.AndroidX.Media3.UI" Version="1.8.0" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />

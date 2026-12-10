@@ -27,10 +27,18 @@
   <ItemGroup>
     <ProjectReference Include="..\AmiIptvPlayer.Application\AmiIptvPlayer.Application.csproj" />
     <ProjectReference Include="..\AmiIptvPlayer.Infrastructure\AmiIptvPlayer.Infrastructure.csproj" />
+    <!-- Binding de la extensión FFmpeg de Media3 (Jellyfin, GPL-3.0):
+         el AAR se empaqueta en el APK y DefaultRenderersFactory lo carga
+         por reflexión; sin esta referencia el AAR no llegaría a la app. -->
+    <ProjectReference Include="..\AmiIptvPlayer.Media3.Ffmpeg\AmiIptvPlayer.Media3.Ffmpeg.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="CommunityToolkit.Maui.MediaElement" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Microsoft.Maui.Controls" />
+    <!-- Media3 para el ExoPlayerView propio (pauta 50): el reproductor
+         y su PlayerView. Las versiones (1.8.0) las fija
+         Directory.Packages.props. -->
+    <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.UI" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,6 @@
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
-using CommunityToolkit.Maui.Core;
+using AmiIptvPlayer.App.Views.Controls;
 using Microsoft.Extensions.Logging;
 
 namespace AmiIptvPlayer.App.Views;
@@ -31,7 +31,7 @@ public sealed partial class HomePage : ContentPage
     // El stream en línea no se pudo cargar o decodificar: mismo mensaje
     // en español que en el reproductor a pantalla completa. El detalle
     // técnico solo va a logs.
-    private void OnInlineMediaFailed(object? sender, MediaFailedEventArgs e)
+    private void OnInlineMediaFailed(object? sender, ExoPlayerMediaFailedEventArgs e)
     {
         _viewModel.ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
         LogInlinePlaybackFailed(e.ErrorMessage ?? "Unknown playback failure.");

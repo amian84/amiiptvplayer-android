@@ -5,7 +5,17 @@
 - .NET 10, C# con `Nullable` activado y avisos como errores.
 - .NET MAUI 10, solo Android en la v1 (`net10.0-android`).
 - AmiIptvParser 1.0.0 (NuGet) para listas M3U/M3U8.
-- `CommunityToolkit.Maui.MediaElement` para reproducir HLS con ExoPlayer.
+- Reproductor propio `ExoPlayerView` (pauta 50): `View` MAUI +
+  `ViewHandler` en `Platforms/Android` que construye ExoPlayer
+  (Media3 1.8.0) a mano con `DefaultRenderersFactory` en
+  `EXTENSION_RENDERER_MODE_ON`, así la extensión FFmpeg del AAR de
+  Jellyfin (`org.jellyfin.media3:media3-ffmpeg-decoder` 1.8.0+1,
+  proyecto `AmiIptvPlayer.Media3.Ffmpeg`, Android Binding Library
+  con `AndroidMavenLibrary`) aporta decodificadores software de
+  audio (AC-3/E-AC-3). La app distribuida es GPL-3.0 por ese AAR
+  (decisión de David del 2026-12-10; aviso en «Acerca de» de
+  Ajustes). El `MediaElement` del toolkit se eliminó del todo
+  (tampoco hay servicio en primer plano ni notificación).
 
 ## Reglas (Bundleport .NET)
 
@@ -164,18 +174,19 @@
   el reproductor y vuelven a la sección de origen, haya una o dos
   `PlayerPage` apiladas. El botón de los controles sí se engancha:
   `PlayerPage` suscribe `PlayerView.FullscreenButtonClick` (evento
-  público de `AndroidX.Media3.UI.PlayerView`) buscando el `PlayerView`
-  en la jerarquía del `MediaElement` (`CoordinatorLayout > RelativeLayout
-  > PlayerView` en el toolkit 10.0.0); si no se encuentra, queda un
-  warning en logs y la salida sigue siendo el atrás del sistema. La
-  pausa y la restauración las hace `OnDisappearing` al salir; el canal se
-  conserva en el coordinador (pauta 14). Al salir, `OnDisappearing` hace
-  `Stop()` del `MediaElement` y `StopFullscreen()` (→ `StopAll()` del
+  público de `AndroidX.Media3.UI.PlayerView`) sobre la vista de
+  plataforma del manejador del `ExoPlayerView` (antes había que
+  buscarlo en la jerarquía del `MediaElement` del toolkit); si no se
+  encuentra, queda un warning en logs y la salida sigue siendo el
+  atrás del sistema. La pausa y la restauración las hace
+  `OnDisappearing` al salir; el canal se conserva en el coordinador
+  (pauta 14). Al salir, `OnDisappearing` hace `Stop()` del
+  `ExoPlayerView` y `StopFullscreen()` (→ `StopAll()` del
   coordinador, que vacía la fuente y conserva el canal para reanudar):
   sin esto, al volver desde la Guía la página sacada de la pila podía
   seguir sonando y al ir a Inicio sonaba dos veces (pauta 45). Toda la
   reproducción desde la Guía pasa por el mismo coordinador. Si el
-  reproductor falla (`MediaElement.MediaFailed`), `PlayerPage` avisa a
+  reproductor falla (`ExoPlayerView.MediaFailed`), `PlayerPage` avisa a
   `PlayerViewModel` (`ReportPlaybackFailure`): se muestra un mensaje de
   error claro en español en la página (el detalle técnico solo va a
   logs) en vez de quedarse en negro; `MediaOpened` limpia el error y
@@ -190,26 +201,25 @@
   bien en línea o a pantalla completa, porque antes un solo fallo
   transitorio lo dejaba fijo para siempre (pauta 37). El reproductor en
   línea de Inicio también escucha `MediaFailed`/`MediaOpened`
-  (`HomePage.xaml.cs`) con el mismo mensaje y limpieza. Diagnóstico
-  M+: el `MediaElement` usa ExoPlayer (Media3) y no expone API para
-  forzar decodificación por software; Media3 no trae decodificador
-  software de AC-3/E-AC-3 ni la extensión FFmpeg, así que si un stream
-  M+ es HEVC + AC-3 y el dispositivo no tiene decodificador hardware,
-  el fallo se muestra con ese mensaje; empaquetar FFmpeg queda fuera de
-  alcance. Matiz confirmado (pauta 44a): cuando no hay decodificador de
-  audio, ExoPlayer descarta silenciosamente la pista de audio sin
-  error: el vídeo reproduce sin sonido y NO se dispara `MediaFailed`,
-  así que la app no tiene ninguna señal detectable del fallo; la única
-  solución real sería la extensión FFmpeg o transcodificar en el
-  servidor.
-  Sin servicio en primer plano de Android: `MauiProgram` llama a
-  `UseMauiCommunityToolkitMediaElement(false)` para que el MediaElement
-  no publique nunca la notificación «Ami IPTV se está ejecutando»
-  (decisión de David, pauta 21: eliminada del todo, ni reproduciendo ni
-  en pausa). Con `true`, el toolkit arranca un servicio en primer plano
-  con sesión multimedia de ExoPlayer al crear el reproductor y la
-  notificación aparece aunque no suene nada; no hay servicio propio en
-  primer plano ni `MediaSession` en el código de la app.
+  (`HomePage.xaml.cs`) con el mismo mensaje y limpieza. M+ y códecs
+  (pauta 50): el `ExoPlayerView` construye el ExoPlayer con la
+  extensión FFmpeg activada, así que los streams HEVC + AC-3/E-AC-3
+  se decodifican por software aunque el dispositivo no tenga
+  decodificador hardware; al abrir el stream el manejador registra en
+  el log de depuración el tipo MIME de la pista de audio
+  (`Format.SampleMimeType`) y avisa si ninguna queda seleccionada
+  (pista descartada por falta de decodificador, el caso «vídeo sin
+  sonido» de la pauta 44a). La fuente de los ViewModels es la URL del
+  stream como `string`, nunca un `MediaSource`: asignarla no lanza y
+  la cadena síncrona `PlaybackChanged` no puede reventar con el
+  `NullReferenceException` del primer play a pantalla completa
+  (pauta 52, antes `MediaSource.FromUri` del toolkit).
+  Sin servicio en primer plano de Android: al no usar ya el
+  `MediaElement` del toolkit, nada arranca un servicio en primer plano
+  con sesión multimedia de ExoPlayer y la notificación «Ami IPTV se
+  está ejecutando» no aparece nunca (decisión de David, pauta 21:
+  eliminada del todo, ni reproduciendo ni en pausa). No hay servicio
+  propio en primer plano ni `MediaSession` en el código de la app.
 - Reproducción única (`IPlaybackCoordinator` / `PlaybackCoordinator`,
   singleton en `Services`): un solo canal suena a la vez; reproducir en
   un reproductor para el otro (en línea de Inicio o pantalla completa).
@@ -221,14 +231,14 @@
   segundo `Play` del mismo canal en el mismo reproductor mientras ya
   suena no emite `PlaybackChanged` (sin reinicio ni doble reproducción);
   cambiar de reproductor con el mismo canal sí emite el cambio y solo
-  queda activo el nuevo. Los dos `MediaElement` (en línea y pantalla
+  queda activo el nuevo. Los dos `ExoPlayerView` (en línea y pantalla
   completa) se vacían por el evento del coordinador cuando el otro toma
   el relevo, así que nunca hay dos fuentes activas a la vez. Además hay
   guard de reentrada contra doble navegación: `SelectChannelAsync` en
   `ChannelsViewModel` y `PlaySelectedAsync` en `GuideViewModel` ignoran
   un segundo toque mientras se navega al reproductor (`_navigatingToPlayer`,
   se libera en `finally`); sin él, dos `GoToAsync("PlayerPage")` seguidos
-  apilan dos `PlayerPage` (transient, cada una con su `MediaElement`) y
+  apilan dos `PlayerPage` (transient, cada una con su `ExoPlayerView`) y
   suenan las dos a la vez.
 - Ajustes: sin botón «Cuenta Xtream» (eliminado); campo «Clave API de TMDB
   (opcional)» con guardado por botón (`IAppSettingsStore`, clave
@@ -300,11 +310,30 @@
   reproducción (play/pausa/reanudar/stop del coordinador, play en línea
   y a pantalla completa, MediaFailed con su detalle y MediaOpened),
   cambio de sección (Inicio/Canales/Favoritos/Cine/Series),
-  activación y guardado de listas, y filtro de adultos. Los ViewModels
+  activación y guardado de listas, y filtro de adultos. Las líneas de
+  error con excepción incluyen también el stack trace (pauta 52: sin
+  él no se podía localizar el nulo del primer play). Los ViewModels
   y servicios que no reciben un `ILogService` real usan
   `NullLogService.Instance` (parámetro opcional en `PlayerViewModel`,
   `PlaybackCoordinator` y `AddPlaylistViewModel`; parámetro obligatorio
   en los records de dependencias y en `StartupViewModel`/`EpgService`).
+- Binding FFmpeg (pauta 50): el proyecto
+  `src/AmiIptvPlayer.Media3.Ffmpeg` es una Android Binding Library con
+  `AndroidMavenLibrary` para `org.jellyfin.media3:media3-ffmpeg-decoder`
+  1.8.0+1 (se descarga de Maven Central al compilar, sin binarios en
+  el repo). Peculiaridades: la gestión central de paquetes está
+  desactivada solo en ese proyecto (`ManagePackageVersionsCentrally`
+  a false), porque la verificación de dependencias Java del SDK
+  (`_VerifyJavaDependencies`) lee el metadato `Version` del
+  `PackageReference` y con gestión central llega vacío (XAJDV7004);
+  `Transforms/Metadata.xml` quita todo el paquete
+  `androidx.media3.decoder.ffmpeg` de la generación de bindings
+  (el generador no puede compilarlo: `FfmpegAudioDecoder` no es
+  público en Java y `FfmpegAudioRenderer` quedaba sin implementar los
+  abstractos; las clases Java y las `.so` se empaquetan igual, y
+  `DefaultRenderersFactory` las carga por reflexión). El build del
+  binding avisa `BG8601: No '<package>' elements found`, esperado al
+  quitar el paquete entero; no es un error.
 - Pósters de Cine: las carátulas se cargan con `UriImageSource` en caché
   (`CachedImageSourceConverter`: `CachingEnabled=true`, `CacheValidity`
   30 días) y el marco usa `CardBackgroundColor` como placeholder en vez

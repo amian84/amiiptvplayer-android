@@ -5,7 +5,6 @@ using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Domain.Models;
 using AwesomeAssertions;
-using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
@@ -39,8 +38,6 @@ public sealed class GuidePlaybackTests
         null);
 
     private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
-
-    private static Uri? SourceUri(MediaSource? source) => (source as UriMediaSource)?.Uri;
 
     private static EpgGuide LiveGuide()
     {
@@ -241,7 +238,7 @@ public sealed class GuidePlaybackTests
         setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
         setup.Coordinator.IsPlaying.Should().BeTrue();
         setup.Player.CurrentSource.Should().BeNull();
-        SourceUri(setup.Channels.InlineSource).Should().Be(XxxUri);
+        setup.Channels.InlineSource.Should().Be(XxxUri.AbsoluteUri);
         setup.Channels.InlineChannel.Should().Be(played);
     }
 
@@ -258,7 +255,7 @@ public sealed class GuidePlaybackTests
 
         resumed.Should().BeTrue();
         setup.Player.CurrentChannel.Should().Be(played);
-        SourceUri(setup.Player.CurrentSource).Should().Be(XxxUri);
+        setup.Player.CurrentSource.Should().Be(XxxUri.AbsoluteUri);
         setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
         setup.Coordinator.IsPlaying.Should().BeTrue();
     }

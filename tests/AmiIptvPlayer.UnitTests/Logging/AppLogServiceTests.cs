@@ -75,6 +75,29 @@ public sealed class AppLogServiceTests : IDisposable
         content.Should().Contain("[ERROR] [Reproducción] Fallo. | InvalidOperationException: boom");
     }
 
+    // Pauta 52: sin el stack trace, el NullReferenceException del
+    // primer play a pantalla completa solo dejaba tipo y mensaje y no
+    // se podía localizar; ahora la línea trae el rastro completo.
+    [Fact]
+    public void Should_IncludeStackTrace_When_ExceptionHasOne()
+    {
+        AppLogService service = CreateService();
+        service.SetEnabled(true);
+
+        try
+        {
+            throw new InvalidOperationException("boom");
+        }
+        catch (InvalidOperationException ex)
+        {
+            service.LogError("Reproducción", "Fallo.", ex);
+        }
+
+        string content = File.ReadAllText(LogPath);
+        content.Should().Contain("[ERROR] [Reproducción] Fallo. | InvalidOperationException: boom | Stack: ");
+        content.Should().Contain("AppLogServiceTests");
+    }
+
     [Fact]
     public void Should_RedactUrls_When_MessageContainsCredentials()
     {

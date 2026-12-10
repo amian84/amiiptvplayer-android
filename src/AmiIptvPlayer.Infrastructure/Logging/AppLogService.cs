@@ -103,7 +103,10 @@ public sealed class AppLogService : ILogService
     }
 
     // Una línea por evento: los saltos de línea del mensaje o de la
-    // excepción se convierten en espacios para no romper el formato.
+    // excepción se convierten en espacios para no romper el formato. La
+    // excepción trae también su stack trace (pauta 52): sin él, el
+    // NullReferenceException del primer play a pantalla completa solo
+    // decía el tipo y el mensaje y no se podía localizar.
     private string FormatLine(string level, string tag, string message, Exception? exception)
     {
         string timestamp = _timeProvider.GetLocalNow().ToString("yyyy-MM-dd HH:mm:ss.fff zzz", CultureInfo.InvariantCulture);
@@ -111,6 +114,10 @@ public sealed class AppLogService : ILogService
         if (exception is not null)
         {
             text += " | " + exception.GetType().Name + ": " + RedactUrls(SingleLine(exception.Message));
+            if (!string.IsNullOrWhiteSpace(exception.StackTrace))
+            {
+                text += " | Stack: " + RedactUrls(SingleLine(exception.StackTrace));
+            }
         }
 
         return $"{timestamp} [{level}] [{tag}] {text}";

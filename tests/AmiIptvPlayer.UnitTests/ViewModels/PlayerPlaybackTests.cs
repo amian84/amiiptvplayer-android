@@ -5,7 +5,6 @@ using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Domain.Models;
 using AwesomeAssertions;
-using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
@@ -31,8 +30,6 @@ public sealed class PlayerPlaybackTests
         null);
 
     private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
-
-    private static Uri? SourceUri(MediaSource? source) => (source as UriMediaSource)?.Uri;
 
     private static (ChannelsViewModel ViewModel, PlayerViewModel Player, PlaybackCoordinator Coordinator) CreatePlayback()
     {
@@ -96,7 +93,7 @@ public sealed class PlayerPlaybackTests
 
         viewModel.InlineSource.Should().BeNull();
         viewModel.InlineChannel.Should().BeNull();
-        SourceUri(player.CurrentSource).Should().Be(SportUri);
+        player.CurrentSource.Should().Be(SportUri.AbsoluteUri);
         coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
     }
 
@@ -112,7 +109,7 @@ public sealed class PlayerPlaybackTests
         viewModel.PlayInlineCommand.Execute(inline);
 
         player.CurrentSource.Should().BeNull();
-        SourceUri(viewModel.InlineSource).Should().Be(SportUri);
+        viewModel.InlineSource.Should().Be(SportUri.AbsoluteUri);
         coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
     }
 
@@ -128,7 +125,7 @@ public sealed class PlayerPlaybackTests
         await player.PlayChannelAsync(second, TestContext.Current.CancellationToken);
 
         player.CurrentChannel.Should().Be(second);
-        SourceUri(player.CurrentSource).Should().Be(SportUri);
+        player.CurrentSource.Should().Be(SportUri.AbsoluteUri);
     }
 
     [Fact]
@@ -143,7 +140,7 @@ public sealed class PlayerPlaybackTests
         viewModel.PlayInlineCommand.Execute(second);
 
         viewModel.InlineChannel.Should().Be(second);
-        SourceUri(viewModel.InlineSource).Should().Be(SportUri);
+        viewModel.InlineSource.Should().Be(SportUri.AbsoluteUri);
     }
 
     [Fact]
@@ -159,7 +156,7 @@ public sealed class PlayerPlaybackTests
         await viewModel.PlayInlineFullscreenCommand.ExecuteAsync(null);
 
         viewModel.InlineSource.Should().BeNull();
-        SourceUri(player.CurrentSource).Should().Be(NewsUri);
+        player.CurrentSource.Should().Be(NewsUri.AbsoluteUri);
     }
 
     [Fact]
@@ -175,7 +172,7 @@ public sealed class PlayerPlaybackTests
         coordinator.IsPlaying.Should().BeFalse();
         coordinator.CurrentChannel.Should().Be(channel);
         viewModel.InlineChannel.Should().Be(channel);
-        SourceUri(viewModel.InlineSource).Should().Be(NewsUri);
+        viewModel.InlineSource.Should().Be(NewsUri.AbsoluteUri);
     }
 
     [Fact]
@@ -191,7 +188,7 @@ public sealed class PlayerPlaybackTests
 
         resumed.Should().BeTrue();
         viewModel.InlineChannel.Should().Be(channel);
-        SourceUri(viewModel.InlineSource).Should().Be(NewsUri);
+        viewModel.InlineSource.Should().Be(NewsUri.AbsoluteUri);
     }
 
     [Fact]
@@ -218,7 +215,7 @@ public sealed class PlayerPlaybackTests
 
         resumed.Should().BeTrue();
         player.CurrentChannel.Should().Be(channel);
-        SourceUri(player.CurrentSource).Should().Be(NewsUri);
+        player.CurrentSource.Should().Be(NewsUri.AbsoluteUri);
     }
 
     [Fact]
@@ -269,7 +266,7 @@ public sealed class PlayerPlaybackTests
 
         resumed.Should().BeTrue();
         viewModel.InlineChannel.Should().Be(channel);
-        SourceUri(viewModel.InlineSource).Should().Be(NewsUri);
+        viewModel.InlineSource.Should().Be(NewsUri.AbsoluteUri);
     }
 
     // Pauta 23 (singleton a nivel de ViewModel): reproducir en Canales
@@ -293,7 +290,7 @@ public sealed class PlayerPlaybackTests
         coordinator.CurrentChannel.Should().Be(channel);
         coordinator.IsPlaying.Should().BeTrue();
         player.CurrentSource.Should().BeNull();
-        SourceUri(viewModel.InlineSource).Should().Be(NewsUri);
+        viewModel.InlineSource.Should().Be(NewsUri.AbsoluteUri);
     }
 
     // Pauta 23: doble toque en el mismo canal de Inicio no duplica la
@@ -314,7 +311,7 @@ public sealed class PlayerPlaybackTests
         raised.Should().Be(1);
         coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
         coordinator.CurrentChannel.Should().Be(channel);
-        SourceUri(viewModel.InlineSource).Should().Be(NewsUri);
+        viewModel.InlineSource.Should().Be(NewsUri.AbsoluteUri);
     }
 
     // Pauta 23: salir de Inicio (pausa) y volver (reanudar) no duplica
@@ -338,7 +335,7 @@ public sealed class PlayerPlaybackTests
         coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
         coordinator.CurrentChannel.Should().Be(channel);
         player.CurrentSource.Should().BeNull();
-        SourceUri(viewModel.InlineSource).Should().Be(NewsUri);
+        viewModel.InlineSource.Should().Be(NewsUri.AbsoluteUri);
     }
 
     // Pauta 26: cuando ExoPlayer falla (p. ej. códec sin decodificador

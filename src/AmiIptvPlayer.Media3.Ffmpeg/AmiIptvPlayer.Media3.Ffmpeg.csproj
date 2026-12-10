@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <RootNamespace>AmiIptvPlayer.Media3.Ffmpeg</RootNamespace>
+    <AssemblyName>AmiIptvPlayer.Media3.Ffmpeg</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Sin código C# propio: solo el binding del AAR de Jellyfin, que
+         aporta las clases Java de la extensión FFmpeg de Media3
+         (FfmpegAudioRenderer, FfmpegLibrary) y sus .so nativos. El
+         AAR se descarga de Maven Central en tiempo de compilación, así
+         que ningún binario queda en el repo. -->
+    <!-- La gestión central de paquetes está desactivada solo en este
+         proyecto: la verificación de dependencias Java del SDK
+         (_VerifyJavaDependencies / XAJDV7004) lee el metadato Version
+         del PackageReference y con gestión central ese metadato llega
+         vacío y el build revienta; con Version explícita funciona.
+         Las versiones son las mismas que fija Directory.Packages.props
+         para el resto de la app (Media3 1.8.0). -->
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <AndroidMavenLibrary Include="org.jellyfin.media3:media3-ffmpeg-decoder" Version="1.8.0+1" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- El AAR depende de media3-decoder y media3-exoplayer 1.8.0
+         (misma versión que fija el resto de la app). La versión va
+         explícita aquí (no en Directory.Packages.props) porque la
+         verificación de dependencias Java del SDK
+         (_VerifyJavaDependencies / XAJDV7004) lee el metadato Version
+         del PackageReference y con gestión central de paquetes ese
+         metadato llega vacío y el build revienta; VersionOverride no
+         lo rellena. La versión es la misma que fija el resto de la app. -->
+    <PackageReference Include="Xamarin.AndroidX.Media3.Decoder" Version="1.8.0" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer" Version="1.8.0" />
+  </ItemGroup>
+</Project>

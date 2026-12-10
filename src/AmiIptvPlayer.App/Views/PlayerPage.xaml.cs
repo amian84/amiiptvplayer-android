@@ -1,6 +1,6 @@
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
-using CommunityToolkit.Maui.Core;
+using AmiIptvPlayer.App.Views.Controls;
 using Microsoft.Extensions.Logging;
 
 #if ANDROID
@@ -18,7 +18,7 @@ public sealed partial class PlayerPage : ContentPage
     private bool _exiting;
 
 #if ANDROID
-    // PlayerView de ExoPlayer dentro del MediaElement, para enganchar su
+    // PlayerView de ExoPlayer del ExoPlayerView, para enganchar su
     // botón de pantalla completa (ver HookFullscreenButton).
     private PlayerView? _playerView;
     private bool _fullscreenHooked;
@@ -41,7 +41,7 @@ public sealed partial class PlayerPage : ContentPage
 
     // El stream no se pudo cargar o decodificar: el ViewModel muestra el
     // mensaje en la página y apaga el spinner.
-    private void OnMediaFailed(object? sender, MediaFailedEventArgs e) =>
+    private void OnMediaFailed(object? sender, ExoPlayerMediaFailedEventArgs e) =>
         _viewModel.ReportPlaybackFailure(e.ErrorMessage);
 
     // El stream abrió: se apaga el spinner y se limpia cualquier error
@@ -89,7 +89,7 @@ public sealed partial class PlayerPage : ContentPage
         // Al salir del reproductor se para de verdad (pauta 45): Stop
         // del elemento nativo y StopAll del coordinador, que además vacía
         // la fuente del ViewModel. Solo pausar conservaba la fuente y un
-        // cambio posterior de fuente podía reactivar el MediaElement de
+        // cambio posterior de fuente podía reactivar el reproductor de
         // una página ya sacada de la pila, dejando el audio sonando al
         // volver a Guía o al ir a Inicio. El canal se conserva en el
         // coordinador para reanudarlo al volver a una vista con
@@ -112,20 +112,19 @@ public sealed partial class PlayerPage : ContentPage
     }
 
 #if ANDROID
-    // Botón de pantalla completa de los controles del propio MediaElement:
-    // el toolkit lo gestiona en privado (MauiMediaElement, sin evento
-    // público) y solo reparenta la vista del reproductor dentro de la
-    // ventana; en esta app, que ya es a pantalla completa, salir con ese
-    // botón no cambiaba nada visible y el usuario seguía en el
-    // reproductor (pauta 27). Se engancha el evento público del
-    // PlayerView de ExoPlayer que el toolkit también escucha
-    // (PlayerView.FullscreenButtonClick, con isFullscreen en P0): al
-    // salir (false) se cierra la página como con el botón atrás; al
-    // entrar (true) no se hace nada, la página ya es a pantalla completa.
-    // La vista se busca en la jerarquía del MediaElement
-    // (CoordinatorLayout > RelativeLayout > PlayerView en
-    // CommunityToolkit.Maui.MediaElement 10.0.0); si no se encuentra, se
-    // registra y la salida sigue siendo el atrás del sistema.
+    // Botón de pantalla completa de los controles del propio reproductor:
+    // el PlayerView de ExoPlayer lo gestiona en privado y solo reparenta
+    // la vista dentro de la ventana; en esta app, que ya es a pantalla
+    // completa, salir con ese botón no cambiaba nada visible y el usuario
+    // seguía en el reproductor (pauta 27). Se engancha el evento público
+    // del PlayerView (PlayerView.FullscreenButtonClick, con isFullscreen
+    // en P0): al salir (false) se cierra la página como con el botón
+    // atrás; al entrar (true) no se hace nada, la página ya es a pantalla
+    // completa. Con el ExoPlayerView propio, el PlayerView es
+    // directamente la vista de plataforma del manejador: ya no hay que
+    // buscarlo en la jerarquía como con el MediaElement del toolkit.
+    // Si no se encuentra, se registra y la salida sigue siendo el atrás
+    // del sistema.
     private void HookFullscreenButton()
     {
         if (_fullscreenHooked)
@@ -133,8 +132,7 @@ public sealed partial class PlayerPage : ContentPage
             return;
         }
 
-        if (PlayerElement.Handler?.PlatformView is not Android.Views.ViewGroup root
-            || FindPlayerView(root) is not { } playerView)
+        if (PlayerElement.Handler?.PlatformView is not PlayerView playerView)
         {
             LogFullscreenHookFailed();
             return;
@@ -154,25 +152,6 @@ public sealed partial class PlayerPage : ContentPage
         }
 
         _fullscreenHooked = false;
-    }
-
-    private static PlayerView? FindPlayerView(Android.Views.ViewGroup root)
-    {
-        for (int i = 0; i < root.ChildCount; i++)
-        {
-            Android.Views.View? child = root.GetChildAt(i);
-            if (child is PlayerView playerView)
-            {
-                return playerView;
-            }
-
-            if (child is Android.Views.ViewGroup group && FindPlayerView(group) is { } found)
-            {
-                return found;
-            }
-        }
-
-        return null;
     }
 
     private void OnPlayerFullscreenButtonClick(object? sender, PlayerView.FullscreenButtonClickEventArgs e)

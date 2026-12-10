@@ -1,6 +1,5 @@
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Ports;
-using CommunityToolkit.Maui.Views;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 
@@ -51,7 +50,7 @@ public sealed partial class PlayerViewModel : ObservableObject
     private ChannelItemViewModel? _currentChannel;
 
     [ObservableProperty]
-    private MediaSource? _currentSource;
+    private string? _currentSource;
 
     [ObservableProperty]
     private string? _nowPlaying;
@@ -63,7 +62,7 @@ public sealed partial class PlayerViewModel : ObservableObject
     private bool _hasError;
 
     // Carga del stream en curso: se activa al asignar una fuente nueva y
-    // se apaga cuando el MediaElement abre el stream (MediaOpened) o
+    // se apaga cuando el ExoPlayerView abre el stream (MediaOpened) o
     // falla (MediaFailed). Sin él, abrir el reproductor dejaba la UI
     // quieta mientras ExoPlayer almacenaba en búfer (pauta 31).
     [ObservableProperty]
@@ -117,7 +116,7 @@ public sealed partial class PlayerViewModel : ObservableObject
         return Task.CompletedTask;
     }
 
-    // Fallo de reproducción del MediaElement (MediaFailed): ExoPlayer no
+    // Fallo de reproducción del ExoPlayerView (MediaFailed): ExoPlayer no
     // pudo cargar o decodificar el stream. Sin este puente el reproductor
     // se quedaba en negro sin decir nada: el fallo nunca llegaba a la UI.
     // Es el caso de los canales M+ cuando el dispositivo no tiene
@@ -134,7 +133,7 @@ public sealed partial class PlayerViewModel : ObservableObject
         _logService.LogError("Reproducción", $"Fallo de reproducción: {errorDetail ?? "sin detalle"}.");
     }
 
-    // El MediaElement ha cargado el stream (MediaOpened): se acabó la
+    // El ExoPlayerView ha cargado el stream (MediaOpened): se acabó la
     // espera y se limpia cualquier error anterior.
     public void ReportPlaybackOpened()
     {
@@ -190,7 +189,7 @@ public sealed partial class PlayerViewModel : ObservableObject
     // reanudar, así que la parada no rompe la reanudación. Se prefiere
     // a la pausa al salir de la página porque la pausa conserva la
     // fuente en el ViewModel y un cambio posterior de fuente podía
-    // reactivar el MediaElement de una página ya sacada de la pila.
+    // reactivar el reproductor de una página ya sacada de la pila.
     public void StopFullscreen()
     {
         _playbackCoordinator.StopAll();
@@ -199,7 +198,7 @@ public sealed partial class PlayerViewModel : ObservableObject
 
     // Reanudación del ciclo de vida (PlayerPage.OnAppearing): devuelve true
     // cuando hay un canal que reanudar, para que la página llame a Play()
-    // sobre el MediaElement.
+    // sobre el ExoPlayerView.
     public bool ResumeFullscreen()
     {
         if (_playbackCoordinator.CurrentChannel is null)
@@ -218,9 +217,13 @@ public sealed partial class PlayerViewModel : ObservableObject
 
     // Aplica el estado del coordinador a este reproductor: si otro
     // reproductor ha tomado el relevo (o se ha hecho stop), la fuente se
-    // vacía y el MediaElement se para; si este es el activo y está
+    // vacía y el reproductor se para; si este es el activo y está
     // sonando, se asegura la fuente del canal actual. En pausa se
-    // conserva la fuente para reanudar desde la posición.
+    // conserva la fuente para reanudar desde la posición. La fuente es
+    // la URL del stream como string: asignarla nunca lanza, así que la
+    // cadena síncrona PlaybackChanged no puede reventar con el
+    // NullReferenceException del primer play a pantalla completa
+    // (pauta 52, antes MediaSource.FromUri del toolkit).
     private void OnPlaybackChanged(object? sender, EventArgs e)
     {
         if (_playbackCoordinator.ActiveTarget != PlaybackTarget.Fullscreen)
@@ -241,22 +244,13 @@ public sealed partial class PlayerViewModel : ObservableObject
             return;
         }
 
-        try
+        if (CurrentChannel != channel || CurrentSource is null)
         {
-            if (CurrentChannel != channel || CurrentSource is null)
-            {
-                CurrentChannel = channel;
-                CurrentSource = MediaSource.FromUri(channel.Channel.StreamUrl);
-                NowPlaying = channel.Title;
-                ClearError();
-                IsBusy = true;
-            }
-        }
-        catch (Exception ex)
-        {
-            IsBusy = false;
-            SetError(PlaybackErrorMessage);
-            LogPlayChannelFailed(ex);
+            CurrentChannel = channel;
+            CurrentSource = channel.Channel.StreamUrl.AbsoluteUri;
+            NowPlaying = channel.Title;
+            ClearError();
+            IsBusy = true;
         }
     }
 

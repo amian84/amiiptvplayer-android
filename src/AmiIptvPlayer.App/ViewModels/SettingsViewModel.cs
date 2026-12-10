@@ -398,7 +398,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     private Task ShowAboutAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        StatusMessage = $"Ami IPTV {AppVersion} para Android, con AmiIptvParser.";
+        // Licencia (pauta 50): la app distribuida es GPL-3.0 porque
+        // incluye la extensión FFmpeg de Media3 (Jellyfin, GPL-3.0) para
+        // decodificar AC-3/E-AC-3 por software; el fuente está en el
+        // repo público. Decisión de David del 2026-12-10.
+        StatusMessage = $"Ami IPTV {AppVersion} para Android, con AmiIptvParser. Incluye la extensión FFmpeg de Media3 (Jellyfin, GPL-3.0): código fuente en https://github.com/amian84/amiiptvplayer-android.";
         return Task.CompletedTask;
     }
 

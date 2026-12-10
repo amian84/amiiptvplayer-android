@@ -8,7 +8,6 @@ using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Domain.Channels;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Domain.Results;
-using CommunityToolkit.Maui.Views;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -72,7 +71,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // Mientras se navega al reproductor, un segundo toque (en otro canal,
     // en «Pantalla completa» o en la ficha) se ignora: sin este guard dos
     // GoToAsync concurrentes apilan dos PlayerPage, cada una con su propio
-    // MediaElement sonando a la vez. Se libera en finally, también cuando
+    // reproductor sonando a la vez. Se libera en finally, también cuando
     // la navegación falla.
     private bool _navigatingToPlayer;
 
@@ -166,7 +165,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     // Reproductor en línea de Inicio: vacío hasta elegir un canal.
     [ObservableProperty]
-    private MediaSource? _inlineSource;
+    private string? _inlineSource;
 
     [ObservableProperty]
     private string? _inlineNowPlaying;
@@ -1155,9 +1154,13 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     // Aplica el estado del coordinador al reproductor en línea: si otro
     // reproductor ha tomado el relevo (o se ha hecho stop), la fuente se
-    // vacía y el MediaElement se para; si este es el activo y está
+    // vacía y el reproductor se para; si este es el activo y está
     // sonando, se asegura la fuente del canal actual. En pausa se
-    // conserva la fuente para reanudar desde la posición.
+    // conserva la fuente para reanudar desde la posición. La fuente es
+    // la URL del stream como string: asignarla nunca lanza, así que la
+    // cadena síncrona PlaybackChanged no puede reventar con el
+    // NullReferenceException del primer play a pantalla completa
+    // (pauta 52, antes MediaSource.FromUri del toolkit).
     private void OnPlaybackChanged(object? sender, EventArgs e)
     {
         // Si algo está sonando, un error de reproducción anterior ya es
@@ -1186,22 +1189,14 @@ public sealed partial class ChannelsViewModel : ObservableObject
             return;
         }
 
-        try
+        if (InlineChannel != channel || InlineSource is null)
         {
-            if (InlineChannel != channel || InlineSource is null)
-            {
-                InlineChannel = channel;
-                InlineSource = MediaSource.FromUri(channel.Channel.StreamUrl);
-                InlineNowPlaying = channel.Title;
-            }
+            InlineChannel = channel;
+            InlineSource = channel.Channel.StreamUrl.AbsoluteUri;
+            InlineNowPlaying = channel.Title;
+        }
 
-            ErrorMessage = null;
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
-            LogPlayChannelFailed(ex);
-        }
+        ErrorMessage = null;
     }
 
     [RelayCommand]

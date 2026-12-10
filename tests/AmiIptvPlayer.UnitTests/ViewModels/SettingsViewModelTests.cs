@@ -165,6 +165,19 @@ public sealed class SettingsViewModelTests
         viewModel.StatusMessage.Should().Be("The settings could not be loaded.");
     }
 
+    // Pauta 50: la app distribuida es GPL-3.0 por la extensión FFmpeg
+    // de Media3 (Jellyfin); el «Acerca de» lo dice y enlaza el fuente.
+    [Fact]
+    public async Task Should_MentionGplLicense_When_ShowAboutIsInvoked()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+
+        await viewModel.ShowAboutCommand.ExecuteAsync(null);
+
+        viewModel.StatusMessage.Should().Contain("GPL-3.0");
+        viewModel.StatusMessage.Should().Contain("https://github.com/amian84/amiiptvplayer-android");
+    }
+
     [Fact]
     public async Task Should_SaveAndRefreshEpg_When_SaveEpgUrlIsInvoked()
     {
