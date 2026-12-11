@@ -84,6 +84,26 @@ public sealed partial class PlayerViewModel : ObservableObject
         _ => null,
     };
 
+    // Ruta de origen desde los nombres de tipo de las páginas de la pila
+    // de navegación (la penúltima es la sección desde la que se abrió el
+    // reproductor). Null si la pila no se puede leer, tiene menos de dos
+    // páginas o la penúltima no es una sección conocida: la salida usa
+    // //ChannelsPage (ResolveExitRoute). Recibe nombres y nunca tipos:
+    // los ViewModels se compilan enlazados en el proyecto de tests, sin
+    // el ensamblado de las vistas (pauta 54: OriginRouteFromStack
+    // reventaba con NullReferenceException al calcular la ruta desde la
+    // pila durante el push inicial de la página).
+    public static string? OriginRouteFromPageTypeNames(IReadOnlyList<string?>? pageTypeNames)
+    {
+        if (pageTypeNames is not { Count: >= 2 })
+        {
+            return null;
+        }
+
+        string? origin = pageTypeNames[^2];
+        return string.IsNullOrWhiteSpace(origin) ? null : RouteForOriginPage(origin);
+    }
+
     // Ruta de salida del reproductor: siempre la ruta absoluta de la
     // sección de origen (Canales por defecto). No se usa GoToAsync(".."):
     // el Pop solo saca una página, así que con dos PlayerPage apiladas

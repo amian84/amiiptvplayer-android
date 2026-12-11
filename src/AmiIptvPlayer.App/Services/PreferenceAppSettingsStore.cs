@@ -6,6 +6,8 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
 {
     private const string ResetFiltersOnTabChangeKey = "app_reset_filters_on_tab_change";
     private const string EpgRefreshIntervalHoursKey = "app_epg_refresh_interval_hours";
+    private const string PlaylistRefreshIntervalHoursKey = "app_playlist_refresh_interval_hours";
+    private const string RefreshPlaylistOnStartupKey = "app_refresh_playlist_on_startup";
     private const string HideSeparatorsKey = "app_hide_separators";
     private const string GroupChannelsKey = "app_group_channels";
     private const string HideAdultContentKey = "app_hide_adult_content";
@@ -39,6 +41,32 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         Preferences.Set(EpgRefreshIntervalHoursKey, hours);
+        return Task.CompletedTask;
+    }
+
+    public Task<int> GetPlaylistRefreshIntervalHoursAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(Preferences.Get(PlaylistRefreshIntervalHoursKey, IAppSettingsStore.DefaultPlaylistRefreshIntervalHours));
+    }
+
+    public Task SavePlaylistRefreshIntervalHoursAsync(int hours, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Preferences.Set(PlaylistRefreshIntervalHoursKey, hours);
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> GetRefreshPlaylistOnStartupAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(Preferences.Get(RefreshPlaylistOnStartupKey, IAppSettingsStore.DefaultRefreshPlaylistOnStartup));
+    }
+
+    public Task SaveRefreshPlaylistOnStartupAsync(bool value, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Preferences.Set(RefreshPlaylistOnStartupKey, value);
         return Task.CompletedTask;
     }
 

@@ -5,6 +5,16 @@ public interface IAppSettingsStore
     // Periodicidad de actualización de la EPG, en horas.
     const int DefaultEpgRefreshIntervalHours = 24;
 
+    // Periodicidad de actualización de la lista, en horas (pauta 53):
+    // al arrancar, si la copia cacheada es más antigua, se descarga la
+    // lista; si no, se usa la cacheada. Por defecto 5 h.
+    const int DefaultPlaylistRefreshIntervalHours = 5;
+
+    // Refrescar la lista al arrancar (pauta 53): si está activado, al
+    // arrancar se descarga la lista aunque la caché esté vigente; si
+    // está desactivado (por defecto), se usa la cacheada.
+    const bool DefaultRefreshPlaylistOnStartup = false;
+
     // Ocultar los canales separadores (ristras de "#" o "="), por defecto.
     const bool DefaultHideSeparators = true;
 
@@ -28,6 +38,14 @@ public interface IAppSettingsStore
     Task<int> GetEpgRefreshIntervalHoursAsync(CancellationToken cancellationToken);
 
     Task SaveEpgRefreshIntervalHoursAsync(int hours, CancellationToken cancellationToken);
+
+    Task<int> GetPlaylistRefreshIntervalHoursAsync(CancellationToken cancellationToken);
+
+    Task SavePlaylistRefreshIntervalHoursAsync(int hours, CancellationToken cancellationToken);
+
+    Task<bool> GetRefreshPlaylistOnStartupAsync(CancellationToken cancellationToken);
+
+    Task SaveRefreshPlaylistOnStartupAsync(bool value, CancellationToken cancellationToken);
 
     Task<bool> GetHideSeparatorsAsync(CancellationToken cancellationToken);
 

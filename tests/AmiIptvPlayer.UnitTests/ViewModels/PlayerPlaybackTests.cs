@@ -438,4 +438,38 @@ public sealed class PlayerPlaybackTests
     [Fact]
     public void Should_ReturnNull_When_OriginPageIsUnknown() =>
         PlayerViewModel.RouteForOriginPage("UnknownPage").Should().BeNull();
+
+    // Pauta 54: la ruta de origen se calcula desde la pila sin reventar
+    // aunque la pila no se pueda leer (null) o no tenga penúltima página.
+    [Fact]
+    public void Should_ReturnNull_When_OriginRouteStackIsNull() =>
+        PlayerViewModel.OriginRouteFromPageTypeNames(null).Should().BeNull();
+
+    [Fact]
+    public void Should_ReturnNull_When_OriginRouteStackIsEmpty() =>
+        PlayerViewModel.OriginRouteFromPageTypeNames([]).Should().BeNull();
+
+    [Fact]
+    public void Should_ReturnNull_When_OriginRouteStackHasOnlyThePlayerPage() =>
+        PlayerViewModel.OriginRouteFromPageTypeNames(["PlayerPage"]).Should().BeNull();
+
+    [Fact]
+    public void Should_ReturnNull_When_OriginRouteStackPenultimateIsNull() =>
+        PlayerViewModel.OriginRouteFromPageTypeNames([null, "PlayerPage"]).Should().BeNull();
+
+    [Fact]
+    public void Should_ReturnNull_When_OriginRouteStackPenultimateIsUnknown() =>
+        PlayerViewModel.OriginRouteFromPageTypeNames(["UnknownPage", "PlayerPage"]).Should().BeNull();
+
+    [Fact]
+    public void Should_ReturnChannelsRoute_When_OriginRouteStackPenultimateIsChannels() =>
+        PlayerViewModel.OriginRouteFromPageTypeNames(["ChannelsPage", "PlayerPage"]).Should().Be("//ChannelsPage");
+
+    [Fact]
+    public void Should_ReturnHomeRoute_When_OriginRouteStackPenultimateIsHome() =>
+        PlayerViewModel.OriginRouteFromPageTypeNames(["HomePage", "PlayerPage"]).Should().Be("//HomePage");
+
+    [Fact]
+    public void Should_ReturnGuideRoute_When_OriginRouteStackPenultimateIsGuide() =>
+        PlayerViewModel.OriginRouteFromPageTypeNames(["GuidePage", "PlayerPage"]).Should().Be("//GuidePage");
 }

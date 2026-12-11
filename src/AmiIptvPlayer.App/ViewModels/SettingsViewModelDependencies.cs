@@ -14,4 +14,8 @@ public sealed record SettingsViewModelDependencies(
     string AppVersion,
     IEpgService EpgService,
     IEpgDiagnosticsStore EpgDiagnosticsStore,
-    ILogService LogService);
+    ILogService LogService,
+    // Lista activa en memoria (pauta 53): para refrescar la lista desde
+    // Ajustes y contar los canales sin descargar de nuevo. Opcional: sin
+    // él, el conteo descarga la lista como antes.
+    ChannelsViewModel? ChannelsViewModel = null);

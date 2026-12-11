@@ -22,6 +22,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IEpgService _epgService;
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore;
     private readonly ILogService _logService;
+    private readonly ChannelsViewModel? _channelsViewModel;
     private bool _loadingSettings;
 
     public SettingsViewModel(SettingsViewModelDependencies dependencies)
@@ -37,6 +38,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _epgService = dependencies.EpgService;
         _epgDiagnosticsStore = dependencies.EpgDiagnosticsStore;
         _logService = dependencies.LogService;
+        _channelsViewModel = dependencies.ChannelsViewModel;
     }
 
     [ObservableProperty]
@@ -111,6 +113,20 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private int _epgRefreshIntervalHours = IAppSettingsStore.DefaultEpgRefreshIntervalHours;
 
+    // Política de refresco de la lista (pauta 53): intervalo de
+    // actualización en horas (5 h por defecto) y refrescar al arrancar,
+    // desactivado por defecto. Opciones que se ofrecen en Ajustes.
+    public IReadOnlyList<int> PlaylistRefreshIntervalOptions { get; } = [1, 3, 5, 12, 24];
+
+    [ObservableProperty]
+    private int _playlistRefreshIntervalHours = IAppSettingsStore.DefaultPlaylistRefreshIntervalHours;
+
+    [ObservableProperty]
+    private bool _refreshPlaylistOnStartup = IAppSettingsStore.DefaultRefreshPlaylistOnStartup;
+
+    [ObservableProperty]
+    private string? _playlistStatusMessage;
+
     [RelayCommand]
     private async Task LoadAsync(CancellationToken cancellationToken)
     {
@@ -125,6 +141,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             bool groupChannels = await _appSettingsStore.GetGroupChannelsAsync(cancellationToken);
             bool hideAdultContent = await _appSettingsStore.GetHideAdultContentAsync(cancellationToken);
             int epgRefreshIntervalHours = await _appSettingsStore.GetEpgRefreshIntervalHoursAsync(cancellationToken);
+            int playlistRefreshIntervalHours = await _appSettingsStore.GetPlaylistRefreshIntervalHoursAsync(cancellationToken);
+            bool refreshPlaylistOnStartup = await _appSettingsStore.GetRefreshPlaylistOnStartupAsync(cancellationToken);
             bool debugLoggingEnabled = await _appSettingsStore.GetDebugLoggingEnabledAsync(cancellationToken);
             _loadingSettings = true;
             try
@@ -134,6 +152,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                 GroupChannels = groupChannels;
                 HideAdultContent = hideAdultContent;
                 EpgRefreshIntervalHours = epgRefreshIntervalHours;
+                PlaylistRefreshIntervalHours = playlistRefreshIntervalHours;
+                RefreshPlaylistOnStartup = refreshPlaylistOnStartup;
                 DebugLoggingEnabled = debugLoggingEnabled;
             }
             finally
@@ -149,7 +169,14 @@ public sealed partial class SettingsViewModel : ObservableObject
             IReadOnlyList<SavedPlaylist> saved = await _playlistStore.GetAllAsync(cancellationToken);
             SavedPlaylistCount = saved.Count;
             SavedPlaylist? active = await _playlistStore.GetActiveAsync(cancellationToken);
-            if (active is not null)
+            if (_channelsViewModel is not null)
+            {
+                // Con la política de refresco (pauta 53), abrir Ajustes
+                // no debe descargar la lista solo para contar canales:
+                // se cuenta la lista ya cargada en memoria.
+                ChannelCount = active is null ? 0 : _channelsViewModel.AllChannels.Count;
+            }
+            else if (active is not null)
             {
                 Result<Playlist> result = await _playlistService.LoadSavedAsync(active, cancellationToken);
                 ChannelCount = result is { IsSuccess: true, Value: not null } ? result.Value.Channels.Count : 0;
@@ -242,6 +269,41 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             EpgStatusMessage = "The EPG could not be refreshed.";
             LogRefreshEpgFailed(ex);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    // Fuerza la descarga de la lista activa aunque la caché esté vigente
+    // (pauta 53). El refresco en sí lo hace ChannelsViewModel; aquí solo
+    // se muestra el resultado y se actualiza el contador de canales.
+    [RelayCommand]
+    private async Task RefreshPlaylistAsync(CancellationToken cancellationToken)
+    {
+        if (_channelsViewModel is null)
+        {
+            PlaylistStatusMessage = "La lista no se pudo refrescar.";
+            return;
+        }
+
+        // Refrescar la lista descarga y parsea: el spinner se activa y se
+        // cede una vez para que se pinte antes del trabajo.
+        IsBusy = true;
+        try
+        {
+            await Task.Yield();
+            await _channelsViewModel.RefreshPlaylistAsync(cancellationToken);
+            ChannelCount = _channelsViewModel.AllChannels.Count;
+            PlaylistStatusMessage = string.IsNullOrWhiteSpace(_channelsViewModel.ErrorMessage)
+                ? "Lista actualizada."
+                : _channelsViewModel.ErrorMessage;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            PlaylistStatusMessage = "The playlist could not be refreshed.";
+            LogRefreshPlaylistFailed(ex);
         }
         finally
         {
@@ -500,6 +562,32 @@ public sealed partial class SettingsViewModel : ObservableObject
             _ => StatusMessage = "The setting could not be saved.");
     }
 
+    partial void OnPlaylistRefreshIntervalHoursChanged(int value)
+    {
+        if (_loadingSettings)
+        {
+            return;
+        }
+
+        _ = SafeFireAndForget.RunAsync(
+            _appSettingsStore.SavePlaylistRefreshIntervalHoursAsync(value, CancellationToken.None),
+            _logger,
+            _ => StatusMessage = "The setting could not be saved.");
+    }
+
+    partial void OnRefreshPlaylistOnStartupChanged(bool value)
+    {
+        if (_loadingSettings)
+        {
+            return;
+        }
+
+        _ = SafeFireAndForget.RunAsync(
+            _appSettingsStore.SaveRefreshPlaylistOnStartupAsync(value, CancellationToken.None),
+            _logger,
+            _ => StatusMessage = "The setting could not be saved.");
+    }
+
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the settings.")]
     private partial void LogLoadFailed(Exception exception);
 
@@ -529,4 +617,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [LoggerMessage(EventId = 10, Level = LogLevel.Error, Message = "Failed to share the debug log file.")]
     private partial void LogShareDebugLogFailed(Exception exception);
+
+    [LoggerMessage(EventId = 11, Level = LogLevel.Error, Message = "Failed to refresh the playlist.")]
+    private partial void LogRefreshPlaylistFailed(Exception exception);
 }

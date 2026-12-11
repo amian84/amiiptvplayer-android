@@ -19,4 +19,7 @@ public sealed record ChannelsViewModelDependencies(
     IEpgDiagnosticsStore EpgDiagnosticsStore,
     IChannelVariantPicker VariantPicker,
     IPlaybackCoordinator PlaybackCoordinator,
-    ILogService LogService);
+    ILogService LogService,
+    // Caché local de la lista (pauta 53): opcional, sin ella siempre se
+    // descarga la lista, como antes.
+    IPlaylistCacheStore? PlaylistCacheStore = null);

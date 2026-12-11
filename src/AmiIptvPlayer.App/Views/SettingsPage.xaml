@@ -54,6 +54,25 @@
       </Grid>
       <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
         <VerticalStackLayout Spacing="8">
+          <Label Text="Lista" FontAttributes="Bold" />
+          <Label Text="La lista activa se guarda en local. Al arrancar se descarga solo si la copia es más antigua que el intervalo o si está activado el refresco al arrancar; si no, se usa la guardada." FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <Label Grid.Column="0" Text="Actualizar lista cada" VerticalOptions="Center" />
+            <Picker Grid.Column="1"
+                    ItemsSource="{Binding PlaylistRefreshIntervalOptions}"
+                    SelectedItem="{Binding PlaylistRefreshIntervalHours}" />
+            <Label Grid.Column="2" Text="horas" VerticalOptions="Center" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <Label Grid.Column="0" Text="Refrescar la lista al arrancar" VerticalOptions="Center" />
+            <Switch Grid.Column="1" IsToggled="{Binding RefreshPlaylistOnStartup}" />
+          </Grid>
+          <Button Text="Refrescar lista ahora" Command="{Binding RefreshPlaylistCommand}" />
+          <Label Text="{Binding PlaylistStatusMessage}" />
+        </VerticalStackLayout>
+      </Border>
+      <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
+        <VerticalStackLayout Spacing="8">
           <Label Text="Guía de TV (EPG)" FontAttributes="Bold" />
           <Label Text="URL del EPG (XMLTV, url-tvg). Al guardarla se carga la guía." FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
           <Entry Placeholder="https://ejemplo.test/epg.xml" Text="{Binding EpgUrl}" />

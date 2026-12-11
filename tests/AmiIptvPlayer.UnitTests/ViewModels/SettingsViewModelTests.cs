@@ -1,3 +1,4 @@
+using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
@@ -36,7 +37,7 @@ public sealed class SettingsViewModelTests
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
     private readonly ILogService _logService = Substitute.For<ILogService>();
 
-    private SettingsViewModel CreateViewModel()
+    private SettingsViewModel CreateViewModel(ChannelsViewModel? channelsViewModel = null)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
         loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
@@ -47,6 +48,8 @@ public sealed class SettingsViewModelTests
         _historyStore.GetRecentAsync(Arg.Any<CancellationToken>()).Returns([ChannelUri, new Uri("https://example.test/other.m3u8")]);
         _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(false);
         _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
+        _appSettingsStore.GetPlaylistRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(5);
+        _appSettingsStore.GetRefreshPlaylistOnStartupAsync(Arg.Any<CancellationToken>()).Returns(false);
         _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
         _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
         _appSettingsStore.GetTmdbApiKeyAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
@@ -63,7 +66,41 @@ public sealed class SettingsViewModelTests
             "1.0.0",
             _epgService,
             _epgDiagnosticsStore,
-            _logService));
+            _logService,
+            channelsViewModel));
+    }
+
+    private ChannelsViewModel CreateChannelsViewModel()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
+        _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([ChannelUri]);
+        _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(false);
+        _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
+        _appSettingsStore.GetPlaylistRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(5);
+        _appSettingsStore.GetRefreshPlaylistOnStartupAsync(Arg.Any<CancellationToken>()).Returns(false);
+        _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var playbackCoordinator = new PlaybackCoordinator();
+        var player = new PlayerViewModel(playbackCoordinator, NullLogger<PlayerViewModel>.Instance);
+        return new ChannelsViewModel(new ChannelsViewModelDependencies(
+            service,
+            _playlistStore,
+            _favouriteStore,
+            _historyStore,
+            player,
+            _appSettingsStore,
+            NullLogger<ChannelsViewModel>.Instance,
+            _epgService,
+            Substitute.For<IEpgMatchStore>(),
+            TimeProvider.System,
+            _epgDiagnosticsStore,
+            Substitute.For<IChannelVariantPicker>(),
+            playbackCoordinator,
+            NullLogService.Instance));
     }
 
     [Fact]
@@ -104,6 +141,104 @@ public sealed class SettingsViewModelTests
     [Fact]
     public void Should_Be24Hours_When_DefaultRefreshIntervalIsRead() =>
         IAppSettingsStore.DefaultEpgRefreshIntervalHours.Should().Be(24);
+
+    // Pauta 53: el intervalo de actualización de la lista es 5 h por
+    // defecto y «refrescar al arrancar» va desactivado.
+    [Fact]
+    public void Should_Be5Hours_When_DefaultPlaylistRefreshIntervalIsRead() =>
+        IAppSettingsStore.DefaultPlaylistRefreshIntervalHours.Should().Be(5);
+
+    [Fact]
+    public void Should_BeDisabled_When_DefaultRefreshPlaylistOnStartupIsRead() =>
+        IAppSettingsStore.DefaultRefreshPlaylistOnStartup.Should().BeFalse();
+
+    [Fact]
+    public async Task Should_LoadPlaylistRefreshSettings_When_SettingsAreLoaded()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _appSettingsStore.GetPlaylistRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(12);
+        _appSettingsStore.GetRefreshPlaylistOnStartupAsync(Arg.Any<CancellationToken>()).Returns(true);
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.PlaylistRefreshIntervalHours.Should().Be(12);
+        viewModel.RefreshPlaylistOnStartup.Should().BeTrue();
+        viewModel.PlaylistRefreshIntervalOptions.Should().Contain(5);
+    }
+
+    [Fact]
+    public async Task Should_SavePlaylistRefreshInterval_When_IntervalChanges()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.PlaylistRefreshIntervalHours = 12;
+
+        for (int i = 0; i < 100; i++)
+        {
+            try
+            {
+                await _appSettingsStore.Received(1).SavePlaylistRefreshIntervalHoursAsync(12, Arg.Any<CancellationToken>());
+                return;
+            }
+            catch (NSubstitute.Exceptions.ReceivedCallsException)
+            {
+                await Task.Yield();
+            }
+        }
+
+        await _appSettingsStore.Received(1).SavePlaylistRefreshIntervalHoursAsync(12, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_SaveRefreshPlaylistOnStartup_When_ToggleChanges()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.RefreshPlaylistOnStartup = true;
+
+        for (int i = 0; i < 100; i++)
+        {
+            try
+            {
+                await _appSettingsStore.Received(1).SaveRefreshPlaylistOnStartupAsync(true, Arg.Any<CancellationToken>());
+                return;
+            }
+            catch (NSubstitute.Exceptions.ReceivedCallsException)
+            {
+                await Task.Yield();
+            }
+        }
+
+        await _appSettingsStore.Received(1).SaveRefreshPlaylistOnStartupAsync(true, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_ShowPlaylistStatus_When_RefreshPlaylistIsUnavailable()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+
+        await viewModel.RefreshPlaylistCommand.ExecuteAsync(null);
+
+        viewModel.PlaylistStatusMessage.Should().Be("La lista no se pudo refrescar.");
+    }
+
+    [Fact]
+    public async Task Should_RefreshPlaylist_When_RefreshPlaylistCommandIsExecuted()
+    {
+        ChannelsViewModel channels = CreateChannelsViewModel();
+        await channels.InitializeAsync(TestContext.Current.CancellationToken);
+        SettingsViewModel viewModel = CreateViewModel(channels);
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+        viewModel.ChannelCount.Should().Be(2);
+
+        await viewModel.RefreshPlaylistCommand.ExecuteAsync(null);
+
+        viewModel.PlaylistStatusMessage.Should().Be("Lista actualizada.");
+        viewModel.ChannelCount.Should().Be(2);
+    }
 
     [Fact]
     public async Task Should_LoadRefreshInterval_When_SettingsAreLoaded()

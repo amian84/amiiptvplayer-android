@@ -29,6 +29,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private readonly IChannelVariantPicker _variantPicker;
     private readonly IPlaybackCoordinator _playbackCoordinator;
     private readonly ILogService _logService;
+    private readonly IPlaylistCacheStore _playlistCacheStore;
     private readonly TimeProvider _timeProvider;
     private readonly List<ChannelItemViewModel> _allChannels = [];
     private bool _initialized;
@@ -91,6 +92,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _variantPicker = dependencies.VariantPicker;
         _playbackCoordinator = dependencies.PlaybackCoordinator;
         _logService = dependencies.LogService;
+        _playlistCacheStore = dependencies.PlaylistCacheStore ?? NullPlaylistCacheStore.Instance;
         _timeProvider = dependencies.TimeProvider;
         _playbackCoordinator.PlaybackChanged += OnPlaybackChanged;
     }
@@ -177,7 +179,27 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     public bool HasNoInlineChannel => InlineChannel is null;
 
-    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    public Task InitializeAsync(CancellationToken cancellationToken = default) =>
+        InitializeCoreAsync(forceRefresh: false, cancellationToken);
+
+    public async Task ReloadAsync(CancellationToken cancellationToken = default)
+    {
+        _initialized = false;
+        ResetFilter();
+        await InitializeAsync(cancellationToken);
+    }
+
+    // Fuerza la descarga de la lista activa aunque la caché esté vigente
+    // (botón «Refrescar lista ahora» en Ajustes, pauta 53). Como
+    // ReloadAsync, resetea el filtro y vuelve a cargar.
+    public async Task RefreshPlaylistAsync(CancellationToken cancellationToken = default)
+    {
+        _initialized = false;
+        ResetFilter();
+        await InitializeCoreAsync(forceRefresh: true, cancellationToken);
+    }
+
+    private async Task InitializeCoreAsync(bool forceRefresh, CancellationToken cancellationToken)
     {
         if (_initialized)
         {
@@ -185,14 +207,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
 
         _initialized = true;
-        await LoadAsync(cancellationToken);
-    }
-
-    public async Task ReloadAsync(CancellationToken cancellationToken = default)
-    {
-        _initialized = false;
-        ResetFilter();
-        await InitializeAsync(cancellationToken);
+        await LoadAsync(forceRefresh, cancellationToken);
     }
 
     public Task EnterHomeTabAsync(CancellationToken cancellationToken = default) =>
@@ -330,7 +345,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _appSettingsStore.GetResetFiltersOnTabChangeAsync(cancellationToken);
 
     [RelayCommand]
-    private async Task LoadAsync(CancellationToken cancellationToken)
+    private async Task LoadAsync(bool forceRefresh, CancellationToken cancellationToken)
     {
         IsBusy = true;
         ErrorMessage = null;
@@ -346,22 +361,17 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 return;
             }
 
-            Result<Playlist> result = await _playlistService.LoadSavedAsync(active, cancellationToken);
-            if (result.IsFailure || result.Value is null)
+            // La lista puede venir de la caché local o de la descarga,
+            // según la política de refresco (pauta 53). Null solo cuando
+            // no hay lista que mostrar: sin caché y descarga fallida; en
+            // ese caso ErrorMessage ya está puesto y _initialized reseteado
+            // para reintentarlo en la próxima entrada en una pestaña.
+            Playlist? playlist = await LoadPlaylistWithCacheAsync(active, forceRefresh, cancellationToken);
+            if (playlist is null)
             {
-                ErrorMessage = result.DomainError?.Message ?? "No se pudo cargar la lista.";
-                _logService.LogWarning("Lista", $"No se pudo cargar la lista activa ({active.Name}): {ErrorMessage}");
-                // La carga falló (p. ej. un fallo transitorio de red): se
-                // permite reintentarlo, así que la próxima entrada en una
-                // pestaña vuelve a descargar la lista en vez de quedarse
-                // vacía para siempre en esta sesión (pauta 46). Sin
-                // lista guardada no se resetea: no hay nada que reintentar
-                // hasta que se active una lista (eso ya llama a ReloadAsync).
-                _initialized = false;
                 return;
             }
 
-            Playlist playlist = result.Value;
             _lastEpgUrl = playlist.EpgUrl;
             IReadOnlyList<Uri> favourites = await _favouriteStore.GetAllAsync(cancellationToken);
             _allChannels.Clear();
@@ -405,6 +415,64 @@ public sealed partial class ChannelsViewModel : ObservableObject
         {
             IsBusy = false;
         }
+    }
+
+    // Política de refresco de la lista (pauta 53): la lista activa queda
+    // cacheada en local con su fecha de carga. Se descarga solo si se
+    // fuerza el refresco, si el ajuste «refrescar al arrancar» está
+    // activado, si no hay caché para esta lista o si la caché es más
+    // antigua que el intervalo de Ajustes (5 h por defecto); si no, se
+    // usa la cacheada. Si la descarga falla y hay caché para esta lista,
+    // se usa la caché y se muestra el error en español como hasta ahora,
+    // sin reventar el arranque; _initialized se resetea para reintentarlo
+    // en la próxima entrada en una pestaña (pauta 46). Devuelve null solo
+    // cuando no hay lista que mostrar (sin caché y descarga fallida); en
+    // ese caso ErrorMessage ya está puesto.
+    private async Task<Playlist?> LoadPlaylistWithCacheAsync(SavedPlaylist active, bool forceRefresh, CancellationToken cancellationToken)
+    {
+        // Un intervalo guardado inválido (0 o negativo, p. ej. un valor
+        // viejo) se trata como 1 h: nunca se queda en «siempre vigente»
+        // ni en «siempre caducado» por un dato corrupto.
+        int intervalHours = Math.Max(1, await _appSettingsStore.GetPlaylistRefreshIntervalHoursAsync(cancellationToken));
+        bool refreshOnStartup = await _appSettingsStore.GetRefreshPlaylistOnStartupAsync(cancellationToken);
+        CachedPlaylist? cache = await _playlistCacheStore.GetAsync(cancellationToken);
+        bool cacheMatches = cache?.Matches(active.Url) == true;
+        bool stale = !cacheMatches
+            || _timeProvider.GetUtcNow() - cache!.LoadedAt >= TimeSpan.FromHours(intervalHours);
+        bool shouldDownload = forceRefresh || refreshOnStartup || stale;
+
+        if (!shouldDownload && cacheMatches)
+        {
+            _logService.LogInfo("Lista", $"Lista cacheada: {active.Name} (actualizada {cache!.LoadedAt:dd/MM/yyyy HH:mm}).");
+            return cache!.Playlist;
+        }
+
+        Result<Playlist> result = await _playlistService.LoadSavedAsync(active, cancellationToken);
+        if (result.IsFailure || result.Value is null)
+        {
+            // La carga falló (p. ej. un fallo transitorio de red): el
+            // error es el mismo que hasta ahora.
+            ErrorMessage = result.DomainError?.Message ?? "No se pudo cargar la lista.";
+            if (cacheMatches)
+            {
+                _logService.LogWarning("Lista", $"No se pudo actualizar la lista activa ({active.Name}): {ErrorMessage}. Se usa la copia cacheada.");
+            }
+            else
+            {
+                _logService.LogWarning("Lista", $"No se pudo cargar la lista activa ({active.Name}): {ErrorMessage}");
+            }
+
+            // Se permite reintentarlo en la próxima entrada en una
+            // pestaña, en vez de quedarse vacía para siempre en esta
+            // sesión (pauta 46). Con caché, el reintento usa la copia
+            // cacheada hasta que la descarga vuelva a funcionar.
+            _initialized = false;
+            return cacheMatches ? cache!.Playlist : null;
+        }
+
+        Playlist playlist = result.Value;
+        await _playlistCacheStore.SaveAsync(CachedPlaylist.For(active.Url, _timeProvider.GetUtcNow(), playlist), cancellationToken);
+        return playlist;
     }
 
     private void BuildHomeCarousels()

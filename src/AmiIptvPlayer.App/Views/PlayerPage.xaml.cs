@@ -200,18 +200,31 @@ public sealed partial class PlayerPage : ContentPage
 
     // Ruta Shell de la página debajo del reproductor en la pila, o null
     // si la pila no se puede recuperar (la salida usa //ChannelsPage).
-    private static string? OriginRouteFromStack()
+    // La lectura es defensiva y nunca lanza (pauta 54): durante el push
+    // inicial de la página, Shell.Current.Navigation puede ser null y
+    // leer NavigationStack reventaba con NullReferenceException en
+    // OnAppearing, así que el primer play a pantalla completa fallaba
+    // siempre y solo el segundo (reanudar) funcionaba.
+    private string? OriginRouteFromStack()
     {
-        if (Shell.Current?.Navigation.NavigationStack is not { Count: >= 2 } stack)
+        try
         {
+            IReadOnlyList<Page>? stack = Shell.Current?.Navigation?.NavigationStack;
+            return PlayerViewModel.OriginRouteFromPageTypeNames(
+                stack?.Select(static page => page?.GetType().Name).ToList());
+        }
+        catch (Exception ex)
+        {
+            LogOriginRouteFailed(ex);
             return null;
         }
-
-        return PlayerViewModel.RouteForOriginPage(stack[^2].GetType().Name);
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to exit the fullscreen player.")]
     private partial void LogExitPlayerFailed(Exception exception);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "Could not read the origin route from the navigation stack; the player will exit to Channels.")]
+    private partial void LogOriginRouteFailed(Exception exception);
 
 #if ANDROID
     [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Could not hook the player fullscreen button; the system back button remains the way out of the player.")]

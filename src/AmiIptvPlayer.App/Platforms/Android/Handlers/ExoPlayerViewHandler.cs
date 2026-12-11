@@ -4,6 +4,8 @@ using Android.Content;
 using AndroidX.Media3.Common;
 using AndroidX.Media3.ExoPlayer;
 using AndroidX.Media3.UI;
+using Google.Common.Collect;
+using Java.Interop;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Handlers;
 
@@ -311,10 +313,18 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
                 return;
             }
 
+            // Tracks.Groups es una ImmutableList de Guava SIN genéricos:
+            // recorrerla con foreach (TrackGroup) revienta con
+            // InvalidCastException, porque el enumerador entrega los
+            // elementos como Java.Lang.Object (pauta 54: el MIME de audio
+            // nunca se registraba). Se recorre por índice con Size() y
+            // Get(i), y cada elemento se convierte con TryJavaCast; si un
+            // elemento no es un TrackGroup, se salta sin reventar.
             var mimes = new List<string>();
-            foreach (TrackGroup group in tracks.Groups)
+            ImmutableList groups = tracks.Groups;
+            for (int g = 0; g < groups.Size(); g++)
             {
-                if (group is null || group.Type != C.TrackTypeAudio)
+                if (!groups.Get(g).TryJavaCast<TrackGroup>(out TrackGroup? group) || group is null || group.Type != C.TrackTypeAudio)
                 {
                     continue;
                 }

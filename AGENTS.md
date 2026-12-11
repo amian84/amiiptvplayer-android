@@ -125,6 +125,20 @@
   vuelve a intentarlo (pauta 46): un fallo transitorio no deja la lista
   vacía para siempre en la sesión; sin lista guardada no hay nada que
   reintentar hasta activar una (eso ya llama a `ReloadAsync`).
+  Refresco de la lista (pauta 53): la lista activa queda además cacheada
+  en disco (`playlist-cache.json` en `LocalApplicationData/AmiIptvPlayer`,
+  `IPlaylistCacheStore`/`PlaylistCacheStore`, record `CachedPlaylist` con
+  el hash SHA-256 de la URL de origen —nunca la URL, que puede llevar
+  credenciales— y la fecha de carga). Al arrancar se descarga solo si se
+  fuerza el refresco, si «Refrescar la lista al arrancar» está activo
+  (por defecto DESACTIVADO), si no hay caché para esa lista o si la caché
+  es más antigua que el intervalo (por defecto 5 h; opciones 1/3/5/12/24
+  en Ajustes, sección «Lista», con botón «Refrescar lista ahora»);
+  si no, se usa la cacheada. Si la descarga falla y hay caché para esa
+  lista, se usa la copia cacheada y se muestra el error en español como
+  hasta ahora. `NullPlaylistCacheStore` (sin caché, siempre descarga) es
+  el valor por defecto del parámetro opcional, para no tocar los 13
+  ficheros de tests que construyen `ChannelsViewModelDependencies`.
 - Cine y Series usan solo los datos del M3U (nombre y carátula si la trae):
   Cine tiene secciones Top 10, Recientes y hasta 3 grupos, y un botón
   «Ver todo» que abre `MoviesAllPage` (`MoviesAllViewModel`): slide
@@ -172,7 +186,16 @@
   por defecto `//ChannelsPage`): el botón atrás de Android, el gesto
   atrás y el botón de salir de pantalla completa de los controles cierran
   el reproductor y vuelven a la sección de origen, haya una o dos
-  `PlayerPage` apiladas. El botón de los controles sí se engancha:
+  `PlayerPage` apiladas. La ruta de origen se calcula desde la pila de
+  navegación con `PlayerViewModel.OriginRouteFromPageTypeNames` (nombres
+  de página, nunca tipos: los ViewModels se compilan enlazados en tests
+  sin el ensamblado de vistas; null si la pila tiene menos de 2 páginas,
+  la penúltima es null/vacía o no es una sección conocida) y
+  `PlayerPage.OriginRouteFromStack()` lee la pila con `?.` y try/catch
+  con log: durante el push inicial de `PlayerPage` (`OnAppearing` desde
+  `OnPresentedPageParentSet`) `Shell.Current.Navigation` puede ser null
+  y leer `.NavigationStack` lanzaba el `NullReferenceException` del
+  primer play (pauta 54). El botón de los controles sí se engancha:
   `PlayerPage` suscribe `PlayerView.FullscreenButtonClick` (evento
   público de `AndroidX.Media3.UI.PlayerView`) sobre la vista de
   plataforma del manejador del `ExoPlayerView` (antes había que
@@ -209,7 +232,13 @@
   el log de depuración el tipo MIME de la pista de audio
   (`Format.SampleMimeType`) y avisa si ninguna queda seleccionada
   (pista descartada por falta de decodificador, el caso «vídeo sin
-  sonido» de la pauta 44a). La fuente de los ViewModels es la URL del
+  sonido» de la pauta 44a). Ojo al recorrer las pistas (pauta 54):
+  `Tracks.Groups` es `Google.Common.Collect.ImmutableList` SIN
+  genéricos, y el `foreach (TrackGroup group in tracks.Groups)`
+  reventaba con `InvalidCastException` porque el enumerador entrega
+  `Java.Lang.Object`; se recorre por índice con `Size()`/`Get(i)` y
+  conversión con `TryJavaCast<TrackGroup>` (de `Java.Interop`, devuelve
+  bool, no lanza). La fuente de los ViewModels es la URL del
   stream como `string`, nunca un `MediaSource`: asignarla no lanza y
   la cadena síncrona `PlaybackChanged` no puede reventar con el
   `NullReferenceException` del primer play a pantalla completa

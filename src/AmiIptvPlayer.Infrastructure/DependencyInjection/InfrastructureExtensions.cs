@@ -46,6 +46,11 @@ public static class InfrastructureExtensions
             new EpgMatchStore(new JsonFileStore<EpgMatchFile>(LocalFilePath("epg-matches.json"))));
         services.AddSingleton<IEpgDiagnosticsStore>(_ =>
             new EpgDiagnosticsFileStore(LocalFilePath("epg-diagnostics.txt")));
+        // Caché local de la lista activa con su fecha de carga (pauta 53):
+        // un solo fichero playlist-cache.json; la política de refresco
+        // vive en ChannelsViewModel, que decide cuándo descargar.
+        services.AddSingleton<IPlaylistCacheStore>(_ =>
+            new PlaylistCacheStore(LocalFilePath("playlist-cache.json")));
         // Registro de depuración (pauta 47): un solo fichero
         // app-debug.log, compartible desde Ajustes; solo escribe cuando
         // el interruptor está activado (por defecto desactivado).

@@ -61,7 +61,11 @@ public sealed class ChannelsViewModelTests
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 9, 20, 0, 0, TimeSpan.Zero);
     private TimeProvider _timeProvider = TimeProvider.System;
 
-    private ChannelsViewModel CreateViewModel(IPlaylistLoader? loader = null)
+    private ChannelsViewModel CreateViewModel(
+        IPlaylistLoader? loader = null,
+        IPlaylistCacheStore? cacheStore = null,
+        int playlistRefreshIntervalHours = 5,
+        bool refreshPlaylistOnStartup = false)
     {
         IPlaylistLoader effectiveLoader = loader ?? Substitute.For<IPlaylistLoader>();
         if (loader is null)
@@ -75,6 +79,8 @@ public sealed class ChannelsViewModelTests
         _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([SportUri]);
         _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(true);
         _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
+        _appSettingsStore.GetPlaylistRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(playlistRefreshIntervalHours);
+        _appSettingsStore.GetRefreshPlaylistOnStartupAsync(Arg.Any<CancellationToken>()).Returns(refreshPlaylistOnStartup);
         _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
         _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
         return new ChannelsViewModel(new ChannelsViewModelDependencies(
@@ -91,7 +97,8 @@ public sealed class ChannelsViewModelTests
             _epgDiagnosticsStore,
             _variantPicker,
             _playbackCoordinator,
-            NullLogService.Instance));
+            NullLogService.Instance,
+            cacheStore ?? NullPlaylistCacheStore.Instance));
     }
 
     [Fact]
@@ -1396,6 +1403,153 @@ public sealed class ChannelsViewModelTests
         viewModel.AllChannels.Should().HaveCount(3);
         await loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
+
+    // Pauta 53: con la caché vigente (menos de 5 h) no se descarga la
+    // lista al arrancar: se usa la copia cacheada.
+    [Fact]
+    public async Task Should_UseCachedPlaylist_When_CacheIsFresh()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow, CachedPlaylistValue));
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        _ = loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await cacheStore.DidNotReceive().SaveAsync(Arg.Any<CachedPlaylist>(), Arg.Any<CancellationToken>());
+        viewModel.ErrorMessage.Should().BeNull();
+        viewModel.AllChannels.Should().HaveCount(3);
+        viewModel.AllChannels[0].Title.Should().Be("News One");
+    }
+
+    // Pauta 53: con la caché caducada (más de 5 h) se descarga la lista
+    // y se guarda la copia nueva.
+    [Fact]
+    public async Task Should_DownloadPlaylist_When_CacheIsStale()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow.AddHours(-6), CachedPlaylistValue));
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await cacheStore.Received(1).SaveAsync(
+            Arg.Is<CachedPlaylist>(cached => cached.LoadedAt == FixedNow && cached.Matches(PlaylistUri)),
+            Arg.Any<CancellationToken>());
+        viewModel.ErrorMessage.Should().BeNull();
+        viewModel.AllChannels.Should().HaveCount(3);
+    }
+
+    // Pauta 53: con «refrescar al arrancar» activado se descarga aunque
+    // la caché esté vigente.
+    [Fact]
+    public async Task Should_DownloadPlaylist_When_RefreshOnStartupIsEnabled()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow, CachedPlaylistValue));
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore, refreshPlaylistOnStartup: true);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        viewModel.ErrorMessage.Should().BeNull();
+        viewModel.AllChannels.Should().HaveCount(3);
+    }
+
+    // Pauta 53: si la caché es de otra lista, no vale y se descarga.
+    [Fact]
+    public async Task Should_DownloadPlaylist_When_CacheIsForAnotherList()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(
+            new Uri("https://example.com/other.m3u"),
+            FixedNow,
+            CachedPlaylistValue));
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        viewModel.ErrorMessage.Should().BeNull();
+        viewModel.AllChannels.Should().HaveCount(3);
+    }
+
+    // Pauta 53: si la descarga falla y hay caché para esta lista (aunque
+    // esté caducada), se usa la copia cacheada y se muestra el error en
+    // español como hasta ahora; al reintentarlo, la descarga ya funciona.
+    [Fact]
+    public async Task Should_UseCache_When_DownloadFails()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow.AddHours(-6), CachedPlaylistValue));
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        int attempts = 0;
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            attempts++;
+            return attempts == 1
+                ? throw new HttpRequestException("boom")
+                : ReloadedParsed;
+        });
+        ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+        viewModel.AllChannels.Should().HaveCount(3);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.ErrorMessage.Should().BeNull();
+        viewModel.AllChannels.Should().HaveCount(1);
+        await loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 53: el refresco forzado descarga aunque la caché esté vigente.
+    [Fact]
+    public async Task Should_DownloadPlaylist_When_RefreshIsForced()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow, CachedPlaylistValue));
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        _ = loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        viewModel.AllChannels.Should().HaveCount(3);
+
+        await viewModel.RefreshPlaylistAsync(TestContext.Current.CancellationToken);
+
+        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        viewModel.ErrorMessage.Should().BeNull();
+        viewModel.AllChannels.Should().HaveCount(3);
+    }
+
+    private static IPlaylistCacheStore CacheStoreReturning(CachedPlaylist cached)
+    {
+        IPlaylistCacheStore store = Substitute.For<IPlaylistCacheStore>();
+        store.GetAsync(Arg.Any<CancellationToken>()).Returns(cached);
+        return store;
+    }
+
+    private static readonly Playlist CachedPlaylistValue = new(
+        [
+            new Channel(1, "News One", NewsUri, null, "News", DomainContentKind.Live, null, null),
+            new Channel(2, "Movie One", MovieUri, null, "Movies", DomainContentKind.Movie, null, null),
+            new Channel(3, "Sport One", SportUri, null, "Sports", DomainContentKind.Live, null, null),
+        ],
+        ["News", "Movies", "Sports"],
+        null);
 
     private static ParsedPlaylist ParsedWith(params ParsedPlaylistEntry[] entries) =>
         new(
