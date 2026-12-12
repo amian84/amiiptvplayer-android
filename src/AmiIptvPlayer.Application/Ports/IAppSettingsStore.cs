@@ -1,7 +1,13 @@
+using AmiIptvPlayer.Domain.Models;
+
 namespace AmiIptvPlayer.Application.Ports;
 
 public interface IAppSettingsStore
 {
+    // Fuente de la EPG (pauta 60): por defecto, la guía del servidor
+    // de la lista activa; custom, la URL escrita por el usuario.
+    const EpgSourceMode DefaultEpgSourceMode = EpgSourceMode.Default;
+
     // Periodicidad de actualización de la EPG, en horas.
     const int DefaultEpgRefreshIntervalHours = 24;
 
@@ -34,6 +40,10 @@ public interface IAppSettingsStore
     Task<bool> GetResetFiltersOnTabChangeAsync(CancellationToken cancellationToken);
 
     Task SaveResetFiltersOnTabChangeAsync(bool value, CancellationToken cancellationToken);
+
+    Task<EpgSourceMode> GetEpgSourceModeAsync(CancellationToken cancellationToken);
+
+    Task SaveEpgSourceModeAsync(EpgSourceMode mode, CancellationToken cancellationToken);
 
     Task<int> GetEpgRefreshIntervalHoursAsync(CancellationToken cancellationToken);
 

@@ -1,6 +1,7 @@
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Epg;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Domain.Results;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -25,6 +26,19 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly ChannelsViewModel? _channelsViewModel;
     private bool _loadingSettings;
 
+    // Spinner con contador: guardar la URL o cambiar de modo llama a
+    // refrescar la guía, y el overlay solo se baja cuando termina la
+    // última operación.
+    private int _busyCount;
+
+    // Fuente EPG actual (pauta 60) y URL de la lista activa, para
+    // saber si la EPG por defecto está disponible sin mostrar nunca la
+    // URL derivada, que lleva credenciales.
+    private EpgSourceMode _epgSourceMode = IAppSettingsStore.DefaultEpgSourceMode;
+    private Uri? _activePlaylistUrl;
+    private bool _epgDefaultUnavailableShown;
+    private Task _pendingEpgSourceModeTask = Task.CompletedTask;
+
     public SettingsViewModel(SettingsViewModelDependencies dependencies)
     {
         ArgumentNullException.ThrowIfNull(dependencies);
@@ -39,6 +53,18 @@ public sealed partial class SettingsViewModel : ObservableObject
         _epgDiagnosticsStore = dependencies.EpgDiagnosticsStore;
         _logService = dependencies.LogService;
         _channelsViewModel = dependencies.ChannelsViewModel;
+    }
+
+    private void BeginBusy()
+    {
+        _busyCount++;
+        IsBusy = true;
+    }
+
+    private void EndBusy()
+    {
+        _busyCount--;
+        IsBusy = _busyCount > 0;
     }
 
     [ObservableProperty]
@@ -87,8 +113,25 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private string _appVersion = string.Empty;
 
-    // EPG: URL configurable por el usuario (url-tvg). Al guardarla se
-    // carga la EPG; también se puede refrescar desde aquí.
+    // Fuente de la EPG (pauta 60): «Por defecto» usa la guía del
+    // servidor de la lista activa y no muestra el campo de URL;
+    // «Custom» muestra el campo para editar la URL, como hasta ahora.
+    // Por defecto viene «Por defecto».
+    private const string DefaultEpgSourceLabel = "Por defecto";
+    private const string CustomEpgSourceLabel = "Custom";
+
+    public IReadOnlyList<string> EpgSourceModeOptions { get; } = [DefaultEpgSourceLabel, CustomEpgSourceLabel];
+
+    [ObservableProperty]
+    private string _selectedEpgSourceMode = DefaultEpgSourceLabel;
+
+    [ObservableProperty]
+    private bool _isCustomEpgSource;
+
+    public bool IsDefaultEpgSource => !IsCustomEpgSource;
+
+    // URL custom de la EPG (XMLTV). Al guardarla se carga la guía;
+    // también se puede refrescar desde aquí en los dos modos.
     [ObservableProperty]
     private string _epgUrl = string.Empty;
 
@@ -132,7 +175,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         // Ajustes es una vista ligera, pero el spinner se ve igualmente
         // al aparecer: se activa y se cede una vez antes de cargar.
-        IsBusy = true;
+        BeginBusy();
         try
         {
             await Task.Yield();
@@ -144,6 +187,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             int playlistRefreshIntervalHours = await _appSettingsStore.GetPlaylistRefreshIntervalHoursAsync(cancellationToken);
             bool refreshPlaylistOnStartup = await _appSettingsStore.GetRefreshPlaylistOnStartupAsync(cancellationToken);
             bool debugLoggingEnabled = await _appSettingsStore.GetDebugLoggingEnabledAsync(cancellationToken);
+            EpgSourceMode epgSourceMode = await _appSettingsStore.GetEpgSourceModeAsync(cancellationToken);
             _loadingSettings = true;
             try
             {
@@ -155,6 +199,11 @@ public sealed partial class SettingsViewModel : ObservableObject
                 PlaylistRefreshIntervalHours = playlistRefreshIntervalHours;
                 RefreshPlaylistOnStartup = refreshPlaylistOnStartup;
                 DebugLoggingEnabled = debugLoggingEnabled;
+                _epgSourceMode = epgSourceMode;
+                SelectedEpgSourceMode = epgSourceMode == EpgSourceMode.Custom
+                    ? CustomEpgSourceLabel
+                    : DefaultEpgSourceLabel;
+                IsCustomEpgSource = epgSourceMode == EpgSourceMode.Custom;
             }
             finally
             {
@@ -169,6 +218,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             IReadOnlyList<SavedPlaylist> saved = await _playlistStore.GetAllAsync(cancellationToken);
             SavedPlaylistCount = saved.Count;
             SavedPlaylist? active = await _playlistStore.GetActiveAsync(cancellationToken);
+            _activePlaylistUrl = active?.Url;
             if (_channelsViewModel is not null)
             {
                 // Con la política de refresco (pauta 53), abrir Ajustes
@@ -192,6 +242,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             EpgUrl = await _epgService.GetEpgUrlAsync(cancellationToken) ?? string.Empty;
             DateTimeOffset? lastUpdated = await _epgService.GetLastUpdatedAsync(cancellationToken);
             EpgLastUpdated = lastUpdated is null ? "EPG no cargada." : $"EPG actualizada: {lastUpdated:dd/MM/yyyy HH:mm}.";
+            UpdateEpgAvailabilityStatus();
             TmdbApiKey = await _appSettingsStore.GetTmdbApiKeyAsync(cancellationToken) ?? string.Empty;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -201,7 +252,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            EndBusy();
         }
     }
 
@@ -210,7 +261,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         // Guardar la URL y cargar la guía es trabajo pesado (descarga):
         // el spinner se activa y se cede una vez para que se pinte.
-        IsBusy = true;
+        BeginBusy();
         try
         {
             await Task.Yield();
@@ -226,6 +277,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 EpgStatusMessage = "URL de EPG borrada.";
                 EpgLastUpdated = "EPG no cargada.";
                 _logService.LogInfo("EPG", "URL de EPG borrada.");
+                _channelsViewModel?.ScheduleEpgRefresh();
                 return;
             }
 
@@ -239,7 +291,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            EndBusy();
         }
     }
 
@@ -248,7 +300,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         // Refrescar la guía descarga el documento XMLTV: el spinner se
         // activa y se cede una vez para que se pinte antes del trabajo.
-        IsBusy = true;
+        BeginBusy();
         try
         {
             await Task.Yield();
@@ -257,13 +309,21 @@ public sealed partial class SettingsViewModel : ObservableObject
             {
                 EpgStatusMessage = "EPG actualizada.";
                 EpgLastUpdated = $"EPG actualizada: {result.Value.LoadedAt:dd/MM/yyyy HH:mm}.";
+                _epgDefaultUnavailableShown = false;
                 _logService.LogInfo("EPG", $"EPG actualizada: {result.Value.ProgrammesByChannel.Count} canales, {result.Value.ProgrammesByChannel.Values.Sum(programmes => programmes.Count)} programas.");
             }
             else
             {
                 EpgStatusMessage = result.DomainError?.Message ?? "The EPG could not be refreshed.";
+                _epgDefaultUnavailableShown = result.DomainError?.Code == "epg.default_not_available";
+                DateTimeOffset? lastUpdated = await _epgService.GetLastUpdatedAsync(cancellationToken);
+                EpgLastUpdated = lastUpdated is null ? "EPG no cargada." : $"EPG actualizada: {lastUpdated:dd/MM/yyyy HH:mm}.";
                 _logService.LogWarning("EPG", $"No se pudo refrescar la EPG: {result.DomainError?.Message ?? "sin detalle"}.");
             }
+
+            // La guía nueva (o su ausencia, si la fuente no está
+            // disponible) se reaplica a los canales ya cargados.
+            _channelsViewModel?.ScheduleEpgRefresh();
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -272,7 +332,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            EndBusy();
         }
     }
 
@@ -290,7 +350,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         // Refrescar la lista descarga y parsea: el spinner se activa y se
         // cede una vez para que se pinte antes del trabajo.
-        IsBusy = true;
+        BeginBusy();
         try
         {
             await Task.Yield();
@@ -307,7 +367,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            EndBusy();
         }
     }
 
@@ -468,6 +528,95 @@ public sealed partial class SettingsViewModel : ObservableObject
         return Task.CompletedTask;
     }
 
+    partial void OnIsCustomEpgSourceChanged(bool value) =>
+        OnPropertyChanged(nameof(IsDefaultEpgSource));
+
+    // Cambio de fuente EPG (pauta 60): se guarda el modo y se recarga
+    // la guía de la fuente nueva, con spinner. En modo por defecto sin
+    // lista Xtream no se descarga nada y queda el aviso en español.
+    partial void OnSelectedEpgSourceModeChanged(string value)
+    {
+        if (_loadingSettings)
+        {
+            return;
+        }
+
+        _epgSourceMode = value == CustomEpgSourceLabel
+            ? EpgSourceMode.Custom
+            : EpgSourceMode.Default;
+        IsCustomEpgSource = _epgSourceMode == EpgSourceMode.Custom;
+        Task task = ChangeEpgSourceModeAsync(_epgSourceMode);
+        _pendingEpgSourceModeTask = task;
+        _ = SafeFireAndForget.RunAsync(
+            task,
+            _logger,
+            _ => EpgStatusMessage = "No se pudo cambiar la fuente de la EPG.");
+    }
+
+    // Espera a que el último cambio de fuente EPG haya terminado, igual
+    // que WhenEpgEnrichedAsync en ChannelsViewModel.
+    public async Task WhenEpgSourceModeChangedAsync()
+    {
+        Task pending;
+        do
+        {
+            pending = _pendingEpgSourceModeTask;
+            await pending;
+        }
+        while (!ReferenceEquals(pending, _pendingEpgSourceModeTask));
+    }
+
+    private async Task ChangeEpgSourceModeAsync(EpgSourceMode mode)
+    {
+        BeginBusy();
+        try
+        {
+            await Task.Yield();
+            await _appSettingsStore.SaveEpgSourceModeAsync(mode, CancellationToken.None);
+            _logService.LogInfo(
+                "EPG",
+                mode == EpgSourceMode.Custom
+                    ? "Fuente de la EPG: custom."
+                    : "Fuente de la EPG: por defecto.");
+            await RefreshEpgAsync(CancellationToken.None);
+            _activePlaylistUrl = (await _playlistStore.GetActiveAsync(CancellationToken.None))?.Url;
+            UpdateEpgAvailabilityStatus();
+        }
+        catch (Exception ex)
+        {
+            EpgStatusMessage = "No se pudo cambiar la fuente de la EPG.";
+            LogChangeEpgSourceModeFailed(ex);
+        }
+        finally
+        {
+            EndBusy();
+        }
+    }
+
+    // Aviso en español cuando la EPG por defecto no está disponible:
+    // sin lista activa o con una lista sin datos de acceso Xtream no
+    // hay guía que descargar hasta que haya lista válida o se pase a
+    // custom. Nunca se muestra la URL derivada.
+    private void UpdateEpgAvailabilityStatus()
+    {
+        if (_epgSourceMode == EpgSourceMode.Custom
+            || EpgSource.DeriveDefaultUrl(_activePlaylistUrl) is not null)
+        {
+            if (_epgDefaultUnavailableShown)
+            {
+                EpgStatusMessage = null;
+                _epgDefaultUnavailableShown = false;
+            }
+
+            return;
+        }
+
+        EpgStatusMessage = _activePlaylistUrl is null
+            ? "EPG por defecto no disponible: no hay lista activa. Elige una lista o usa EPG custom."
+            : "EPG por defecto no disponible: la lista activa no trae usuario y contraseña de Xtream. Usa EPG custom.";
+        _epgDefaultUnavailableShown = true;
+    }
+
     partial void OnResetFiltersOnTabChangeChanged(bool value)
     {
         if (_loadingSettings)
@@ -620,4 +769,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [LoggerMessage(EventId = 11, Level = LogLevel.Error, Message = "Failed to refresh the playlist.")]
     private partial void LogRefreshPlaylistFailed(Exception exception);
+
+    [LoggerMessage(EventId = 12, Level = LogLevel.Error, Message = "Failed to change the EPG source mode.")]
+    private partial void LogChangeEpgSourceModeFailed(Exception exception);
 }

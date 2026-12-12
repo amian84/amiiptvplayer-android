@@ -4,6 +4,7 @@ using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Errors;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Domain.Results;
 using AwesomeAssertions;
@@ -952,6 +953,75 @@ public sealed class ChannelsViewModelTests
 
         await _epgService.DidNotReceive().RefreshAsync(Arg.Any<CancellationToken>());
         viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
+    }
+
+    // Pauta 60: sin guía de la fuente actual en caché, el
+    // enriquecimiento la descarga de la fuente efectiva (por defecto
+    // o custom, la resuelve EpgService).
+    [Fact]
+    public async Task Should_DownloadGuide_When_NoCachedGuideForCurrentSource()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        EpgGuide guide = CreateLiveGuide(FixedNow);
+        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns((EpgGuide?)null);
+        _epgService.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(guide));
+        ChannelsViewModel viewModel = CreateViewModel();
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
+
+        await _epgService.Received(1).RefreshAsync(Arg.Any<CancellationToken>());
+        viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
+        viewModel.VisibleChannels[0].CurrentProgrammeTitle.Should().Be("Evening News");
+    }
+
+    // Pauta 60: al cambiar de modo o de lista, el matching guardado de
+    // la fuente anterior no vale aunque la guía tenga la misma fecha.
+    [Fact]
+    public async Task Should_RegenerateMatches_When_EpgSourceChanges()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        EpgGuide guide = CreateLiveGuide(FixedNow) with { SourceHash = "fuente-nueva" };
+        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guide);
+        _epgMatchStore.GetAsync(Arg.Any<CancellationToken>()).Returns(
+            new EpgMatchSet(
+                "id",
+                FixedNow,
+                [new EpgChannelMatch(NewsUri.AbsoluteUri, "news.one")],
+                "fuente-vieja"));
+        ChannelsViewModel viewModel = CreateViewModel();
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
+
+        await _epgMatchStore.Received(1).SaveAsync(
+            Arg.Is<EpgMatchSet>(set => set.SourceHash == "fuente-nueva"),
+            Arg.Any<CancellationToken>());
+        viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
+    }
+
+    // Pauta 60: cambiar de modo en Ajustes reaplica la EPG sin recargar
+    // la lista; si la fuente nueva no está disponible, los programas
+    // antiguos desaparecen de los canales.
+    [Fact]
+    public async Task Should_ClearProgrammes_When_EpgSourceBecomesUnavailable()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        EpgGuide guide = CreateLiveGuide(FixedNow);
+        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>())
+            .Returns(guide, (EpgGuide?)null);
+        _epgService.RefreshAsync(Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<EpgGuide>(EpgErrors.DefaultNotAvailable));
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
+        viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
+
+        viewModel.ScheduleEpgRefresh();
+        await viewModel.WhenEpgEnrichedAsync();
+
+        viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeFalse();
+        viewModel.VisibleChannels[0].EpgStatusText.Should().Be("Sin EPG — configúrala en Ajustes.");
     }
 
     // Pauta 58: la carga de la lista no espera a la EPG. Con la guía

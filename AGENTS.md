@@ -63,9 +63,25 @@
   En horizontal el reproductor va a la izquierda y el contenido a la
   derecha (`OnSizeAllocated` en `HomePage.xaml.cs`).
 - EPG (XMLTV): `IEpgService` / `IXmlTvParser` / `IEpgGuideStore` en
-  Application/Infrastructure; la URL se guarda en Ajustes
-  (`SettingsViewModel`: guardar carga la guía, refrescar la vuelve a
-  descargar). Los documentos `.xml.gz` se detectan por sus magic bytes
+  Application/Infrastructure. Fuente EPG (pauta 60): en Ajustes hay un
+  selector «Por defecto» / «Custom» (`EpgSourceMode` en
+  `IAppSettingsStore`, clave `app_epg_source_mode`, por defecto «Por
+  defecto»). En modo por defecto NO se muestra el campo de URL y
+  `EpgService` deriva la descarga de la lista activa
+  (`EpgSource.DeriveDefaultUrl` en Domain: mismo esquema, host y
+  puerto, ruta `xmltv.php` y `username`/`password` de la query de la
+  lista, conservando su codificación); sin lista activa o sin datos
+  Xtream no se descarga nada y Ajustes lo indica en español. En custom
+  se muestra el campo y se usa la URL escrita (guardada en
+  `epg-url.json`, se conserva aunque se pase a por defecto). El botón
+  «Refrescar EPG» y la periodicidad están en los dos modos, y al
+  cambiar de modo se recarga la guía y se reaplica a los canales
+  (`ChannelsViewModel.ScheduleEpgRefresh`). La URL derivada lleva
+  credenciales: nunca va a logs, diagnóstico ni UI (solo el host); la
+  guía cacheada y el matching guardan el hash SHA-256 de la URL
+  efectiva (`SourceHash`) y solo valen para esa fuente, así que al
+  cambiar de modo o de lista activa no se reutiliza la guía anterior
+  y el matching se regenera. Los documentos `.xml.gz` se detectan por sus magic bytes
   (0x1F 0x8B) y se descomprimen en `XmlTvParser` antes de parsear, así
   que valen URLs `.xml` y `.xml.gz` (p. ej. open-epg.com/spain.xml.gz).
   El matching canal ↔ EPG (`ChannelsViewModel.FindProgrammes`) va en
@@ -82,15 +98,17 @@
   sola vez por guía para que el lookup sea O(1). El
   matching resuelto (URL de stream -> id de canal EPG) se guarda en
   local (`epg-matches.json`, `IEpgMatchStore`) y se reutiliza en cada
-  carga mientras valgan la misma lista y la misma guía; si cambia
-  alguna, se regenera. Cada enriquecimiento escribe un registro de
+  carga mientras valgan la misma lista, la misma guía y la misma
+  fuente EPG; si cambia alguna, se regenera. Cada enriquecimiento escribe un registro de
   diagnóstico (`epg-diagnostics.txt`, máx. 64.000 caracteres) con el
   host de la EPG (solo el host), canales con/sin match y conflictos
   tvg-id vs título, compartible desde Ajustes («Compartir registro
-  EPG»). La EPG se refresca sola al cargar la lista si la
-  guía guardada es más antigua que la periodicidad de Ajustes (24 h por
-  defecto; opciones 6/12/24/48/168 h). Si la lista trae `url-tvg` y no hay EPG en caché, se carga
-  de ahí al cargar la lista. Sin EPG, cada canal muestra "Sin EPG —
+  EPG»). La EPG se descarga al cargar la lista si no hay guía de la
+  fuente actual en caché, y se refresca sola si la guardada es más
+  antigua que la periodicidad de Ajustes (24 h por defecto; opciones
+  6/12/24/48/168 h), en los dos modos. El `url-tvg` de la cabecera de
+  la lista ya no se usa como fuente: manda el modo de Ajustes. Sin
+  EPG, cada canal muestra "Sin EPG —
   configúrala en Ajustes."; con EPG pero sin programa para el canal,
   "EPG no disponible para este canal.". El botón "ⓘ" de cada canal abre
   la ficha con el programa actual y ofrece reproducir. La imagen del
@@ -101,7 +119,8 @@
   completa, una 16:9 llena el marco exacto y las demás muestran bandas
   que se funden con la fila.
 - Lista real de David (19.853 entradas, 21 grupos): la cabecera es solo
-  `#EXTM3U`, SIN `url-tvg`, así que la EPG solo puede venir de Ajustes.
+  `#EXTM3U`, SIN `url-tvg`; la EPG viene de la fuente de Ajustes
+  (por defecto derivada de la lista si es Xtream, o custom).
   El `tvg-id` está vacío en 19.731 entradas; cuando tiene valor es como
   el título («LA 1 ES», «Antena 3 ES»), no un id EPG, y a veces es
   erróneo. El `tvg-logo` de muchos canales españoles lleva el id EPG

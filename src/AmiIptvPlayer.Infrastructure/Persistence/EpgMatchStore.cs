@@ -21,13 +21,13 @@ public sealed class EpgMatchStore : IEpgMatchStore
             return null;
         }
 
-        return new EpgMatchSet(file.PlaylistId, file.EpgLoadedAt, file.Matches);
+        return new EpgMatchSet(file.PlaylistId, file.EpgLoadedAt, file.Matches, file.SourceHash);
     }
 
     public Task SaveAsync(EpgMatchSet matches, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(matches);
-        var file = new EpgMatchFile(matches.PlaylistId, matches.EpgLoadedAt, matches.Matches.ToList());
+        var file = new EpgMatchFile(matches.PlaylistId, matches.EpgLoadedAt, matches.Matches.ToList(), matches.SourceHash);
         return _store.WriteAsync(file, cancellationToken);
     }
 }

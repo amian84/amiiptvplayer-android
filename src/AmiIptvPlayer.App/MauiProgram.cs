@@ -38,9 +38,11 @@ public static class MauiProgram
             ;
 
         builder.Services.AddApplication();
+        // Antes que Infrastructure: EpgService depende del ajuste de
+        // fuente EPG (pauta 60) que vive en IAppSettingsStore.
+        builder.Services.AddSingleton<IAppSettingsStore, PreferenceAppSettingsStore>();
         builder.Services.AddInfrastructure();
         builder.Services.AddSingleton<IThemeApplier, MauiThemeApplier>();
-        builder.Services.AddSingleton<IAppSettingsStore, PreferenceAppSettingsStore>();
         builder.Services.AddSingleton<IChannelVariantPicker, ShellChannelVariantPicker>();
         builder.Services.AddSingleton<IPlaybackCoordinator, PlaybackCoordinator>();
         builder.Services.AddSingleton<ChannelsViewModelDependencies>();

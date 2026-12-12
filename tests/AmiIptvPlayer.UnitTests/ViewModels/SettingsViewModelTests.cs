@@ -47,6 +47,7 @@ public sealed class SettingsViewModelTests
         _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([ChannelUri]);
         _historyStore.GetRecentAsync(Arg.Any<CancellationToken>()).Returns([ChannelUri, new Uri("https://example.test/other.m3u8")]);
         _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(false);
+        _appSettingsStore.GetEpgSourceModeAsync(Arg.Any<CancellationToken>()).Returns(EpgSourceMode.Default);
         _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
         _appSettingsStore.GetPlaylistRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(5);
         _appSettingsStore.GetRefreshPlaylistOnStartupAsync(Arg.Any<CancellationToken>()).Returns(false);
@@ -79,6 +80,7 @@ public sealed class SettingsViewModelTests
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
         _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([ChannelUri]);
         _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(false);
+        _appSettingsStore.GetEpgSourceModeAsync(Arg.Any<CancellationToken>()).Returns(EpgSourceMode.Default);
         _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(24);
         _appSettingsStore.GetPlaylistRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(5);
         _appSettingsStore.GetRefreshPlaylistOnStartupAsync(Arg.Any<CancellationToken>()).Returns(false);
@@ -311,6 +313,112 @@ public sealed class SettingsViewModelTests
 
         viewModel.StatusMessage.Should().Contain("GPL-3.0");
         viewModel.StatusMessage.Should().Contain("https://github.com/amian84/amiiptvplayer-android");
+    }
+
+    // Pauta 60: por defecto viene «Por defecto», sin campo de URL, y
+    // con una lista sin datos Xtream se indica en español.
+    [Fact]
+    public async Task Should_SelectDefaultEpgSource_When_SettingsAreLoaded()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.SelectedEpgSourceMode.Should().Be("Por defecto");
+        viewModel.IsDefaultEpgSource.Should().BeTrue();
+        viewModel.IsCustomEpgSource.Should().BeFalse();
+        viewModel.EpgStatusMessage.Should().Contain("EPG por defecto no disponible");
+        viewModel.EpgStatusMessage.Should().Contain("no trae usuario y contraseña de Xtream");
+        viewModel.EpgLastUpdated.Should().Be("EPG no cargada.");
+    }
+
+    [Fact]
+    public async Task Should_NotWarnAboutDefaultEpg_When_ActivePlaylistIsXtream()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(new SavedPlaylist(
+            "xtream",
+            "Xtream",
+            new Uri("http://servidor.example.test:8080/get.php?username=usuario&password=clave"),
+            "Agent",
+            30,
+            true,
+            null));
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.IsDefaultEpgSource.Should().BeTrue();
+        viewModel.EpgStatusMessage.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_ShowEpgUrlField_When_ModeIsCustom()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _appSettingsStore.GetEpgSourceModeAsync(Arg.Any<CancellationToken>()).Returns(EpgSourceMode.Custom);
+        _epgService.GetEpgUrlAsync(Arg.Any<CancellationToken>()).Returns("https://example.test/epg.xml");
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.SelectedEpgSourceMode.Should().Be("Custom");
+        viewModel.IsCustomEpgSource.Should().BeTrue();
+        viewModel.IsDefaultEpgSource.Should().BeFalse();
+        viewModel.EpgUrl.Should().Be("https://example.test/epg.xml");
+    }
+
+    [Fact]
+    public async Task Should_SaveModeAndReloadGuide_When_ModeChangesToCustom()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        var guide = new EpgGuide(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
+        _epgService.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Result.Success<EpgGuide>(guide));
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.SelectedEpgSourceMode = "Custom";
+        await viewModel.WhenEpgSourceModeChangedAsync();
+
+        viewModel.IsCustomEpgSource.Should().BeTrue();
+        await _appSettingsStore.Received(1).SaveEpgSourceModeAsync(EpgSourceMode.Custom, Arg.Any<CancellationToken>());
+        await _epgService.Received(1).RefreshAsync(Arg.Any<CancellationToken>());
+        viewModel.EpgStatusMessage.Should().Be("EPG actualizada.");
+        viewModel.IsBusy.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_WarnInSpanish_When_ModeChangesToDefaultWithoutXtreamPlaylist()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _appSettingsStore.GetEpgSourceModeAsync(Arg.Any<CancellationToken>()).Returns(EpgSourceMode.Custom);
+        _epgService.RefreshAsync(Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<EpgGuide>(new DomainError(
+                "epg.default_not_available",
+                "EPG por defecto no disponible: la lista activa no trae usuario y contraseña de Xtream o no hay lista activa. Usa EPG custom.")));
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.SelectedEpgSourceMode = "Por defecto";
+        await viewModel.WhenEpgSourceModeChangedAsync();
+
+        viewModel.IsDefaultEpgSource.Should().BeTrue();
+        viewModel.IsCustomEpgSource.Should().BeFalse();
+        await _appSettingsStore.Received(1).SaveEpgSourceModeAsync(EpgSourceMode.Default, Arg.Any<CancellationToken>());
+        viewModel.EpgStatusMessage.Should().Contain("EPG por defecto no disponible");
+        viewModel.EpgStatusMessage.Should().Contain("no trae usuario y contraseña de Xtream");
+        viewModel.EpgLastUpdated.Should().Be("EPG no cargada.");
+    }
+
+    [Fact]
+    public async Task Should_RefreshGuide_When_RefreshIsInvokedInDefaultMode()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        var guide = new EpgGuide(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
+        _epgService.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Result.Success<EpgGuide>(guide));
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        await viewModel.RefreshEpgCommand.ExecuteAsync(null);
+
+        viewModel.IsDefaultEpgSource.Should().BeTrue();
+        await _epgService.Received(1).RefreshAsync(Arg.Any<CancellationToken>());
+        viewModel.EpgStatusMessage.Should().Be("EPG actualizada.");
     }
 
     [Fact]

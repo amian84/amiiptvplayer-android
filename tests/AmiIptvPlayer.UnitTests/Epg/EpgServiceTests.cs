@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text;
 using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Epg;
+using AmiIptvPlayer.Domain.Errors;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Domain.Results;
 using AmiIptvPlayer.Infrastructure.Epg;
@@ -18,11 +20,30 @@ public sealed class EpgServiceTests : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "AmiIptvPlayerTests", Guid.NewGuid().ToString("N"));
     private readonly IXmlTvParser _parser = Substitute.For<IXmlTvParser>();
     private readonly IEpgGuideStore _guideStore = Substitute.For<IEpgGuideStore>();
+    private readonly IAppSettingsStore _appSettingsStore = Substitute.For<IAppSettingsStore>();
+    private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
+    private readonly ILogService _logService = Substitute.For<ILogService>();
     private ServiceProvider? _provider;
+    private FakeHandler? _handler;
+    private EpgSourceMode _mode = IAppSettingsStore.DefaultEpgSourceMode;
+    private SavedPlaylist? _activePlaylist;
 
     private static readonly DateTimeOffset LoadedAt = new(2026, 12, 9, 20, 0, 0, TimeSpan.Zero);
 
     private const string ValidUrl = "https://example.test/epg.xml";
+
+    // Credenciales de ejemplo para la derivación Xtream (pauta 60).
+    private static readonly SavedPlaylist XtreamPlaylist = new(
+        "xtream",
+        "Xtream",
+        new Uri("http://servidor.example.test:8080/get.php?username=usuario&password=clave&type=m3u_plus"),
+        "Agent",
+        30,
+        true,
+        null);
+
+    private const string DerivedUrl =
+        "http://servidor.example.test:8080/xmltv.php?username=usuario&password=clave";
 
     public void Dispose()
     {
@@ -36,27 +57,37 @@ public sealed class EpgServiceTests : IDisposable
     [Fact]
     public async Task Should_ReturnNotConfiguredFailure_When_RefreshHasNoUrl()
     {
+        _mode = EpgSourceMode.Custom;
         EpgService service = CreateService("<tv></tv>");
 
         Result<EpgGuide> result = await service.RefreshAsync(CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         result.DomainError?.Code.Should().Be("epg.not_configured");
+        result.DomainError?.Message.Should().Contain("EPG custom no configurada");
+        _handler!.Requests.Should().BeEmpty();
     }
 
     [Fact]
     public async Task Should_SaveGuideAndReturnSuccess_When_LoadFromUrlReturnsHttp200()
     {
+        _mode = EpgSourceMode.Custom;
         EpgGuide guide = CreateGuide();
         _parser.Parse(Arg.Any<Stream>(), Arg.Any<CancellationToken>()).Returns(guide);
         EpgService service = CreateService("<tv></tv>");
+        await service.SaveEpgUrlAsync(ValidUrl, CancellationToken.None);
 
         Result<EpgGuide> result = await service.LoadFromUrlAsync(ValidUrl, CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.Should().Be(guide);
-        await _guideStore.Received(1).SaveAsync(guide, Arg.Any<CancellationToken>());
-        (await service.GetCachedGuideAsync(CancellationToken.None)).Should().Be(guide);
+        result.Value!.ProgrammesByChannel.Should().BeSameAs(guide.ProgrammesByChannel);
+        result.Value.SourceHash.Should().Be(EpgSource.ComputeSourceHash(ValidUrl));
+        result.Value.SourceHost.Should().Be("example.test");
+        await _guideStore.Received(1).SaveAsync(
+            Arg.Is<EpgGuide>(saved => saved.SourceHash == EpgSource.ComputeSourceHash(ValidUrl)
+                && saved.SourceHost == "example.test"),
+            Arg.Any<CancellationToken>());
+        (await service.GetCachedGuideAsync(CancellationToken.None)).Should().Be(result.Value);
         (await service.GetLastUpdatedAsync(CancellationToken.None)).Should().Be(LoadedAt);
     }
 
@@ -121,6 +152,7 @@ public sealed class EpgServiceTests : IDisposable
     [Fact]
     public async Task Should_RefreshFromConfiguredUrl_When_UrlIsSaved()
     {
+        _mode = EpgSourceMode.Custom;
         EpgGuide guide = CreateGuide();
         _parser.Parse(Arg.Any<Stream>(), Arg.Any<CancellationToken>()).Returns(guide);
         EpgService service = CreateService("<tv></tv>");
@@ -129,15 +161,22 @@ public sealed class EpgServiceTests : IDisposable
         Result<EpgGuide> result = await service.RefreshAsync(CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.Should().Be(guide);
+        result.Value!.SourceHash.Should().Be(EpgSource.ComputeSourceHash(ValidUrl));
+        _handler!.Requests.Should().ContainSingle(uri => uri.AbsoluteUri == ValidUrl);
     }
 
     [Fact]
     public async Task Should_ReturnStoredGuide_When_GetCachedGuideHasNoMemoryCache()
     {
-        EpgGuide guide = CreateGuide();
+        _mode = EpgSourceMode.Custom;
+        EpgGuide guide = CreateGuide() with
+        {
+            SourceHash = EpgSource.ComputeSourceHash(ValidUrl),
+            SourceHost = "example.test",
+        };
         _guideStore.GetAsync(Arg.Any<CancellationToken>()).Returns(guide);
         EpgService service = CreateService("<tv></tv>");
+        await service.SaveEpgUrlAsync(ValidUrl, CancellationToken.None);
 
         EpgGuide? cached = await service.GetCachedGuideAsync(CancellationToken.None);
 
@@ -146,13 +185,146 @@ public sealed class EpgServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Should_ReturnNullLastUpdated_When_NoGuideIsCached()
+    public async Task Should_IgnoreStoredGuide_When_ItHasNoSourceHash()
     {
-        _guideStore.GetAsync(Arg.Any<CancellationToken>()).Returns((EpgGuide?)null);
+        _mode = EpgSourceMode.Custom;
+        _guideStore.GetAsync(Arg.Any<CancellationToken>()).Returns(CreateGuide());
         EpgService service = CreateService("<tv></tv>");
+        await service.SaveEpgUrlAsync(ValidUrl, CancellationToken.None);
 
         (await service.GetCachedGuideAsync(CancellationToken.None)).Should().BeNull();
         (await service.GetLastUpdatedAsync(CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_ReturnNullLastUpdated_When_NoGuideIsCached()
+    {
+        _mode = EpgSourceMode.Custom;
+        _guideStore.GetAsync(Arg.Any<CancellationToken>()).Returns((EpgGuide?)null);
+        EpgService service = CreateService("<tv></tv>");
+        await service.SaveEpgUrlAsync(ValidUrl, CancellationToken.None);
+
+        (await service.GetCachedGuideAsync(CancellationToken.None)).Should().BeNull();
+        (await service.GetLastUpdatedAsync(CancellationToken.None)).Should().BeNull();
+    }
+
+    // Pauta 60: en modo por defecto se descarga la guía derivada de la
+    // lista activa y la URL con credenciales no va a ningún log.
+    [Fact]
+    public async Task Should_DownloadDerivedGuide_When_ModeIsDefaultAndPlaylistIsXtream()
+    {
+        _activePlaylist = XtreamPlaylist;
+        _parser.Parse(Arg.Any<Stream>(), Arg.Any<CancellationToken>()).Returns(CreateGuide());
+        var logMessages = new List<string>();
+        _logService.When(log => log.LogInfo(Arg.Any<string>(), Arg.Any<string>()))
+            .Do(call => logMessages.Add(call.ArgAt<string>(1)));
+        _logService.When(log => log.LogWarning(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Exception?>()))
+            .Do(call => logMessages.Add(call.ArgAt<string>(1)));
+        EpgService service = CreateService("<tv></tv>");
+
+        Result<EpgGuide> result = await service.RefreshAsync(CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        _handler!.Requests.Should().ContainSingle(uri => uri.AbsoluteUri == DerivedUrl);
+        result.Value!.SourceHost.Should().Be("servidor.example.test");
+        result.Value.SourceHash.Should().Be(EpgSource.ComputeSourceHash(DerivedUrl));
+        result.Value.SourceHash.Should().NotContain("clave");
+        logMessages.Should().OnlyContain(message =>
+            !message.Contains("usuario") && !message.Contains("clave") && !message.Contains("xmltv.php"));
+        (await service.GetCachedGuideAsync(CancellationToken.None)).Should().Be(result.Value);
+    }
+
+    [Fact]
+    public async Task Should_NotDownloadAnything_When_DefaultModePlaylistHasNoCredentials()
+    {
+        _activePlaylist = new SavedPlaylist(
+            "plain",
+            "Plain",
+            new Uri("https://example.test/lista.m3u"),
+            "Agent",
+            30,
+            true,
+            null);
+        EpgService service = CreateService("<tv></tv>");
+
+        Result<EpgGuide> result = await service.RefreshAsync(CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.DomainError?.Code.Should().Be(EpgErrors.DefaultNotAvailable.Code);
+        result.DomainError?.Message.Should().Contain("EPG por defecto no disponible");
+        _handler!.Requests.Should().BeEmpty();
+        (await service.GetCachedGuideAsync(CancellationToken.None)).Should().BeNull();
+        (await service.GetLastUpdatedAsync(CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_NotDownloadAnything_When_DefaultModeHasNoActivePlaylist()
+    {
+        _activePlaylist = null;
+        EpgService service = CreateService("<tv></tv>");
+
+        Result<EpgGuide> result = await service.RefreshAsync(CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.DomainError?.Code.Should().Be(EpgErrors.DefaultNotAvailable.Code);
+        _handler!.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Should_UseCustomUrl_When_ModeIsCustomAndPlaylistIsXtream()
+    {
+        _mode = EpgSourceMode.Custom;
+        _activePlaylist = XtreamPlaylist;
+        _parser.Parse(Arg.Any<Stream>(), Arg.Any<CancellationToken>()).Returns(CreateGuide());
+        EpgService service = CreateService("<tv></tv>");
+        await service.SaveEpgUrlAsync(ValidUrl, CancellationToken.None);
+
+        Result<EpgGuide> result = await service.RefreshAsync(CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        _handler!.Requests.Should().ContainSingle(uri => uri.AbsoluteUri == ValidUrl);
+    }
+
+    [Fact]
+    public async Task Should_IgnoreCachedGuide_When_ModeChanges()
+    {
+        _mode = EpgSourceMode.Custom;
+        _activePlaylist = XtreamPlaylist;
+        _parser.Parse(Arg.Any<Stream>(), Arg.Any<CancellationToken>()).Returns(CreateGuide());
+        EpgService service = CreateService("<tv></tv>");
+        await service.SaveEpgUrlAsync(ValidUrl, CancellationToken.None);
+        await service.RefreshAsync(CancellationToken.None);
+        (await service.GetCachedGuideAsync(CancellationToken.None)).Should().NotBeNull();
+
+        _mode = EpgSourceMode.Default;
+
+        (await service.GetCachedGuideAsync(CancellationToken.None)).Should().BeNull();
+        Result<EpgGuide> refreshed = await service.RefreshAsync(CancellationToken.None);
+        refreshed.IsSuccess.Should().BeTrue();
+        _handler!.Requests[^1].AbsoluteUri.Should().Be(DerivedUrl);
+        (await service.GetCachedGuideAsync(CancellationToken.None)).Should().Be(refreshed.Value);
+    }
+
+    [Fact]
+    public async Task Should_IgnoreCachedGuide_When_ActivePlaylistChanges()
+    {
+        _activePlaylist = XtreamPlaylist;
+        _parser.Parse(Arg.Any<Stream>(), Arg.Any<CancellationToken>()).Returns(CreateGuide());
+        EpgService service = CreateService("<tv></tv>");
+        await service.RefreshAsync(CancellationToken.None);
+        (await service.GetCachedGuideAsync(CancellationToken.None)).Should().NotBeNull();
+
+        _activePlaylist = XtreamPlaylist with
+        {
+            Id = "other",
+            Url = new Uri("http://otro.example.test:9000/get.php?username=usuario&password=clave"),
+        };
+
+        (await service.GetCachedGuideAsync(CancellationToken.None)).Should().BeNull();
+        Result<EpgGuide> refreshed = await service.RefreshAsync(CancellationToken.None);
+        refreshed.IsSuccess.Should().BeTrue();
+        _handler!.Requests[^1].Host.Should().Be("otro.example.test");
+        _handler.Requests[^1].Port.Should().Be(9000);
     }
 
     private static EpgGuide CreateGuide()
@@ -169,8 +341,11 @@ public sealed class EpgServiceTests : IDisposable
 
     private EpgService CreateService(string body, HttpStatusCode statusCode = HttpStatusCode.OK)
     {
+        _appSettingsStore.GetEpgSourceModeAsync(Arg.Any<CancellationToken>()).Returns(_ => _mode);
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(_ => _activePlaylist);
+        _handler = new FakeHandler(body, statusCode);
         var services = new ServiceCollection();
-        services.AddHttpClient("Epg").ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(body, statusCode));
+        services.AddHttpClient("Epg").ConfigurePrimaryHttpMessageHandler(() => _handler);
         _provider = services.BuildServiceProvider();
         HttpClient client = _provider.GetRequiredService<IHttpClientFactory>().CreateClient("Epg");
         IHttpClientFactory factory = Substitute.For<IHttpClientFactory>();
@@ -180,8 +355,10 @@ public sealed class EpgServiceTests : IDisposable
             _parser,
             _guideStore,
             new JsonFileStore<string>(Path.Combine(_directory, "epg-url.json")),
+            _appSettingsStore,
+            _playlistStore,
             NullLogger<EpgService>.Instance,
-            NullLogService.Instance);
+            _logService);
     }
 
     private sealed class FakeHandler : HttpMessageHandler
@@ -195,8 +372,15 @@ public sealed class EpgServiceTests : IDisposable
             _statusCode = statusCode;
         }
 
+        public List<Uri> Requests { get; } = [];
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.RequestUri is not null)
+            {
+                Requests.Add(request.RequestUri);
+            }
+
             var response = new HttpResponseMessage(_statusCode)
             {
                 Content = new StringContent(_body, Encoding.UTF8, "application/xml"),

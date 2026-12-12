@@ -58,12 +58,17 @@ public static class InfrastructureExtensions
             new AppLogService(
                 LocalFilePath("app-debug.log"),
                 provider.GetRequiredService<TimeProvider>()));
+        // EpgService resuelve la fuente efectiva (pauta 60): necesita el
+        // modo elegido en Ajustes y la lista activa para derivar la URL
+        // por defecto. IAppSettingsStore lo registra la capa App.
         services.AddSingleton<IEpgService>(provider =>
             new EpgService(
                 provider.GetRequiredService<IHttpClientFactory>(),
                 provider.GetRequiredService<IXmlTvParser>(),
                 provider.GetRequiredService<IEpgGuideStore>(),
                 new JsonFileStore<string>(LocalFilePath("epg-url.json")),
+                provider.GetRequiredService<IAppSettingsStore>(),
+                provider.GetRequiredService<IPlaylistStore>(),
                 provider.GetRequiredService<ILogger<EpgService>>(),
                 provider.GetRequiredService<ILogService>()));
         return services;

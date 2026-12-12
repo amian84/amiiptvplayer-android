@@ -27,7 +27,7 @@ public sealed class EpgGuideStore : IEpgGuideStore
                 group => group.Key,
                 group => (IReadOnlyList<EpgProgramme>)group.OrderBy(programme => programme.Start).ToList());
 
-        return new EpgGuide(byChannel, file.LoadedAt);
+        return new EpgGuide(byChannel, file.LoadedAt, file.SourceHash, file.SourceHost);
     }
 
     public Task SaveAsync(EpgGuide guide, CancellationToken cancellationToken)
@@ -38,7 +38,9 @@ public sealed class EpgGuideStore : IEpgGuideStore
                 .SelectMany(programmes => programmes)
                 .OrderBy(programme => programme.Start)
                 .ToList(),
-            guide.LoadedAt);
+            guide.LoadedAt,
+            guide.SourceHash,
+            guide.SourceHost);
         return _store.WriteAsync(file, cancellationToken);
     }
 

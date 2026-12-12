@@ -26,7 +26,8 @@ public sealed class EpgMatchStoreTests : IDisposable
         var saved = new EpgMatchSet(
             "playlist-1",
             LoadedAt,
-            [new EpgChannelMatch("https://example.test/news-one.m3u8", "news.one")]);
+            [new EpgChannelMatch("https://example.test/news-one.m3u8", "news.one")],
+            "hash-fuente");
 
         await store.SaveAsync(saved, CancellationToken.None);
 
@@ -34,6 +35,7 @@ public sealed class EpgMatchStoreTests : IDisposable
         loaded.Should().NotBeNull();
         loaded!.PlaylistId.Should().Be("playlist-1");
         loaded.EpgLoadedAt.Should().Be(LoadedAt);
+        loaded.SourceHash.Should().Be("hash-fuente");
         loaded.Matches.Should().ContainSingle(match =>
             match.StreamUrl == "https://example.test/news-one.m3u8" && match.EpgChannelId == "news.one");
     }

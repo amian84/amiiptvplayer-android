@@ -1,10 +1,12 @@
 using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Models;
 
 namespace AmiIptvPlayer.App.Services;
 
 public sealed class PreferenceAppSettingsStore : IAppSettingsStore
 {
     private const string ResetFiltersOnTabChangeKey = "app_reset_filters_on_tab_change";
+    private const string EpgSourceModeKey = "app_epg_source_mode";
     private const string EpgRefreshIntervalHoursKey = "app_epg_refresh_interval_hours";
     private const string PlaylistRefreshIntervalHoursKey = "app_playlist_refresh_interval_hours";
     private const string RefreshPlaylistOnStartupKey = "app_refresh_playlist_on_startup";
@@ -28,6 +30,23 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         Preferences.Set(ResetFiltersOnTabChangeKey, value);
+        return Task.CompletedTask;
+    }
+
+    public Task<EpgSourceMode> GetEpgSourceModeAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string stored = Preferences.Get(EpgSourceModeKey, IAppSettingsStore.DefaultEpgSourceMode.ToString());
+        return Task.FromResult(
+            Enum.TryParse(stored, ignoreCase: true, out EpgSourceMode mode)
+                ? mode
+                : IAppSettingsStore.DefaultEpgSourceMode);
+    }
+
+    public Task SaveEpgSourceModeAsync(EpgSourceMode mode, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Preferences.Set(EpgSourceModeKey, mode.ToString());
         return Task.CompletedTask;
     }
 

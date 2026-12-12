@@ -34,13 +34,17 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private readonly TimeProvider _timeProvider;
     private readonly List<ChannelItemViewModel> _allChannels = [];
     private bool _initialized;
-    private string? _lastEpgUrl;
+
+    // Lista activa cargada, para poder reaplicar la EPG sin recargar la
+    // lista cuando cambia la fuente en Ajustes (pauta 60).
+    private string? _activePlaylistId;
 
     // Matching persistido canal -> canal EPG (por URL de stream), con la
-    // fecha de la guía para la que se calculó. Null si aún no se ha
-    // cargado/regenerado en esta sesión.
+    // fecha y la fuente de la guía para la que se calculó. Null si aún
+    // no se ha cargado/regenerado en esta sesión.
     private Dictionary<string, string>? _epgMatches;
     private DateTimeOffset _epgMatchesLoadedAt;
+    private string? _epgMatchesSourceHash;
 
     // Ajustes de visualización (Ajustes): ocultar separadores y agrupar
     // canales repetidos, ambos activados por defecto, y ocultar el
@@ -407,7 +411,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             }
 
             _logService.LogInfo("Tiempos", $"Lista obtenida (caché o descarga) en {ElapsedMilliseconds(loadStarted)} ms.");
-            _lastEpgUrl = playlist.EpgUrl;
+            _activePlaylistId = active.Id;
             IReadOnlyList<Uri> favourites = await _favouriteStore.GetAllAsync(cancellationToken);
 
             // Crear un ViewModel por canal (165.954 en la lista grande
@@ -712,10 +716,21 @@ public sealed partial class ChannelsViewModel : ObservableObject
     {
         int sequence = ++_epgSequence;
         var items = _allChannels.ToList();
-        string? epgUrl = _lastEpgUrl;
-        Task task = EnrichEpgAsync(sequence, playlistId, items, epgUrl, CancellationToken.None);
+        Task task = EnrichEpgAsync(sequence, playlistId, items, CancellationToken.None);
         _pendingEpgTask = task;
         _ = SafeFireAndForget.RunAsync(task, _logger);
+    }
+
+    // Reaplica la EPG a los canales ya cargados sin recargar la lista:
+    // lo llama Ajustes al cambiar de modo o refrescar la guía (pauta
+    // 60), para que los programas antiguos no queden en pantalla y el
+    // matching se regenere con la fuente nueva.
+    public void ScheduleEpgRefresh()
+    {
+        if (_activePlaylistId is not null)
+        {
+            ScheduleEpgEnrichment(_activePlaylistId);
+        }
     }
 
     // Espera a que el último enriquecimiento EPG en segundo plano haya
@@ -743,23 +758,28 @@ public sealed partial class ChannelsViewModel : ObservableObject
         int sequence,
         string playlistId,
         List<ChannelItemViewModel> items,
-        string? epgUrl,
         CancellationToken cancellationToken)
     {
         long epgStarted = _timeProvider.GetTimestamp();
         try
         {
+            // La fuente la resuelve EpgService según el modo (pauta
+            // 60): por defecto, la derivada de la lista activa; custom,
+            // la URL escrita. GetCachedGuideAsync solo devuelve la
+            // guía si vino de esa fuente; si no hay guía de la fuente
+            // actual se descarga, y si la fuente no está disponible
+            // (sin lista Xtream o sin URL custom) no se descarga nada
+            // y los canales quedan sin EPG.
             EpgGuide? guide = await _epgService.GetCachedGuideAsync(cancellationToken);
-            if (guide is null && !string.IsNullOrWhiteSpace(epgUrl))
+            if (guide is null)
             {
-                Result<EpgGuide> loaded = await _epgService.LoadFromUrlAsync(epgUrl, cancellationToken);
+                Result<EpgGuide> loaded = await _epgService.RefreshAsync(cancellationToken);
                 if (loaded is { IsSuccess: true, Value: not null })
                 {
                     guide = loaded.Value;
                 }
             }
-
-            if (guide is not null)
+            else
             {
                 guide = await RefreshEpgIfExpiredAsync(guide, cancellationToken);
             }
@@ -807,7 +827,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             }
 
             _logService.LogInfo("Tiempos", $"EPG en segundo plano terminada en {ElapsedMilliseconds(epgStarted)} ms.");
-            await WriteEpgDiagnosticsAsync(items, guide, epgUrl, cancellationToken);
+            await WriteEpgDiagnosticsAsync(items, guide, cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -836,7 +856,6 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private async Task WriteEpgDiagnosticsAsync(
         List<ChannelItemViewModel> items,
         EpgGuide? guide,
-        string? epgUrl,
         CancellationToken cancellationToken)
     {
         try
@@ -844,7 +863,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             // El informe recorre todos los canales (pauta 59): cálculo
             // CPU puro fuera del hilo de UI, como el refiltro, sobre la
             // copia de canales y la guía de este enriquecimiento.
-            string report = await Task.Run(() => BuildEpgDiagnosticsReport(items, guide, epgUrl));
+            string report = await Task.Run(() => BuildEpgDiagnosticsReport(items, guide));
             await _epgDiagnosticsStore.SaveAsync(report, cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -855,12 +874,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     // "Con match" cuenta los canales que casan con un canal EPG (tengan o
     // no programa en emisión ahora mismo); "sin match", los que no casan
-    // con ninguno. Solo se guarda el host de la URL de la EPG, nunca la
-    // query ni el userinfo.
-    private string BuildEpgDiagnosticsReport(List<ChannelItemViewModel> items, EpgGuide? guide, string? epgUrl)
+    // con ninguno. Solo se guarda el host de la fuente EPG, nunca la
+    // URL: la derivada por defecto lleva credenciales (pauta 60).
+    private string BuildEpgDiagnosticsReport(List<ChannelItemViewModel> items, EpgGuide? guide)
     {
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        string epgHost = Uri.TryCreate(epgUrl, UriKind.Absolute, out Uri? epgUri) ? epgUri.Host : "-";
+        string epgHost = guide?.SourceHost ?? "-";
         int epgChannelCount = guide?.ProgrammesByChannel.Count ?? 0;
         string loadedAt = guide is null
             ? "sin cargar"
@@ -953,9 +972,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
         return guide;
     }
 
-    // Matching persistido: si hay un matching guardado para esta lista y
-    // esta guía, se usa tal cual; si cambia la lista o la EPG, se
-    // regenera con el matching directo + slug y se guarda en local. La
+    // Matching persistido: si hay un matching guardado para esta lista,
+    // esta guía y esta fuente EPG, se usa tal cual; si cambia la lista,
+    // la EPG o la fuente (modo o lista activa, pauta 60), se regenera
+    // con el matching directo + slug y se guarda en local. La
     // regeneración recorre todos los canales: CPU puro fuera del hilo
     // de UI (pauta 58), sobre la copia de este enriquecimiento.
     private async Task LoadOrBuildMatchesAsync(
@@ -966,7 +986,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
         CancellationToken cancellationToken)
     {
         EpgMatchSet? saved = await _epgMatchStore.GetAsync(cancellationToken);
-        if (saved is not null && saved.PlaylistId == playlistId && saved.EpgLoadedAt == guide.LoadedAt)
+        if (saved is not null
+            && saved.PlaylistId == playlistId
+            && saved.EpgLoadedAt == guide.LoadedAt
+            && string.Equals(saved.SourceHash, guide.SourceHash, StringComparison.Ordinal))
         {
             if (sequence == _epgSequence)
             {
@@ -975,6 +998,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
                     match => match.EpgChannelId,
                     StringComparer.Ordinal);
                 _epgMatchesLoadedAt = guide.LoadedAt;
+                _epgMatchesSourceHash = guide.SourceHash;
             }
 
             return;
@@ -1003,11 +1027,13 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
         _epgMatches = matches;
         _epgMatchesLoadedAt = guide.LoadedAt;
+        _epgMatchesSourceHash = guide.SourceHash;
         await _epgMatchStore.SaveAsync(
             new EpgMatchSet(
                 playlistId,
                 guide.LoadedAt,
-                matches.Select(pair => new EpgChannelMatch(pair.Key, pair.Value)).ToList()),
+                matches.Select(pair => new EpgChannelMatch(pair.Key, pair.Value)).ToList(),
+                guide.SourceHash),
             cancellationToken);
     }
 
@@ -1019,6 +1045,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(channel);
         if (_epgMatches is not null
             && _epgMatchesLoadedAt == guide.LoadedAt
+            && string.Equals(_epgMatchesSourceHash, guide.SourceHash, StringComparison.Ordinal)
             && _epgMatches.TryGetValue(channel.StreamUrl.AbsoluteUri, out string? epgChannelId)
             && guide.HasChannel(epgChannelId))
         {
