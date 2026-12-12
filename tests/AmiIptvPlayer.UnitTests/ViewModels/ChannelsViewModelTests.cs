@@ -38,7 +38,7 @@ public sealed class ChannelsViewModelTests
         ["News"],
         null);
 
-    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
     private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
     private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
@@ -1575,43 +1575,57 @@ public sealed class ChannelsViewModelTests
         viewModel.AllChannels[0].Title.Should().Be("News One");
     }
 
-    // Pauta 53: con la caché caducada (más de 5 h) se descarga la lista
-    // y se guarda la copia nueva.
+    // Pautas 53 y 61: con la caché caducada (más de 5 h) el arranque
+    // entra con la copia local sin esperar a descargar, y la descarga
+    // se hace en segundo plano: al terminar se guarda la copia nueva
+    // y se aplica.
     [Fact]
-    public async Task Should_DownloadPlaylist_When_CacheIsStale()
+    public async Task Should_DownloadPlaylistInBackground_When_CacheIsStale()
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
         IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow.AddHours(-6), CachedPlaylistValue));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        var download = new TaskCompletionSource<ParsedPlaylist>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(download.Task);
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
 
+        // La inicialización termina con la copia local aunque la
+        // descarga siga en curso: el arranque no espera a la red.
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.ErrorMessage.Should().BeNull();
+        viewModel.AllChannels.Should().HaveCount(3);
+        viewModel.AllChannels[0].Title.Should().Be("News One");
+
+        download.SetResult(ReloadedParsed);
+        await viewModel.WhenPlaylistRefreshedAsync();
 
         await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
         await cacheStore.Received(1).SaveAsync(
             Arg.Is<CachedPlaylist>(cached => cached.LoadedAt == FixedNow && cached.Matches(PlaylistUri)),
             Arg.Any<CancellationToken>());
         viewModel.ErrorMessage.Should().BeNull();
-        viewModel.AllChannels.Should().HaveCount(3);
+        viewModel.AllChannels.Should().ContainSingle().Which.Title.Should().Be("News One");
     }
 
-    // Pauta 53: con «refrescar al arrancar» activado se descarga aunque
-    // la caché esté vigente.
+    // Pautas 53 y 61: con «refrescar al arrancar» activado se entra
+    // con la copia local y la descarga va en segundo plano, aunque la
+    // caché esté vigente.
     [Fact]
-    public async Task Should_DownloadPlaylist_When_RefreshOnStartupIsEnabled()
+    public async Task Should_DownloadPlaylistInBackground_When_RefreshOnStartupIsEnabled()
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
         IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow, CachedPlaylistValue));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ReloadedParsed);
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore, refreshPlaylistOnStartup: true);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenPlaylistRefreshedAsync();
 
         await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
         viewModel.ErrorMessage.Should().BeNull();
-        viewModel.AllChannels.Should().HaveCount(3);
+        viewModel.AllChannels.Should().ContainSingle();
     }
 
     // Pauta 53: si la caché es de otra lista, no vale y se descarga.
@@ -1634,35 +1648,58 @@ public sealed class ChannelsViewModelTests
         viewModel.AllChannels.Should().HaveCount(3);
     }
 
-    // Pauta 53: si la descarga falla y hay caché para esta lista (aunque
-    // esté caducada), se usa la copia cacheada y se muestra el error en
-    // español como hasta ahora; al reintentarlo, la descarga ya funciona.
+    // Pauta 61: si la actualización en segundo plano falla habiendo
+    // copia local (aunque esté caducada), se sigue con la copia sin
+    // error en pantalla y sin volver a cargar al entrar en otra
+    // sección: nada de pantalla de error en el arranque ni de doble
+    // carga al continuar.
     [Fact]
-    public async Task Should_UseCache_When_DownloadFails()
+    public async Task Should_KeepCachedPlaylistWithoutError_When_BackgroundRefreshFails()
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
         IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow.AddHours(-6), CachedPlaylistValue));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        int attempts = 0;
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
-        {
-            attempts++;
-            return attempts == 1
-                ? throw new HttpRequestException("boom")
-                : ReloadedParsed;
-        });
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<ParsedPlaylist>(_ => throw new HttpRequestException("boom"));
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenPlaylistRefreshedAsync();
+
+        viewModel.ErrorMessage.Should().BeNull();
+        viewModel.AllChannels.Should().HaveCount(3);
+
+        // Entrar en otra sección no vuelve a descargar lo mismo.
+        await viewModel.EnterChannelsTabAsync(TestContext.Current.CancellationToken);
+
+        viewModel.ErrorMessage.Should().BeNull();
+        viewModel.AllChannels.Should().HaveCount(3);
+        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 61: el refresco forzado («Refrescar lista ahora») sí
+    // descarga bloqueando, y si falla habiendo copia se muestra el
+    // error y se sigue con la copia, sin redescargar al cambiar de
+    // sección.
+    [Fact]
+    public async Task Should_KeepCachedPlaylist_When_ForcedRefreshFails()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow, CachedPlaylistValue));
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<ParsedPlaylist>(_ => throw new HttpRequestException("boom"));
+        ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.RefreshPlaylistAsync(TestContext.Current.CancellationToken);
 
         viewModel.ErrorMessage.Should().NotBeNullOrWhiteSpace();
         viewModel.AllChannels.Should().HaveCount(3);
 
-        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.EnterChannelsTabAsync(TestContext.Current.CancellationToken);
 
-        viewModel.ErrorMessage.Should().BeNull();
-        viewModel.AllChannels.Should().HaveCount(1);
-        await loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     // Pauta 53: el refresco forzado descarga aunque la caché esté vigente.

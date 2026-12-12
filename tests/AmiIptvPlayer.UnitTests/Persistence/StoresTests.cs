@@ -97,13 +97,35 @@ public sealed class StoresTests : IDisposable
         var store = new SavedPlaylistStore(
             new FixedTimeProvider(fixedTime),
             new JsonFileStore<SavedPlaylistsFile>(PathFor("playlists.json")));
-        var playlist = new SavedPlaylist("id", "Test", new Uri("https://example.com/playlist.m3u"), "Agent", 30, true, null);
+        var playlist = new SavedPlaylist("id", "Test", new Uri("https://example.com/playlist.m3u"), "Agent", 30, null);
 
         await store.SaveAsync(playlist, CancellationToken.None);
 
         IReadOnlyList<SavedPlaylist> all = await store.GetAllAsync(CancellationToken.None);
         all.Should().HaveCount(1);
         all[0].LastUpdatedUtc.Should().Be(fixedTime);
+        (await store.GetActiveAsync(CancellationToken.None))?.Id.Should().Be("id");
+    }
+
+    // Pauta 62: las listas guardadas por versiones anteriores llevan
+    // el campo RefreshOnStart en el JSON; ya no existe en el modelo y
+    // se ignora al leer, sin perder las listas guardadas.
+    [Fact]
+    public async Task Should_LoadSavedPlaylists_When_StoredJsonHasRemovedRefreshOnStartField()
+    {
+        string path = PathFor("playlists.json");
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(
+            path,
+            """{"Playlists":[{"Id":"id","Name":"Test","Url":"https://example.com/playlist.m3u","UserAgent":"Agent","TimeoutSeconds":30,"RefreshOnStart":true,"LastUpdatedUtc":null}],"ActiveId":"id"}""",
+            TestContext.Current.CancellationToken);
+        var store = new SavedPlaylistStore(
+            TimeProvider.System,
+            new JsonFileStore<SavedPlaylistsFile>(path));
+
+        IReadOnlyList<SavedPlaylist> all = await store.GetAllAsync(CancellationToken.None);
+
+        all.Should().ContainSingle().Which.Name.Should().Be("Test");
         (await store.GetActiveAsync(CancellationToken.None))?.Id.Should().Be("id");
     }
 

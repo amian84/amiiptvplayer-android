@@ -29,7 +29,7 @@ public sealed class PlayerPlaybackTests
         ["News", "Sports"],
         null);
 
-    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
     private static (ChannelsViewModel ViewModel, PlayerViewModel Player, PlaybackCoordinator Coordinator) CreatePlayback()
     {

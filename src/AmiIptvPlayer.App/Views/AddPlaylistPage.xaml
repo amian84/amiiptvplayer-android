@@ -4,10 +4,10 @@
              xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
              x:Class="AmiIptvPlayer.App.Views.AddPlaylistPage"
              x:DataType="viewmodels:AddPlaylistViewModel"
-             Title="Añadir lista">
+             Title="Mis listas">
   <ScrollView>
     <VerticalStackLayout Padding="16" Spacing="12">
-      <Label Text="Añadir lista" FontSize="22" FontAttributes="Bold" />
+      <Label Text="{Binding FormTitle}" FontSize="22" FontAttributes="Bold" />
       <Label Text="URL de la lista M3U" />
       <Entry Placeholder="https://example.com/playlist.m3u"
              Text="{Binding PlaylistUrl}"
@@ -20,12 +20,13 @@
       <Label Text="Timeout (segundos)" />
       <Entry Text="{Binding TimeoutSeconds}"
              Keyboard="Numeric" />
-      <HorizontalStackLayout Spacing="8" VerticalOptions="Center">
-        <Label Text="Actualizar al iniciar" VerticalOptions="Center" />
-        <Switch IsToggled="{Binding RefreshOnStart}" />
-      </HorizontalStackLayout>
-      <Button Text="Cargar lista"
+      <Button Text="{Binding SaveButtonText}"
               Command="{Binding SaveAndLoadCommand}" />
+      <Button Text="Cancelar edición"
+              Command="{Binding CancelEditCommand}"
+              IsVisible="{Binding IsEditing}"
+              BackgroundColor="{DynamicResource CardBackgroundColor}"
+              TextColor="{DynamicResource PrimaryTextColor}" />
       <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
       <Label Text="{Binding StatusMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
       <Label Text="Listas guardadas" FontSize="18" FontAttributes="Bold" />
@@ -36,7 +37,7 @@
                     Margin="0,0,0,8"
                     BackgroundColor="{DynamicResource CardBackgroundColor}"
                     StrokeShape="RoundRectangle 12,12,12,12">
-              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
                 <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
                   <Label Text="{Binding Name}" FontAttributes="Bold" />
                   <Label Text="{Binding Url}" TextColor="{DynamicResource SecondaryTextColor}" FontSize="12" />
@@ -47,12 +48,29 @@
                          FontSize="12" />
                 </VerticalStackLayout>
                 <Button Grid.Column="1"
-                        Text="Activa"
+                        Text="{Binding ActivateButtonText}"
                         Command="{Binding SetActiveCommand}"
                         CommandParameter="{Binding SavedPlaylist}"
                         IsEnabled="{Binding IsNotActive}"
-                        Padding="8,4" />
+                        Padding="8,4">
+                  <Button.Triggers>
+                    <!-- Pauta 63: el botón de la lista ya activa va
+                         deshabilitado y se tiene que ver deshabilitado
+                         (gris), no en color de acento como los demás. -->
+                    <Trigger TargetType="Button" Property="IsEnabled" Value="False">
+                      <Setter Property="BackgroundColor" Value="{DynamicResource SecondaryTextColor}" />
+                      <Setter Property="TextColor" Value="{DynamicResource CardBackgroundColor}" />
+                    </Trigger>
+                  </Button.Triggers>
+                </Button>
                 <Button Grid.Column="2"
+                        Text="Editar"
+                        Command="{Binding EditCommand}"
+                        CommandParameter="{Binding SavedPlaylist}"
+                        BackgroundColor="{DynamicResource CardBackgroundColor}"
+                        TextColor="{DynamicResource PrimaryTextColor}"
+                        Padding="8,4" />
+                <Button Grid.Column="3"
                         Text="Borrar"
                         Command="{Binding DeleteCommand}"
                         CommandParameter="{Binding SavedPlaylist}"

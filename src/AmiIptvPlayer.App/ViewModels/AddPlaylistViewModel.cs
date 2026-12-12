@@ -36,7 +36,6 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         _logService = logService ?? NullLogService.Instance;
         UserAgent = PlaylistOptions.Default.DefaultUserAgent;
         TimeoutSeconds = PlaylistOptions.Default.DefaultTimeoutSeconds;
-        RefreshOnStart = PlaylistOptions.Default.RefreshOnStart;
     }
 
     public ObservableCollection<SavedPlaylistItemViewModel> SavedPlaylists { get; } = [];
@@ -54,13 +53,26 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     private int _timeoutSeconds;
 
     [ObservableProperty]
-    private bool _refreshOnStart;
-
-    [ObservableProperty]
     private bool _isBusy;
 
     [ObservableProperty]
     private string? _statusMessage;
+
+    // Edición de una lista existente (pauta 65): el formulario es el
+    // mismo que el de añadir; EditingPlaylistId guarda qué lista se
+    // está editando (null = añadiendo una nueva) y el título y el
+    // botón cambian según el modo.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEditing))]
+    [NotifyPropertyChangedFor(nameof(FormTitle))]
+    [NotifyPropertyChangedFor(nameof(SaveButtonText))]
+    private string? _editingPlaylistId;
+
+    public bool IsEditing => EditingPlaylistId is not null;
+
+    public string FormTitle => IsEditing ? "Editar lista" : "Añadir lista";
+
+    public string SaveButtonText => IsEditing ? "Guardar cambios" : "Cargar lista";
 
     [RelayCommand]
     private async Task LoadSavedPlaylistsAsync(CancellationToken cancellationToken)
@@ -75,7 +87,7 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            StatusMessage = "The saved playlists could not be loaded.";
+            StatusMessage = "No se pudieron cargar las listas guardadas.";
             LogLoadSavedPlaylistsFailed(ex);
         }
         finally
@@ -93,8 +105,39 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         SavedPlaylists.Clear();
         foreach (SavedPlaylist playlist in saved)
         {
-            SavedPlaylists.Add(new SavedPlaylistItemViewModel(playlist, SetActiveCommand, DeleteCommand, playlist.Id == active?.Id));
+            SavedPlaylists.Add(new SavedPlaylistItemViewModel(playlist, SetActiveCommand, EditCommand, DeleteCommand, playlist.Id == active?.Id));
         }
+    }
+
+    // Editar una lista guardada (pauta 65): rellena el formulario con
+    // sus datos; guardar conserva su Id (y si es la activa, sigue
+    // siéndolo y se recarga su contenido).
+    [RelayCommand]
+    private void Edit(SavedPlaylist playlist)
+    {
+        ArgumentNullException.ThrowIfNull(playlist);
+        EditingPlaylistId = playlist.Id;
+        PlaylistUrl = playlist.Url.ToString();
+        PlaylistName = playlist.Name;
+        UserAgent = playlist.UserAgent;
+        TimeoutSeconds = playlist.TimeoutSeconds;
+        StatusMessage = $"Editando la lista: {playlist.Name}.";
+    }
+
+    [RelayCommand]
+    private void CancelEdit()
+    {
+        ResetForm();
+        StatusMessage = null;
+    }
+
+    private void ResetForm()
+    {
+        EditingPlaylistId = null;
+        PlaylistUrl = string.Empty;
+        PlaylistName = string.Empty;
+        UserAgent = PlaylistOptions.Default.DefaultUserAgent;
+        TimeoutSeconds = PlaylistOptions.Default.DefaultTimeoutSeconds;
     }
 
     [RelayCommand]
@@ -116,36 +159,56 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         try
         {
             await Task.Yield();
+            bool editing = IsEditing;
             var saved = new SavedPlaylist(
-                Guid.NewGuid().ToString("N"),
+                EditingPlaylistId ?? Guid.NewGuid().ToString("N"),
                 string.IsNullOrWhiteSpace(PlaylistName) ? uri.Host : PlaylistName,
                 uri,
                 UserAgent,
                 TimeoutSeconds,
-                RefreshOnStart,
                 null);
 
-            // Load first: a broken list is never saved nor activated.
+            // Load first: a broken list is never saved nor activated,
+            // and a broken edit never overwrites the saved list.
             Result<Playlist> result = await _playlistService.LoadSavedAsync(saved, cancellationToken);
             if (result.IsFailure)
             {
-                StatusMessage = result.DomainError?.Message ?? "The playlist could not be loaded.";
-                _logService.LogWarning("Lista", $"No se pudo cargar la lista nueva ({saved.Name}): {StatusMessage}");
+                StatusMessage = result.DomainError?.Message ?? "No se pudo cargar la lista.";
+                _logService.LogWarning("Lista", $"No se pudo cargar la lista ({saved.Name}): {StatusMessage}");
                 return;
             }
 
+            SavedPlaylist? activeBefore = await _playlistStore.GetActiveAsync(cancellationToken);
             await _playlistStore.SaveAsync(saved, cancellationToken);
-            await _playlistStore.SetActiveAsync(saved.Id, cancellationToken);
             int entries = result.Value?.Channels.Count ?? 0;
-            _logService.LogInfo("Lista", $"Lista guardada y activada: {saved.Name}, {entries} entradas.");
 
+            if (!editing)
+            {
+                await _playlistStore.SetActiveAsync(saved.Id, cancellationToken);
+                _logService.LogInfo("Lista", $"Lista guardada y activada: {saved.Name}, {entries} entradas.");
+                await LoadSavedPlaylistsCoreAsync(cancellationToken);
+                await _channelsViewModel.ReloadAsync(cancellationToken);
+                await Shell.Current.GoToAsync("//ChannelsPage");
+                return;
+            }
+
+            // Edición guardada (pauta 65): si era la lista activa se
+            // recarga su contenido (la EPG por defecto derivada cambia
+            // con la nueva URL); si no, solo se refresca la lista de
+            // guardadas y la activa sigue como estaba.
+            _logService.LogInfo("Lista", $"Lista editada: {saved.Name}, {entries} entradas.");
             await LoadSavedPlaylistsCoreAsync(cancellationToken);
-            await _channelsViewModel.ReloadAsync(cancellationToken);
-            await Shell.Current.GoToAsync("//ChannelsPage");
+            if (activeBefore?.Id == saved.Id)
+            {
+                await _channelsViewModel.ReloadAsync(cancellationToken);
+            }
+
+            ResetForm();
+            StatusMessage = $"Lista actualizada: {saved.Name}.";
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            StatusMessage = "The playlist could not be saved.";
+            StatusMessage = "No se pudo guardar la lista.";
             LogSaveAndLoadFailed(ex);
         }
         finally
@@ -173,7 +236,7 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            StatusMessage = "The playlist could not be activated.";
+            StatusMessage = "No se pudo activar la lista.";
             LogSetActiveFailed(ex);
             _logService.LogError("Lista", $"No se pudo activar la lista: {playlist.Name}.", ex);
         }
@@ -194,7 +257,7 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            StatusMessage = "The playlist could not be deleted.";
+            StatusMessage = "No se pudo borrar la lista.";
             LogDeleteFailed(ex);
         }
     }

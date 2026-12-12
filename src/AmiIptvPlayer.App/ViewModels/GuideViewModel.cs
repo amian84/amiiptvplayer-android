@@ -167,7 +167,7 @@ public sealed partial class GuideViewModel : ObservableObject
             Result<EpgGuide> result = await _epgService.RefreshAsync(cancellationToken);
             if (result.IsFailure)
             {
-                StatusMessage = result.DomainError?.Message ?? "The EPG could not be refreshed.";
+                StatusMessage = result.DomainError?.Message ?? "No se pudo refrescar la guía.";
                 return;
             }
 
@@ -175,7 +175,7 @@ public sealed partial class GuideViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            StatusMessage = "The EPG could not be refreshed.";
+            StatusMessage = "No se pudo refrescar la guía.";
             LogRefreshFailed(ex);
         }
     }

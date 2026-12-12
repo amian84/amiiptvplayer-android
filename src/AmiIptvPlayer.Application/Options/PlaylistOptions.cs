@@ -11,8 +11,6 @@ public sealed class PlaylistOptions
 
     public int DefaultTimeoutSeconds { get; init; } = 30;
 
-    public bool RefreshOnStart { get; init; } = true;
-
     public static PlaylistOptions Default { get; } = new();
 
     public Result Validate()

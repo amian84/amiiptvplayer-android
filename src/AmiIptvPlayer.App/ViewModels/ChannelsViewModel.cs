@@ -98,6 +98,15 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private int _epgSequence;
     private Task _pendingEpgTask = Task.CompletedTask;
 
+    // Refresco de la lista en segundo plano (pauta 61): secuencia del
+    // último lanzado y su tarea, igual que el enriquecimiento EPG. Con
+    // copia local el arranque entra con la copia y la actualización
+    // por intervalo o «refrescar al arrancar» descarga detrás; si se
+    // recarga o se cambia de lista mientras tanto, el refresco viejo
+    // se descarta por secuencia.
+    private int _playlistRefreshSequence;
+    private Task _pendingPlaylistRefreshTask = Task.CompletedTask;
+
     // Mientras se navega al reproductor, un segundo toque (en otro canal,
     // en «Pantalla completa» o en la ficha) se ignora: sin este guard dos
     // GoToAsync concurrentes apilan dos PlayerPage, cada una con su propio
@@ -385,6 +394,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private async Task LoadAsync(bool forceRefresh, CancellationToken cancellationToken)
     {
         long loadStarted = _timeProvider.GetTimestamp();
+        // Una carga nueva invalida cualquier refresco en segundo plano
+        // anterior (pauta 61): si aún está descargando, su resultado
+        // ya no se aplica sobre esta carga.
+        _playlistRefreshSequence++;
         BeginBusy();
         ErrorMessage = null;
         HasNoPlaylist = false;
@@ -404,57 +417,24 @@ public sealed partial class ChannelsViewModel : ObservableObject
             // no hay lista que mostrar: sin caché y descarga fallida; en
             // ese caso ErrorMessage ya está puesto y _initialized reseteado
             // para reintentarlo en la próxima entrada en una pestaña.
-            Playlist? playlist = await LoadPlaylistWithCacheAsync(active, forceRefresh, cancellationToken);
+            (Playlist? playlist, bool refreshInBackground) =
+                await LoadPlaylistWithCacheAsync(active, forceRefresh, cancellationToken);
             if (playlist is null)
             {
                 return;
             }
 
             _logService.LogInfo("Tiempos", $"Lista obtenida (caché o descarga) en {ElapsedMilliseconds(loadStarted)} ms.");
-            _activePlaylistId = active.Id;
-            IReadOnlyList<Uri> favourites = await _favouriteStore.GetAllAsync(cancellationToken);
+            await ApplyPlaylistAsync(active, playlist, resetGroup: true, cancellationToken);
 
-            // Crear un ViewModel por canal (165.954 en la lista grande
-            // de la pauta 58) es CPU puro: fuera del hilo de UI, con
-            // los favoritos en un HashSet (antes un Any por canal). En
-            // el hilo de UI solo se sustituye la lista ya creada.
-            var favouriteUrls = favourites.Select(uri => uri.AbsoluteUri).ToHashSet(StringComparer.Ordinal);
-            ICommand toggleFavourite = ToggleFavouriteCommand;
-            ICommand showChannelInfo = ShowChannelInfoCommand;
-            ICommand playInline = PlayInlineCommand;
-            List<ChannelItemViewModel> items = await Task.Run(
-                () => playlist.Channels
-                    .Select(channel => new ChannelItemViewModel(channel, toggleFavourite, showChannelInfo, playInline)
-                    {
-                        IsFavourite = favouriteUrls.Contains(channel.StreamUrl.AbsoluteUri),
-                    })
-                    .ToList(),
-                cancellationToken);
-            _allChannels.Clear();
-            _allChannels.AddRange(items);
-            _logService.LogInfo("Tiempos", $"Canales preparados en {ElapsedMilliseconds(loadStarted)} ms.");
-
-            _channelsVersion++;
-            _allGroupNames = playlist.Groups.ToList();
-            RebuildGroupNames();
-
-            // A newly loaded playlist always starts on "Todos", even when the
-            // previously selected group is no longer in the list.
-            SelectedGroupName = AllGroupsLabel;
-            SelectedGroup = null;
-            _logService.LogInfo("Lista", $"Lista cargada: {active.Name}, {_allChannels.Count} canales, {_allGroupNames.Count} grupos.");
-
-            // La lista queda cacheada en memoria (_allChannels): al cambiar
-            // de pestaña no se vuelve a descargar ni a parsear; solo se
-            // relee el ajuste de visualización y se reaplica el filtro.
-            await RefreshDisplaySettingsAsync(cancellationToken);
-            await BuildHomeCarouselsAndSectionsAsync();
+            // Pauta 61: con la copia ya en pantalla, la actualización
+            // caducada o pedida al arrancar descarga detrás, sin
+            // bloquear la entrada ni dejar pantalla de error.
+            if (refreshInBackground)
+            {
+                SchedulePlaylistRefresh(active);
+            }
             _logService.LogInfo("Tiempos", $"Lista lista para entrar en {ElapsedMilliseconds(loadStarted)} ms (sin esperar a la EPG).");
-
-            // Pauta 58: la EPG ya no bloquea la entrada a la app; se
-            // enriquece en segundo plano y los canales muestran su
-            // programa cuando termina.
-            ScheduleEpgEnrichment(active.Id);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -475,18 +455,84 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
     }
 
-    // Política de refresco de la lista (pauta 53): la lista activa queda
-    // cacheada en local con su fecha de carga. Se descarga solo si se
-    // fuerza el refresco, si el ajuste «refrescar al arrancar» está
-    // activado, si no hay caché para esta lista o si la caché es más
-    // antigua que el intervalo de Ajustes (5 h por defecto); si no, se
-    // usa la cacheada. Si la descarga falla y hay caché para esta lista,
-    // se usa la caché y se muestra el error en español como hasta ahora,
-    // sin reventar el arranque; _initialized se resetea para reintentarlo
-    // en la próxima entrada en una pestaña (pauta 46). Devuelve null solo
-    // cuando no hay lista que mostrar (sin caché y descarga fallida); en
-    // ese caso ErrorMessage ya está puesto.
-    private async Task<Playlist?> LoadPlaylistWithCacheAsync(SavedPlaylist active, bool forceRefresh, CancellationToken cancellationToken)
+    // Aplica una lista ya obtenida (caché o descarga) a la UI: crea
+    // los items, reconstruye grupos y carruseles y deja la EPG
+    // enriqueciéndose en segundo plano (pauta 58). La usan la carga
+    // inicial y el refresco en segundo plano (pauta 61); en el
+    // refresco no se resetea el grupo seleccionado si sigue existiendo,
+    // porque el usuario ya está dentro de la app navegando.
+    private async Task ApplyPlaylistAsync(
+        SavedPlaylist active,
+        Playlist playlist,
+        bool resetGroup,
+        CancellationToken cancellationToken)
+    {
+        _activePlaylistId = active.Id;
+        IReadOnlyList<Uri> favourites = await _favouriteStore.GetAllAsync(cancellationToken);
+
+        // Crear un ViewModel por canal (165.954 en la lista grande
+        // de la pauta 58) es CPU puro: fuera del hilo de UI, con
+        // los favoritos en un HashSet (antes un Any por canal). En
+        // el hilo de UI solo se sustituye la lista ya creada.
+        var favouriteUrls = favourites.Select(uri => uri.AbsoluteUri).ToHashSet(StringComparer.Ordinal);
+        ICommand toggleFavourite = ToggleFavouriteCommand;
+        ICommand showChannelInfo = ShowChannelInfoCommand;
+        ICommand playInline = PlayInlineCommand;
+        List<ChannelItemViewModel> items = await Task.Run(
+            () => playlist.Channels
+                .Select(channel => new ChannelItemViewModel(channel, toggleFavourite, showChannelInfo, playInline)
+                {
+                    IsFavourite = favouriteUrls.Contains(channel.StreamUrl.AbsoluteUri),
+                })
+                .ToList(),
+            cancellationToken);
+        _allChannels.Clear();
+        _allChannels.AddRange(items);
+
+        _channelsVersion++;
+        _allGroupNames = playlist.Groups.ToList();
+        RebuildGroupNames();
+
+        // A newly loaded playlist always starts on "Todos", even when the
+        // previously selected group is no longer in the list. En el
+        // refresco en segundo plano se conserva el grupo si sigue ahí.
+        if (resetGroup || !_allGroupNames.Contains(SelectedGroupName))
+        {
+            SelectedGroupName = AllGroupsLabel;
+            SelectedGroup = null;
+        }
+        else
+        {
+            SelectedGroup = SelectedGroupName == AllGroupsLabel ? null : SelectedGroupName;
+        }
+
+        _logService.LogInfo("Lista", $"Lista cargada: {active.Name}, {_allChannels.Count} canales, {_allGroupNames.Count} grupos.");
+
+        // La lista queda cacheada en memoria (_allChannels): al cambiar
+        // de pestaña no se vuelve a descargar ni a parsear; solo se
+        // relee el ajuste de visualización y se reaplica el filtro.
+        await RefreshDisplaySettingsAsync(cancellationToken);
+        await BuildHomeCarouselsAndSectionsAsync();
+
+        // Pauta 58: la EPG ya no bloquea la entrada a la app; se
+        // enriquece en segundo plano y los canales muestran su
+        // programa cuando termina.
+        ScheduleEpgEnrichment(active.Id);
+    }
+
+    // Política de refresco de la lista (pautas 53 y 61): si hay copia
+    // local de la lista activa, el arranque carga la copia y entra sin
+    // esperar a descargar nada, aunque la copia supere el intervalo o
+    // «refrescar al arrancar» esté activado: en esos casos la descarga
+    // se hace en segundo plano tras entrar y, si falla, se sigue con
+    // la copia sin pantalla de error ni doble carga al continuar.
+    // Solo se descarga bloqueando cuando no hay copia que mostrar o
+    // cuando el usuario fuerza el refresco («Refrescar lista ahora»).
+    // Devuelve null solo cuando no hay lista que mostrar (sin caché y
+    // descarga fallida); en ese caso ErrorMessage ya está puesto y
+    // _initialized reseteado para reintentarlo en la próxima pestaña
+    // (pauta 46).
+    private async Task<(Playlist? Playlist, bool RefreshInBackground)> LoadPlaylistWithCacheAsync(SavedPlaylist active, bool forceRefresh, CancellationToken cancellationToken)
     {
         // Un intervalo guardado inválido (0 o negativo, p. ej. un valor
         // viejo) se trata como 1 h: nunca se queda en «siempre vigente»
@@ -495,42 +541,100 @@ public sealed partial class ChannelsViewModel : ObservableObject
         bool refreshOnStartup = await _appSettingsStore.GetRefreshPlaylistOnStartupAsync(cancellationToken);
         CachedPlaylist? cache = await _playlistCacheStore.GetAsync(cancellationToken);
         bool cacheMatches = cache?.Matches(active.Url) == true;
-        bool stale = !cacheMatches
-            || _timeProvider.GetUtcNow() - cache!.LoadedAt >= TimeSpan.FromHours(intervalHours);
-        bool shouldDownload = forceRefresh || refreshOnStartup || stale;
+        bool stale = cacheMatches
+            && _timeProvider.GetUtcNow() - cache!.LoadedAt >= TimeSpan.FromHours(intervalHours);
 
-        if (!shouldDownload && cacheMatches)
+        if (cacheMatches && !forceRefresh)
         {
             _logService.LogInfo("Lista", $"Lista cacheada: {active.Name} (actualizada {cache!.LoadedAt:dd/MM/yyyy HH:mm}).");
-            return cache!.Playlist;
+            return (cache!.Playlist, stale || refreshOnStartup);
         }
 
         Result<Playlist> result = await _playlistService.LoadSavedAsync(active, cancellationToken);
         if (result.IsFailure || result.Value is null)
         {
-            // La carga falló (p. ej. un fallo transitorio de red): el
-            // error es el mismo que hasta ahora.
+            // La descarga bloqueante falló: sin copia no hay nada que
+            // mostrar y se permite reintentarlo en la próxima entrada
+            // en una pestaña (pauta 46). Con copia (refresco forzado)
+            // se muestra el error pero se sigue con la copia y NO se
+            // resetea _initialized: nada de volver a cargar lo mismo
+            // al cambiar de sección (pauta 61).
             ErrorMessage = result.DomainError?.Message ?? "No se pudo cargar la lista.";
             if (cacheMatches)
             {
                 _logService.LogWarning("Lista", $"No se pudo actualizar la lista activa ({active.Name}): {ErrorMessage}. Se usa la copia cacheada.");
-            }
-            else
-            {
-                _logService.LogWarning("Lista", $"No se pudo cargar la lista activa ({active.Name}): {ErrorMessage}");
+                return (cache!.Playlist, false);
             }
 
-            // Se permite reintentarlo en la próxima entrada en una
-            // pestaña, en vez de quedarse vacía para siempre en esta
-            // sesión (pauta 46). Con caché, el reintento usa la copia
-            // cacheada hasta que la descarga vuelva a funcionar.
+            _logService.LogWarning("Lista", $"No se pudo cargar la lista activa ({active.Name}): {ErrorMessage}");
             _initialized = false;
-            return cacheMatches ? cache!.Playlist : null;
+            return (null, false);
         }
 
         Playlist playlist = result.Value;
         await _playlistCacheStore.SaveAsync(CachedPlaylist.For(active.Url, _timeProvider.GetUtcNow(), playlist), cancellationToken);
-        return playlist;
+        return (playlist, false);
+    }
+
+    // Refresco de la lista en segundo plano (pauta 61): descarga la
+    // lista activa sin bloquear la entrada, guarda la copia nueva y
+    // la aplica si sigue siendo la activa. Si la descarga falla se
+    // sigue con la copia local y el fallo solo va al registro: nunca
+    // pantalla de error ni ErrorMessage por un refresco automático.
+    private void SchedulePlaylistRefresh(SavedPlaylist active)
+    {
+        int sequence = ++_playlistRefreshSequence;
+        Task task = RefreshPlaylistInBackgroundAsync(sequence, active);
+        _pendingPlaylistRefreshTask = task;
+        _ = SafeFireAndForget.RunAsync(task, _logger);
+    }
+
+    // Espera a que el último refresco en segundo plano haya terminado,
+    // igual que WhenEpgEnrichedAsync.
+    public async Task WhenPlaylistRefreshedAsync()
+    {
+        Task pending;
+        do
+        {
+            pending = _pendingPlaylistRefreshTask;
+            await pending;
+        }
+        while (!ReferenceEquals(pending, _pendingPlaylistRefreshTask));
+    }
+
+    private async Task RefreshPlaylistInBackgroundAsync(int sequence, SavedPlaylist active)
+    {
+        try
+        {
+            _logService.LogInfo("Lista", $"Actualizando la lista en segundo plano: {active.Name}.");
+            Result<Playlist> result = await _playlistService.LoadSavedAsync(active, CancellationToken.None);
+            if (result.IsFailure || result.Value is null)
+            {
+                _logService.LogWarning(
+                    "Lista",
+                    $"No se pudo actualizar la lista en segundo plano ({active.Name}): {result.DomainError?.Message ?? "No se pudo cargar la lista."}. Se sigue con la copia local.");
+                return;
+            }
+
+            await _playlistCacheStore.SaveAsync(
+                CachedPlaylist.For(active.Url, _timeProvider.GetUtcNow(), result.Value),
+                CancellationToken.None);
+
+            // Si mientras descargaba se recargó o se cambió de lista,
+            // este refresco ya no vale: la copia guardada queda para
+            // el próximo arranque y la UI no se toca.
+            if (sequence != _playlistRefreshSequence)
+            {
+                return;
+            }
+
+            await ApplyPlaylistAsync(active, result.Value, resetGroup: false, CancellationToken.None);
+            _logService.LogInfo("Lista", $"Lista actualizada en segundo plano: {active.Name}.");
+        }
+        catch (Exception ex)
+        {
+            _logService.LogWarning("Lista", $"La actualización en segundo plano falló ({active.Name}); se sigue con la copia local.", ex);
+        }
     }
 
     // Carruseles de Inicio y secciones de Cine/Series (pauta 59): el
@@ -968,7 +1072,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             return refreshed.Value;
         }
 
-        LogEpgRefreshFailed(refreshed.DomainError?.Message ?? "The EPG could not be refreshed.");
+        LogEpgRefreshFailed(refreshed.DomainError?.Message ?? "No se pudo refrescar la guía.");
         return guide;
     }
 

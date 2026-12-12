@@ -55,14 +55,14 @@ public sealed partial class PlaylistService
         catch (HttpRequestException ex)
         {
             LogDownloadFailed(_logger, playlistUri.Host, ex);
-            return Result.Failure<Playlist>(PlaylistErrors.DownloadFailed(ex.Message));
+            return Result.Failure<Playlist>(PlaylistErrors.DownloadFailed(DownloadFailureDetail(ex)));
         }
         catch (OperationCanceledException ex)
         {
             LogLoadCancelled(_logger, playlistUri.Host, ex);
             return cancellationToken.IsCancellationRequested
                 ? Result.Failure<Playlist>(PlaylistErrors.Cancelled)
-                : Result.Failure<Playlist>(PlaylistErrors.DownloadFailed("The request timed out."));
+                : Result.Failure<Playlist>(PlaylistErrors.DownloadFailed("La descarga agotó el tiempo."));
         }
         catch (UriFormatException ex)
         {
@@ -132,6 +132,14 @@ public sealed partial class PlaylistService
             entry.TvgId,
             entry.Duration);
     }
+
+    // Detalle del fallo de descarga para la UI, en español y sin el
+    // mensaje crudo de la excepción, que podría llevar la URL de la
+    // lista con sus credenciales.
+    private static string DownloadFailureDetail(HttpRequestException exception) =>
+        exception.StatusCode is { } statusCode
+            ? $"El servidor respondió HTTP {(int)statusCode}."
+            : "No se pudo conectar con el servidor de la lista.";
 
     // Only the host is logged: playlist URLs can carry credentials
     // (Xtream user/password or signed URLs) in their userinfo or query.

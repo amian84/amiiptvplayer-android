@@ -55,7 +55,7 @@
       <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
         <VerticalStackLayout Spacing="8">
           <Label Text="Lista" FontAttributes="Bold" />
-          <Label Text="La lista activa se guarda en local. Al arrancar se descarga solo si la copia es más antigua que el intervalo o si está activado el refresco al arrancar; si no, se usa la guardada." FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
+          <Label Text="La lista activa se guarda en local y al arrancar se entra con la copia guardada. Si la copia es más antigua que el intervalo o está activado el refresco al arrancar, se actualiza en segundo plano sin bloquear la entrada." FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
           <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
             <Label Grid.Column="0" Text="Actualizar lista cada" VerticalOptions="Center" />
             <Picker Grid.Column="1"

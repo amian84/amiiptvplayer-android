@@ -27,7 +27,7 @@ public sealed class SettingsViewModelTests
         ["News", "Sports"],
         null);
 
-    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
     private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
     private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
@@ -342,7 +342,6 @@ public sealed class SettingsViewModelTests
             new Uri("http://servidor.example.test:8080/get.php?username=usuario&password=clave"),
             "Agent",
             30,
-            true,
             null));
 
         await viewModel.LoadCommand.ExecuteAsync(null);

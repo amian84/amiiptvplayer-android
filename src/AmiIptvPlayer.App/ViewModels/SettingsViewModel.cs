@@ -268,7 +268,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             Result saved = await _epgService.SaveEpgUrlAsync(string.IsNullOrWhiteSpace(EpgUrl) ? null : EpgUrl.Trim(), cancellationToken);
             if (saved.IsFailure)
             {
-                EpgStatusMessage = saved.DomainError?.Message ?? "The EPG URL could not be saved.";
+                EpgStatusMessage = saved.DomainError?.Message ?? "No se pudo guardar la URL de la EPG.";
                 return;
             }
 
@@ -286,7 +286,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            EpgStatusMessage = "The EPG URL could not be saved.";
+            EpgStatusMessage = "No se pudo guardar la URL de la EPG.";
             LogSaveEpgUrlFailed(ex);
         }
         finally
@@ -314,7 +314,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             }
             else
             {
-                EpgStatusMessage = result.DomainError?.Message ?? "The EPG could not be refreshed.";
+                EpgStatusMessage = result.DomainError?.Message ?? "No se pudo refrescar la guía.";
                 _epgDefaultUnavailableShown = result.DomainError?.Code == "epg.default_not_available";
                 DateTimeOffset? lastUpdated = await _epgService.GetLastUpdatedAsync(cancellationToken);
                 EpgLastUpdated = lastUpdated is null ? "EPG no cargada." : $"EPG actualizada: {lastUpdated:dd/MM/yyyy HH:mm}.";
@@ -327,7 +327,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            EpgStatusMessage = "The EPG could not be refreshed.";
+            EpgStatusMessage = "No se pudo refrescar la guía.";
             LogRefreshEpgFailed(ex);
         }
         finally
@@ -412,7 +412,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            EpgStatusMessage = "The EPG diagnostics could not be shared.";
+            EpgStatusMessage = "No se pudo compartir el registro EPG.";
             LogShareEpgDiagnosticsFailed(ex);
         }
     }

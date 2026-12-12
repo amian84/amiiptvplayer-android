@@ -81,7 +81,14 @@
   guía cacheada y el matching guardan el hash SHA-256 de la URL
   efectiva (`SourceHash`) y solo valen para esa fuente, así que al
   cambiar de modo o de lista activa no se reutiliza la guía anterior
-  y el matching se regenera. Los documentos `.xml.gz` se detectan por sus magic bytes
+  y el matching se regenera. La descarga de la guía lleva el
+  User-Agent configurado en la lista activa, como la descarga de la
+  lista (pauta 64: sin él el servidor Xtream respondía HTTP 401
+  aunque la misma URL de `xmltv.php` cargaba en Chrome); sin lista
+  activa se usa el User-Agent por defecto de la app. Los errores de
+  EPG y de lista se muestran siempre en español (`EpgErrors`,
+  `PlaylistErrors`), sin el mensaje crudo de la excepción HTTP, que
+  podría llevar la URL con credenciales. Los documentos `.xml.gz` se detectan por sus magic bytes
   (0x1F 0x8B) y se descomprimen en `XmlTvParser` antes de parsear, así
   que valen URLs `.xml` y `.xml.gz` (p. ej. open-epg.com/spain.xml.gz).
   El matching canal ↔ EPG (`ChannelsViewModel.FindProgrammes`) va en
@@ -156,18 +163,27 @@
   vuelve a intentarlo (pauta 46): un fallo transitorio no deja la lista
   vacía para siempre en la sesión; sin lista guardada no hay nada que
   reintentar hasta activar una (eso ya llama a `ReloadAsync`).
-  Refresco de la lista (pauta 53): la lista activa queda además cacheada
-  en disco (`playlist-cache.json` en `LocalApplicationData/AmiIptvPlayer`,
+  Refresco de la lista (pautas 53 y 61): la lista activa queda además
+  cacheada en disco (`playlist-cache.json` en
+  `LocalApplicationData/AmiIptvPlayer`,
   `IPlaylistCacheStore`/`PlaylistCacheStore`, record `CachedPlaylist` con
   el hash SHA-256 de la URL de origen —nunca la URL, que puede llevar
-  credenciales— y la fecha de carga). Al arrancar se descarga solo si se
-  fuerza el refresco, si «Refrescar la lista al arrancar» está activo
-  (por defecto DESACTIVADO), si no hay caché para esa lista o si la caché
-  es más antigua que el intervalo (por defecto 5 h; opciones 1/3/5/12/24
-  en Ajustes, sección «Lista», con botón «Refrescar lista ahora»);
-  si no, se usa la cacheada. Si la descarga falla y hay caché para esa
-  lista, se usa la copia cacheada y se muestra el error en español como
-  hasta ahora. Arranque con caché (pauta 58): la caché sí se usaba,
+  credenciales— y la fecha de carga). Con copia local, el arranque
+  entra siempre con la copia sin esperar a descargar nada, aunque la
+  copia supere el intervalo (por defecto 5 h; opciones 1/3/5/12/24 en
+  Ajustes, sección «Lista») o «Refrescar la lista al arrancar» esté
+  activo (por defecto DESACTIVADO): en esos casos la actualización se
+  descarga en segundo plano tras entrar
+  (`SchedulePlaylistRefresh`/`WhenPlaylistRefreshedAsync`, con
+  secuencia; al terminar guarda la copia y la aplica sin resetear el
+  grupo si sigue existiendo) y si falla se sigue con la copia, sin
+  pantalla de error, sin `ErrorMessage` y sin doble carga al cambiar
+  de sección. Solo se descarga bloqueando sin copia que mostrar o al
+  forzar con «Refrescar lista ahora»; si el refresco forzado falla
+  habiendo copia, se muestra el error en español y se sigue con la
+  copia sin resetear `_initialized`. Sin copia y con fallo sí se
+  resetea `_initialized` para reintentarlo en la próxima pestaña
+  (pauta 46). Arranque con caché (pauta 58): la caché sí se usaba,
   pero la splash esperaba además a todo el enriquecimiento EPG
   (deserializar la guía, descargarla si caducó, matching y aplicar el
   programa a cada canal) y la deserialización de
@@ -326,9 +342,20 @@
 - Ajustes: sin botón «Cuenta Xtream» (eliminado); campo «Clave API de TMDB
   (opcional)» con guardado por botón (`IAppSettingsStore`, clave
   `TmdbApiKey`, vacía por defecto). Guardar/refrescar la EPG muestra
-  spinner. Listas guardadas («Añadir lista»): la lista activa se marca
-  con «Activa» en color de acento y su botón queda deshabilitado; al
-  activar otra se recarga su contenido (`ReloadAsync`). Filtro de
+  spinner. Listas guardadas («Mis listas», `AddPlaylistPage`): la
+  lista activa se marca con «Activa» en color de acento y su botón
+  dice «Activa», va deshabilitado y se ve gris (pauta 63; el de las
+  demás dice «Activar»); al activar otra se recarga su contenido
+  (`ReloadAsync`). Sin interruptor «Actualizar al iniciar» por lista
+  (pauta 62: se pisaba con el de Ajustes; el campo `RefreshOnStart`
+  salió de `SavedPlaylist` y el que guardaban las versiones
+  anteriores en `playlists.json` se ignora al leer). Una lista
+  guardada se puede editar (pauta 65): «Editar» rellena el mismo
+  formulario (nombre, URL, User-Agent, timeout), guardar valida
+  cargándola primero —una edición rota no pisa la guardada—, conserva
+  su Id y, si era la activa, recarga su contenido (la EPG por
+  defecto derivada cambia con la nueva URL); «Cancelar edición»
+  limpia el formulario. Filtro de
   contenido para adultos: interruptor «Ocultar contenido para adultos»
   en Ajustes, por defecto DESACTIVADO (`IAppSettingsStore`, clave
   `HideAdultContent`, false por defecto); activado, oculta en Cine,

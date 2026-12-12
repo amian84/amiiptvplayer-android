@@ -15,7 +15,7 @@ namespace AmiIptvPlayer.UnitTests.ViewModels;
 public sealed class MoviesAllViewModelTests
 {
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
-    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
     private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
     private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();

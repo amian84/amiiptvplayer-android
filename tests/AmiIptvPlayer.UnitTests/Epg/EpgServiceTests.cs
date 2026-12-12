@@ -39,7 +39,6 @@ public sealed class EpgServiceTests : IDisposable
         new Uri("http://servidor.example.test:8080/get.php?username=usuario&password=clave&type=m3u_plus"),
         "Agent",
         30,
-        true,
         null);
 
     private const string DerivedUrl =
@@ -243,7 +242,6 @@ public sealed class EpgServiceTests : IDisposable
             new Uri("https://example.test/lista.m3u"),
             "Agent",
             30,
-            true,
             null);
         EpgService service = CreateService("<tv></tv>");
 
@@ -327,6 +325,42 @@ public sealed class EpgServiceTests : IDisposable
         _handler.Requests[^1].Port.Should().Be(9000);
     }
 
+
+    // Pauta 64: la descarga de la guía lleva el User-Agent configurado
+    // en la lista activa, como la descarga de la lista. Sin él, el
+    // servidor Xtream respondía HTTP 401 aunque la misma URL de
+    // xmltv.php cargaba en Chrome.
+    [Fact]
+    public async Task Should_SendActivePlaylistUserAgent_When_DownloadingDefaultGuide()
+    {
+        _activePlaylist = XtreamPlaylist with { UserAgent = "MiReproductor/2.0" };
+        _parser.Parse(Arg.Any<Stream>(), Arg.Any<CancellationToken>()).Returns(CreateGuide());
+        EpgService service = CreateService("<tv></tv>");
+
+        Result<EpgGuide> result = await service.RefreshAsync(CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        _handler!.UserAgents.Should().ContainSingle().Which.Should().Be("MiReproductor/2.0");
+    }
+
+    // Pauta 64: en custom también va el User-Agent de la lista activa,
+    // y el error de descarga se muestra en español.
+    [Fact]
+    public async Task Should_SendUserAgentAndSpanishError_When_CustomGuideDownloadFails()
+    {
+        _mode = EpgSourceMode.Custom;
+        _activePlaylist = XtreamPlaylist with { UserAgent = "MiReproductor/2.0" };
+        EpgService service = CreateService("<tv></tv>", HttpStatusCode.Unauthorized);
+        await service.SaveEpgUrlAsync(ValidUrl, CancellationToken.None);
+
+        Result<EpgGuide> result = await service.RefreshAsync(CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.DomainError?.Message.Should().Be(
+            "No se pudo descargar la guía de programación: El servidor respondió HTTP 401.");
+        _handler!.UserAgents.Should().ContainSingle().Which.Should().Be("MiReproductor/2.0");
+    }
+
     private static EpgGuide CreateGuide()
     {
         var programmes = new Dictionary<string, IReadOnlyList<EpgProgramme>>
@@ -374,12 +408,18 @@ public sealed class EpgServiceTests : IDisposable
 
         public List<Uri> Requests { get; } = [];
 
+        public List<string?> UserAgents { get; } = [];
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.RequestUri is not null)
             {
                 Requests.Add(request.RequestUri);
             }
+
+            UserAgents.Add(request.Headers.TryGetValues("User-Agent", out IEnumerable<string>? values)
+                ? string.Join(" ", values)
+                : null);
 
             var response = new HttpResponseMessage(_statusCode)
             {

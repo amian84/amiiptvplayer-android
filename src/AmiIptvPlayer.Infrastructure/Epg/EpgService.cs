@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Net.Http.Headers;
+using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Domain.Epg;
 using AmiIptvPlayer.Domain.Errors;
@@ -183,8 +185,24 @@ public sealed partial class EpgService : IEpgService, IDisposable
     {
         try
         {
-            using HttpResponseMessage response = await _httpClient.GetAsync(
-                uri,
+            // Pauta 64: la descarga de la guía se comporta como la de
+            // la lista, con el User-Agent configurado en la lista
+            // activa. Sin él (la petición salía sin User-Agent) el
+            // servidor Xtream respondía HTTP 401 aunque la misma URL
+            // de xmltv.php cargaba en Chrome. Sin lista activa se usa
+            // el User-Agent por defecto de la app.
+            SavedPlaylist? active = await _playlistStore.GetActiveAsync(cancellationToken);
+            string userAgent = string.IsNullOrWhiteSpace(active?.UserAgent)
+                ? PlaylistOptions.Default.DefaultUserAgent
+                : active.UserAgent;
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            // Sin validar: es el User-Agent que el usuario configuró
+            // en su lista y debe llegar al servidor tal cual, igual
+            // que en la descarga de la lista.
+            request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*"));
+            using HttpResponseMessage response = await _httpClient.SendAsync(
+                request,
                 HttpCompletionOption.ResponseHeadersRead,
                 cancellationToken);
             if (!response.IsSuccessStatusCode)

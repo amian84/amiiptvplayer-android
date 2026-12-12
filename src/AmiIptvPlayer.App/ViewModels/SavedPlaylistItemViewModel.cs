@@ -8,14 +8,17 @@ public sealed class SavedPlaylistItemViewModel
     public SavedPlaylistItemViewModel(
         SavedPlaylist playlist,
         ICommand setActiveCommand,
+        ICommand editCommand,
         ICommand deleteCommand,
         bool isActive)
     {
         ArgumentNullException.ThrowIfNull(playlist);
         ArgumentNullException.ThrowIfNull(setActiveCommand);
+        ArgumentNullException.ThrowIfNull(editCommand);
         ArgumentNullException.ThrowIfNull(deleteCommand);
         SavedPlaylist = playlist;
         SetActiveCommand = setActiveCommand;
+        EditCommand = editCommand;
         DeleteCommand = deleteCommand;
         IsActive = isActive;
     }
@@ -27,13 +30,19 @@ public sealed class SavedPlaylistItemViewModel
     public string Url => SavedPlaylist.Url.ToString();
 
     // Solo hay una lista activa: la tarjeta de la activa lleva la marca
-    // «Activa» y su botón de activar queda deshabilitado. Los items se
-    // recrean al recargar las listas, así que el valor se fija al crear.
+    // «Activa» y su botón de activar queda deshabilitado (pauta 63),
+    // con el texto «Activa» en vez de «Activar», para que se vea que
+    // no se puede clicar porque ya es la activa. Los items se recrean
+    // al recargar las listas, así que el valor se fija al crear.
     public bool IsActive { get; }
 
     public bool IsNotActive => !IsActive;
 
+    public string ActivateButtonText => IsActive ? "Activa" : "Activar";
+
     public ICommand SetActiveCommand { get; }
+
+    public ICommand EditCommand { get; }
 
     public ICommand DeleteCommand { get; }
 }

@@ -29,8 +29,8 @@ public sealed class AddPlaylistViewModelTests
         ["Sports"],
         null);
 
-    private static readonly SavedPlaylist First = new("first-id", "First", FirstUri, "Agent", 30, true, null);
-    private static readonly SavedPlaylist Second = new("second-id", "Second", SecondUri, "Agent", 30, true, null);
+    private static readonly SavedPlaylist First = new("first-id", "First", FirstUri, "Agent", 30, null);
+    private static readonly SavedPlaylist Second = new("second-id", "Second", SecondUri, "Agent", 30, null);
 
     private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
     private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
@@ -42,13 +42,14 @@ public sealed class AddPlaylistViewModelTests
     private readonly IChannelVariantPicker _variantPicker = Substitute.For<IChannelVariantPicker>();
     private readonly ChannelsViewModel _channelsViewModel;
     private readonly AddPlaylistViewModel _viewModel;
+    private readonly IPlaylistLoader _loader;
 
     public AddPlaylistViewModelTests()
     {
-        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        _loader = Substitute.For<IPlaylistLoader>();
+        _loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<Uri>() == SecondUri ? SecondParsed : FirstParsed);
-        var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
+        var service = new PlaylistService(_loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([First, Second]);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(First);
         _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(true);
@@ -153,5 +154,97 @@ public sealed class AddPlaylistViewModelTests
         activateTcs.SetResult();
         await activating;
         _viewModel.IsBusy.Should().BeFalse();
+    }
+
+    // Pauta 63: el botón de la lista activa dice «Activa» y va
+    // deshabilitado (IsNotActive false); el de las demás, «Activar».
+    [Fact]
+    public async Task Should_ShowActivaDisabledAndActivarEnabled_When_SavedPlaylistsAreLoaded()
+    {
+        await _viewModel.LoadSavedPlaylistsCommand.ExecuteAsync(null);
+
+        _viewModel.SavedPlaylists[0].ActivateButtonText.Should().Be("Activa");
+        _viewModel.SavedPlaylists[0].IsNotActive.Should().BeFalse();
+        _viewModel.SavedPlaylists[1].ActivateButtonText.Should().Be("Activar");
+        _viewModel.SavedPlaylists[1].IsNotActive.Should().BeTrue();
+    }
+
+    // Pauta 65: editar rellena el formulario con los datos guardados.
+    [Fact]
+    public void Should_FillFormWithSavedData_When_EditingAPlaylist()
+    {
+        _viewModel.EditCommand.Execute(Second);
+
+        _viewModel.IsEditing.Should().BeTrue();
+        _viewModel.FormTitle.Should().Be("Editar lista");
+        _viewModel.SaveButtonText.Should().Be("Guardar cambios");
+        _viewModel.PlaylistName.Should().Be("Second");
+        _viewModel.PlaylistUrl.Should().Be(SecondUri.ToString());
+        _viewModel.UserAgent.Should().Be("Agent");
+        _viewModel.TimeoutSeconds.Should().Be(30);
+    }
+
+    // Pauta 65: guardar la edición de la lista activa conserva su Id,
+    // guarda los cambios y recarga su contenido.
+    [Fact]
+    public async Task Should_SaveWithSameIdAndReloadChannels_When_EditingTheActivePlaylist()
+    {
+        await _channelsViewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        _viewModel.EditCommand.Execute(First);
+        _viewModel.PlaylistName = "First renombrada";
+        _viewModel.UserAgent = "OtroAgent";
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        await _playlistStore.Received(1).SaveAsync(
+            Arg.Is<SavedPlaylist>(saved =>
+                saved.Id == "first-id"
+                && saved.Name == "First renombrada"
+                && saved.Url == FirstUri
+                && saved.UserAgent == "OtroAgent"),
+            Arg.Any<CancellationToken>());
+        // Descargas: carga inicial, validación de la edición y recarga
+        // del contenido de la lista activa editada.
+        await _loader.Received(3).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        _channelsViewModel.VisibleChannels.Should().ContainSingle().Which.Title.Should().Be("First One");
+        _viewModel.IsEditing.Should().BeFalse();
+        _viewModel.StatusMessage.Should().Be("Lista actualizada: First renombrada.");
+    }
+
+    // Pauta 65: guardar la edición de una lista que no es la activa no
+    // recarga los canales ni cambia la activa.
+    [Fact]
+    public async Task Should_SaveWithoutReloadingChannels_When_EditingANonActivePlaylist()
+    {
+        await _channelsViewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        _viewModel.EditCommand.Execute(Second);
+        _viewModel.PlaylistName = "Second renombrada";
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        await _playlistStore.Received(1).SaveAsync(
+            Arg.Is<SavedPlaylist>(saved => saved.Id == "second-id" && saved.Name == "Second renombrada"),
+            Arg.Any<CancellationToken>());
+        await _playlistStore.DidNotReceive().SetActiveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        // Descargas: carga inicial y validación de la edición, sin recarga.
+        await _loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        _channelsViewModel.VisibleChannels.Should().ContainSingle().Which.Title.Should().Be("First One");
+        _viewModel.IsEditing.Should().BeFalse();
+    }
+
+    // Pauta 65: cancelar la edición limpia el formulario y vuelve al
+    // modo añadir sin guardar nada.
+    [Fact]
+    public async Task Should_ResetForm_When_EditIsCancelled()
+    {
+        _viewModel.EditCommand.Execute(Second);
+
+        _viewModel.CancelEditCommand.Execute(null);
+
+        _viewModel.IsEditing.Should().BeFalse();
+        _viewModel.FormTitle.Should().Be("Añadir lista");
+        _viewModel.PlaylistUrl.Should().BeEmpty();
+        _viewModel.PlaylistName.Should().BeEmpty();
+        await _playlistStore.DidNotReceive().SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
     }
 }
