@@ -16,6 +16,7 @@
       <Grid>
         <controls:ExoPlayerView x:Name="InlinePlayer"
                                 Source="{Binding InlineSource}"
+                                IsPlaying="{Binding InlineIsPlaying}"
                                 ShouldAutoPlay="True"
                                 ShouldShowPlaybackControls="True"
                                 Aspect="AspectFit" />

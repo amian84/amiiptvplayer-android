@@ -131,10 +131,18 @@ public sealed class MovieDetailViewModelTests
     {
         MovieDetailViewModel viewModel = CreateViewModel();
 
-        Task loading = viewModel.LoadMovieAsync(MovieUri.ToString(), TestContext.Current.CancellationToken);
+        var busyStates = new List<bool>();
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(viewModel.IsBusy))
+            {
+                busyStates.Add(viewModel.IsBusy);
+            }
+        };
 
-        viewModel.IsBusy.Should().BeTrue();
-        await loading;
+        await viewModel.LoadMovieAsync(MovieUri.ToString(), TestContext.Current.CancellationToken);
+
+        busyStates.Should().Contain(true);
         viewModel.IsBusy.Should().BeFalse();
         viewModel.Title.Should().Be("Zorro");
     }

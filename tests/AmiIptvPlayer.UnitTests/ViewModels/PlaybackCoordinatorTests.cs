@@ -237,4 +237,88 @@ public sealed class PlaybackCoordinatorTests
         coordinator.CurrentChannel.Should().Be(channel);
         coordinator.IsPlaying.Should().BeTrue();
     }
+
+    // Pauta 55: la pausa de los controles nativos del PlayerView actúa
+    // sobre el ExoPlayer sin pasar por el coordinador; al reportarla,
+    // el estado único pasa a pausa y conserva canal y reproductor.
+    [Fact]
+    public void Should_Pause_When_NativeControlsPauseTheActiveTarget()
+    {
+        var coordinator = new PlaybackCoordinator();
+        ChannelItemViewModel channel = ChannelItem("News One", "https://example.test/news-one.m3u8");
+        coordinator.Play(PlaybackTarget.Inline, channel);
+
+        coordinator.ReportNativePlaybackState(PlaybackTarget.Inline, playWhenReady: false);
+
+        coordinator.IsPlaying.Should().BeFalse();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+        coordinator.CurrentChannel.Should().Be(channel);
+    }
+
+    // Pauta 55: el play de los controles nativos tras la pausa nativa
+    // reanuda el mismo canal en el mismo reproductor, una sola vez.
+    [Fact]
+    public void Should_ResumeSameChannel_When_NativeControlsPlayAfterNativePause()
+    {
+        var coordinator = new PlaybackCoordinator();
+        int raised = 0;
+        coordinator.PlaybackChanged += (_, _) => raised++;
+        ChannelItemViewModel channel = ChannelItem("News One", "https://example.test/news-one.m3u8");
+        coordinator.Play(PlaybackTarget.Inline, channel);
+        coordinator.ReportNativePlaybackState(PlaybackTarget.Inline, playWhenReady: false);
+
+        coordinator.ReportNativePlaybackState(PlaybackTarget.Inline, playWhenReady: true);
+
+        raised.Should().Be(3);
+        coordinator.IsPlaying.Should().BeTrue();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+        coordinator.CurrentChannel.Should().Be(channel);
+    }
+
+    // Pauta 55: un play nativo en el reproductor que no es el activo
+    // (p. ej. una vista duplicada) no roba la reproducción ni deja dos
+    // sonando: el activo sigue siendo el de pantalla completa.
+    [Fact]
+    public void Should_IgnoreNativePlay_When_AnotherTargetIsActive()
+    {
+        var coordinator = new PlaybackCoordinator();
+        ChannelItemViewModel channel = ChannelItem("News One", "https://example.test/news-one.m3u8");
+        coordinator.Play(PlaybackTarget.Fullscreen, channel);
+
+        coordinator.ReportNativePlaybackState(PlaybackTarget.Inline, playWhenReady: true);
+
+        coordinator.IsPlaying.Should().BeTrue();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
+    }
+
+    // Pauta 55: la pausa impuesta a un reproductor duplicado no pausa
+    // al que sí suena.
+    [Fact]
+    public void Should_IgnoreNativePause_When_AnotherTargetIsActive()
+    {
+        var coordinator = new PlaybackCoordinator();
+        ChannelItemViewModel channel = ChannelItem("News One", "https://example.test/news-one.m3u8");
+        coordinator.Play(PlaybackTarget.Fullscreen, channel);
+
+        coordinator.ReportNativePlaybackState(PlaybackTarget.Inline, playWhenReady: false);
+
+        coordinator.IsPlaying.Should().BeTrue();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
+    }
+
+    // Pauta 55: sin canal no hay nada que sincronizar.
+    [Fact]
+    public void Should_DoNothing_When_NativeStateIsReportedWithoutChannel()
+    {
+        var coordinator = new PlaybackCoordinator();
+        int raised = 0;
+        coordinator.PlaybackChanged += (_, _) => raised++;
+
+        coordinator.ReportNativePlaybackState(PlaybackTarget.Inline, playWhenReady: true);
+        coordinator.ReportNativePlaybackState(PlaybackTarget.Inline, playWhenReady: false);
+
+        raised.Should().Be(0);
+        coordinator.IsPlaying.Should().BeFalse();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+    }
 }

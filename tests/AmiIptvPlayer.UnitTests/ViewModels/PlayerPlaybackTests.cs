@@ -472,4 +472,88 @@ public sealed class PlayerPlaybackTests
     [Fact]
     public void Should_ReturnGuideRoute_When_OriginRouteStackPenultimateIsGuide() =>
         PlayerViewModel.OriginRouteFromPageTypeNames(["GuidePage", "PlayerPage"]).Should().Be("//GuidePage");
+
+    // Pauta 55: InlineIsPlaying es el estado que se liga al IsPlaying
+    // del ExoPlayerView; al pausar pasa a false (el manejador pausa el
+    // reproductor nativo de verdad) conservando la fuente.
+    [Fact]
+    public async Task Should_ClearInlineIsPlaying_When_PauseInlineIsCalled()
+    {
+        (ChannelsViewModel viewModel, _, _) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        viewModel.PlayInlineCommand.Execute(channel);
+        viewModel.InlineIsPlaying.Should().BeTrue();
+
+        viewModel.PauseInline();
+
+        viewModel.InlineIsPlaying.Should().BeFalse();
+        viewModel.InlineSource.Should().Be(NewsUri.AbsoluteUri);
+    }
+
+    // Pauta 55: pausa y play desde los controles nativos de Inicio
+    // sincronizan coordinador y ViewModel sin duplicar la reproducción.
+    [Fact]
+    public async Task Should_SyncInlineState_When_NativeControlsPauseAndPlay()
+    {
+        (ChannelsViewModel viewModel, _, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        viewModel.PlayInlineCommand.Execute(channel);
+
+        viewModel.ReportInlineNativePlaybackState(playWhenReady: false);
+
+        coordinator.IsPlaying.Should().BeFalse();
+        viewModel.InlineIsPlaying.Should().BeFalse();
+        viewModel.InlineSource.Should().Be(NewsUri.AbsoluteUri);
+
+        viewModel.ReportInlineNativePlaybackState(playWhenReady: true);
+
+        coordinator.IsPlaying.Should().BeTrue();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+        viewModel.InlineIsPlaying.Should().BeTrue();
+        viewModel.InlineChannel.Should().Be(channel);
+        viewModel.InlineSource.Should().Be(NewsUri.AbsoluteUri);
+    }
+
+    // Pauta 55: al tomar el relevo pantalla completa, el reproductor
+    // en línea queda en pausa (InlineIsPlaying false) y sin fuente, y
+    // el de pantalla completa sonando; nunca los dos a la vez.
+    [Fact]
+    public async Task Should_KeepOnlyFullscreenPlaying_When_FullscreenTakesOverFromInline()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, _) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel inline = viewModel.VisibleChannels[0];
+        ChannelItemViewModel fullscreen = viewModel.VisibleChannels[1];
+        viewModel.PlayInlineCommand.Execute(inline);
+
+        await player.PlayChannelAsync(fullscreen, TestContext.Current.CancellationToken);
+
+        viewModel.InlineIsPlaying.Should().BeFalse();
+        player.FullscreenIsPlaying.Should().BeTrue();
+    }
+
+    // Pauta 55: pausa nativa a pantalla completa y reanudación nativa.
+    [Fact]
+    public async Task Should_SyncFullscreenState_When_NativeControlsPauseAndPlay()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        await player.PlayChannelAsync(channel, TestContext.Current.CancellationToken);
+        player.FullscreenIsPlaying.Should().BeTrue();
+
+        player.ReportFullscreenNativePlaybackState(playWhenReady: false);
+
+        coordinator.IsPlaying.Should().BeFalse();
+        player.FullscreenIsPlaying.Should().BeFalse();
+        player.CurrentSource.Should().Be(NewsUri.AbsoluteUri);
+
+        player.ReportFullscreenNativePlaybackState(playWhenReady: true);
+
+        coordinator.IsPlaying.Should().BeTrue();
+        player.FullscreenIsPlaying.Should().BeTrue();
+        player.CurrentChannel.Should().Be(channel);
+    }
 }

@@ -29,14 +29,32 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     public static readonly IPropertyMapper<ExoPlayerView, ExoPlayerViewHandler> Mapper = new PropertyMapper<ExoPlayerView, ExoPlayerViewHandler>(ViewHandler.ViewMapper)
     {
         [nameof(ExoPlayerView.Source)] = MapSource,
-        [nameof(ExoPlayerView.ShouldAutoPlay)] = MapShouldAutoPlay,
+        [nameof(ExoPlayerView.IsPlaying)] = MapIsPlaying,
         [nameof(ExoPlayerView.ShouldShowPlaybackControls)] = MapShouldShowPlaybackControls,
         [nameof(ExoPlayerView.Aspect)] = MapAspect,
     };
 
+    // Reproductor que está sonando (pauta 55): solo puede haber un
+    // ExoPlayer sonando en toda la app. Los ViewModels son singleton y
+    // las páginas transient, así que una página sacada de la pila (o una
+    // Inicio recreada) puede conservar su ExoPlayerView ligado a la
+    // misma fuente: al asignarse la fuente, las dos vistas reproducían
+    // a la vez y la pausa de la visible no paraba el audio de la otra.
+    // Cada manejador que empieza a reproducir reclama el puesto y pausa
+    // al anterior, sea de la página que sea; es la garantía última de
+    // reproducción única, por debajo del coordinador. Referencia débil:
+    // un manejador ya liberado no retiene nada.
+    private static readonly object ActiveHandlerLock = new();
+    private static WeakReference<ExoPlayerViewHandler>? _activeHandler;
+
     private IExoPlayer? _player;
     private PlayerListener? _listener;
     private string? _currentUrl;
+
+    // El códec de audio ya se registró para la fuente actual (pauta 55):
+    // OnTracksChanged puede dispararse varias veces por stream y el log
+    // solo debe salir una vez por fuente.
+    private bool _audioTracksLogged;
 
     public ExoPlayerViewHandler() : base(Mapper)
     {
@@ -46,6 +64,7 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     {
         try
         {
+            ClaimPlayback();
             _player?.Play();
         }
         catch (Exception ex)
@@ -58,6 +77,7 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     {
         try
         {
+            ReleasePlaybackClaim();
             _player?.Pause();
         }
         catch (Exception ex)
@@ -70,6 +90,7 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     {
         try
         {
+            ReleasePlaybackClaim();
             _player?.Stop();
         }
         catch (Exception ex)
@@ -167,6 +188,7 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     {
         try
         {
+            ReleasePlaybackClaim();
             if (_listener is not null)
             {
                 _player?.RemoveListener(_listener);
@@ -174,6 +196,12 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
                 _listener = null;
             }
 
+            // Parar y vaciar antes de liberar (pauta 55): un manejador
+            // desconectado no puede seguir sonando ni conservar la
+            // fuente para resucitar si la vista se vuelve a montar.
+            platformView.Player = null;
+            _player?.Stop();
+            _player?.ClearMediaItems();
             _player?.Release();
         }
         catch (Exception ex)
@@ -183,24 +211,29 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
 
         _player = null;
         _currentUrl = null;
+        _audioTracksLogged = false;
         base.DisconnectHandler(platformView);
     }
 
     private static void MapSource(ExoPlayerViewHandler handler, ExoPlayerView view) =>
         handler.ApplySource(view.Source);
 
-    private static void MapShouldAutoPlay(ExoPlayerViewHandler handler, ExoPlayerView view)
+    // IsPlaying es el estado que manda el coordinador (pauta 55):
+    // false pausa el reproductor nativo de verdad y true lo reproduce,
+    // así la pausa del coordinador para el sonido aunque la página no
+    // llame a Pause(). Antes ShouldAutoPlay se mapeaba a PlayWhenReady
+    // y cualquier remapeo resucitaba un reproductor pausado; el
+    // autoplay ahora solo se aplica al cargar una fuente nueva
+    // (ApplySource), nunca al remapear propiedades.
+    private static void MapIsPlaying(ExoPlayerViewHandler handler, ExoPlayerView view)
     {
-        try
+        if (view.IsPlaying)
         {
-            if (handler._player is not null)
-            {
-                handler._player.PlayWhenReady = view.ShouldAutoPlay;
-            }
+            handler.Play();
         }
-        catch (Exception ex)
+        else
         {
-            handler.LogError("No se pudo aplicar el autoplay.", ex);
+            handler.Pause();
         }
     }
 
@@ -236,6 +269,8 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
             if (string.IsNullOrWhiteSpace(url))
             {
                 _currentUrl = null;
+                _audioTracksLogged = false;
+                ReleasePlaybackClaim();
                 player.Stop();
                 player.ClearMediaItems();
                 return;
@@ -243,15 +278,37 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
 
             if (string.Equals(_currentUrl, url, StringComparison.Ordinal))
             {
+                // Misma fuente: no se reinicia el stream, pero el estado
+                // se reafirma (pauta 55): si el coordinador dice que
+                // suena, este reproductor es el único que suena; si dice
+                // pausa, el nativo se pausa aunque la fuente no cambie.
+                if (VirtualView.IsPlaying)
+                {
+                    ClaimPlayback();
+                    player.Play();
+                }
+                else
+                {
+                    ReleasePlaybackClaim();
+                    player.Pause();
+                }
+
                 return;
             }
 
             _currentUrl = url;
+            _audioTracksLogged = false;
             player.SetMediaItem(MediaItem.FromUri(global::Android.Net.Uri.Parse(url)));
             player.Prepare();
-            if (VirtualView.ShouldAutoPlay)
+            if (VirtualView.ShouldAutoPlay && VirtualView.IsPlaying)
             {
+                ClaimPlayback();
                 player.Play();
+            }
+            else
+            {
+                ReleasePlaybackClaim();
+                player.Pause();
             }
         }
         catch (Exception ex)
@@ -283,15 +340,131 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         }
     }
 
+    // Reclama ser el único reproductor sonando (pauta 55): pausa el
+    // ExoPlayer del manejador que sonaba antes, sea de la página que
+    // sea (una página sacada de la pila o una Inicio recreada pueden
+    // conservar su vista ligada a la misma fuente singleton).
+    private void ClaimPlayback()
+    {
+        ExoPlayerViewHandler? previous = null;
+        lock (ActiveHandlerLock)
+        {
+            if (_activeHandler is not null
+                && _activeHandler.TryGetTarget(out ExoPlayerViewHandler? active)
+                && !ReferenceEquals(active, this))
+            {
+                previous = active;
+            }
+
+            _activeHandler = new WeakReference<ExoPlayerViewHandler>(this);
+        }
+
+        if (previous is not null)
+        {
+            previous.PauseFromClaim();
+            ResolveLogService().LogInfo(
+                "Reproducción",
+                "Otro reproductor estaba sonando y se ha pausado: solo suena uno.");
+        }
+    }
+
+    private void ReleasePlaybackClaim()
+    {
+        lock (ActiveHandlerLock)
+        {
+            if (_activeHandler is not null
+                && _activeHandler.TryGetTarget(out ExoPlayerViewHandler? active)
+                && ReferenceEquals(active, this))
+            {
+                _activeHandler = null;
+            }
+        }
+    }
+
+    // Pausa impuesta por el reclamo de otro reproductor: para el sonido
+    // sin tocar el estado del coordinador (quien reclama ya es el
+    // reproductor activo según el coordinador).
+    private void PauseFromClaim()
+    {
+        try
+        {
+            _player?.Pause();
+        }
+        catch (Exception ex)
+        {
+            LogError("No se pudo pausar el reproductor anterior.", ex);
+        }
+    }
+
     // El stream abrió: se avisa a la vista (apaga el spinner, limpia el
-    // error) y se registra el códec de audio, para confirmar si el M+
-    // es AC-3/E-AC-3 (pauta 50). Si ninguna pista de audio queda
-    // seleccionada, ExoPlayer la ha descartado por falta de
-    // decodificador: es el caso «vídeo sin sonido» (pauta 44a).
+    // error). El códec de audio se registra en OnTracksChanged
+    // (pauta 55), no aquí: al llegar a STATE_READY las pistas pueden no
+    // estar aún disponibles y salía el aviso falso «El stream no trae
+    // pista de audio» aunque el sonido funcionaba. Aquí solo se
+    // intenta como respaldo, y solo si ya hay pistas que mirar.
     private void OnStreamOpened()
     {
         LogAudioTrackMimeTypes();
         VirtualView.RaiseMediaOpened();
+    }
+
+    // Las pistas del stream ya se conocen (pauta 55): es el momento de
+    // registrar el códec de audio y de avisar si ninguna pista de audio
+    // queda seleccionada (ExoPlayer la ha descartado por falta de
+    // decodificador, el caso «vídeo sin sonido» de la pauta 44a).
+    private void OnTracksChanged() => LogAudioTrackMimeTypes();
+
+    // Los controles nativos han cambiado playWhenReady (pauta 55): se
+    // avisa a la vista para que la página sincronice el coordinador.
+    // Solo el manejador que reclama la reproducción puede sincronizar:
+    // la pausa impuesta a un reproductor duplicado por el reclamo de
+    // otro no debe llegar al coordinador (pausaría al que sí suena), y
+    // un play nativo en un duplicado mientras otro suena se para en el
+    // acto sin tocar el estado único.
+    private void OnPlayWhenReadyChanged(bool playWhenReady)
+    {
+        bool isClaimHolder = IsClaimHolder();
+        bool anotherIsClaimHolder = !isClaimHolder && HasClaimHolder();
+        if (anotherIsClaimHolder)
+        {
+            if (playWhenReady)
+            {
+                PauseFromClaim();
+            }
+
+            return;
+        }
+
+        if (playWhenReady)
+        {
+            ClaimPlayback();
+        }
+        else
+        {
+            ReleasePlaybackClaim();
+        }
+
+        VirtualView.RaisePlayWhenReadyChanged(playWhenReady);
+    }
+
+    private bool IsClaimHolder()
+    {
+        lock (ActiveHandlerLock)
+        {
+            return _activeHandler is not null
+                && _activeHandler.TryGetTarget(out ExoPlayerViewHandler? active)
+                && ReferenceEquals(active, this);
+        }
+    }
+
+    private static bool HasClaimHolder()
+    {
+        lock (ActiveHandlerLock)
+        {
+            return _activeHandler is not null
+                && _activeHandler.TryGetTarget(out ExoPlayerViewHandler? active)
+                && active is not null;
+        }
     }
 
     private void OnStreamFailed(string? errorMessage) =>
@@ -300,7 +473,7 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     private void LogAudioTrackMimeTypes()
     {
         IExoPlayer? player = _player;
-        if (player is null)
+        if (player is null || _audioTracksLogged || _currentUrl is null)
         {
             return;
         }
@@ -308,10 +481,15 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         try
         {
             Tracks? tracks = player.CurrentTracks;
-            if (tracks?.Groups is null)
+            if (tracks?.Groups is null || tracks.Groups.Size() == 0)
             {
+                // Aún no hay pistas que mirar: no se avisa de nada y se
+                // espera a OnTracksChanged (pauta 55: el aviso salía en
+                // falso porque se miraba antes de que hubiera pistas).
                 return;
             }
+
+            _audioTracksLogged = true;
 
             // Tracks.Groups es una ImmutableList de Guava SIN genéricos:
             // recorrerla con foreach (TrackGroup) revienta con
@@ -379,9 +557,10 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         }
     }
 
-    // Escucha solo lo que usa la app: stream listo y error del
-    // reproductor. El resto de métodos de IPlayerListener tienen
-    // implementación por defecto en Java.
+    // Escucha solo lo que usa la app: stream listo, error del
+    // reproductor, pistas conocidas y playWhenReady (pauta 55). El
+    // resto de métodos de IPlayerListener tienen implementación por
+    // defecto en Java.
     private sealed class PlayerListener : Java.Lang.Object, IPlayerListener
     {
         // Player.STATE_READY (Media3): 1 idle, 2 buffering, 3 ready,
@@ -406,6 +585,11 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
 
         public void OnPlayerError(PlaybackException? error) =>
             _handler.OnStreamFailed(error?.Message);
+
+        public void OnTracksChanged(Tracks? tracks) => _handler.OnTracksChanged();
+
+        public void OnPlayWhenReadyChanged(bool playWhenReady, int reason) =>
+            _handler.OnPlayWhenReadyChanged(playWhenReady);
     }
 }
 #pragma warning restore CA1001

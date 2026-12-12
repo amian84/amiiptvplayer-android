@@ -110,12 +110,24 @@
   «#Vamos ES» son canales reales, no separadores. En Ajustes hay dos
   interruptores, ambos por defecto a true: «Ocultar canales
   separadores» (`ChannelSeparators.IsSeparator`) y «Agrupar canales
-  repetidos» (`ChannelGrouping.GroupKey`: manda el nombre base del título
-  sin calidad/país/variante —incluidos `sd` y `hevc`— y el tvg-id solo se
-  usa si el título no deja nombre base; así «M+ HD 1080», «M+ HD» y
-  «M+ SD» agrupan aunque traigan tvg-ids distintos, y «M. Originales»
-  no agrupa con «M+». Al reproducir un grupo con varias variantes sale
-  un ActionSheet para elegir). La lista filtrada
+  repetidos» (`ChannelGrouping.GroupKey`: clave
+  `Kind:grupoNormalizado:nombreBase` —pauta 56: sin el grupo, el mismo
+  canal repetido en grupos distintos se fundía en un elemento con
+  variantes de otros grupos/regiones—; manda el nombre base del título
+  sin calidad/país/variante —incluidos `sd` y `hevc`—, el `+` se
+  conserva («m+», así «M+ HD 1080», «M+ HD» y «M+ SD» agrupan aunque
+  traigan tvg-ids distintos y «M. Originales» no agrupa con «M+»), hay
+  guardia de nombres base genéricos («tv», «canal»…: se usa el título
+  completo) y el tvg-id solo se usa si el título no deja nombre base.
+  Al reproducir un grupo con varias variantes sale un ActionSheet con
+  etiquetas únicas (`ChannelGrouping.VariantLabels`: título repetido →
+  título + grupo, y si aún se repite, numeradas) y la elección se
+  resuelve por índice en `ShellChannelVariantPicker`, no por título:
+  antes tocar cualquier «AXN HD» repetido reproducía siempre el
+  primero). La estrella de favorito es hueca (☆) si el canal no es
+  favorito y rellena (★) en color de acento si lo es
+  (`ChannelItemViewModel.FavouriteStarGlyph` + trigger en
+  `ChannelListView.xaml`, pauta 57). La lista filtrada
   y agrupada queda cacheada en memoria (`_filteredItems`) y
   `VisibleChannels` muestra solo las 20 primeras, cargando tandas de 20
   al hacer scroll (`RemainingItemsThreshold`); `ApplyFilter` no
@@ -136,7 +148,20 @@
   en Ajustes, sección «Lista», con botón «Refrescar lista ahora»);
   si no, se usa la cacheada. Si la descarga falla y hay caché para esa
   lista, se usa la copia cacheada y se muestra el error en español como
-  hasta ahora. `NullPlaylistCacheStore` (sin caché, siempre descarga) es
+  hasta ahora. Arranque con caché (pauta 58): la caché sí se usaba,
+  pero la splash esperaba además a todo el enriquecimiento EPG
+  (deserializar la guía, descargarla si caducó, matching y aplicar el
+  programa a cada canal) y la deserialización de
+  `playlist-cache.json` corría como string en el hilo de UI. Ahora la
+  (de)serialización JSON local corre fuera del hilo de UI sobre bytes
+  (`PlaylistCacheStore`/`JsonFileStore`, compacto), crear los
+  `ChannelItemViewModel` también (favoritos en `HashSet`), y la EPG se
+  enriquece en segundo plano tras entrar a la app
+  (`ScheduleEpgEnrichment`/`WhenEpgEnrichedAsync` en
+  `ChannelsViewModel`, con secuencia para descartar el enriquecimiento
+  de una lista ya recargada, matching y diagnóstico en `Task.Run` y
+  aplicación del programa por tandas cediendo el hilo). Los tiempos de
+  cada fase van al registro con etiqueta «Tiempos» (sin URLs). `NullPlaylistCacheStore` (sin caché, siempre descarga) es
   el valor por defecto del parámetro opcional, para no tocar los 13
   ficheros de tests que construyen `ChannelsViewModelDependencies`.
 - Cine y Series usan solo los datos del M3U (nombre y carátula si la trae):
@@ -260,7 +285,17 @@
   segundo `Play` del mismo canal en el mismo reproductor mientras ya
   suena no emite `PlaybackChanged` (sin reinicio ni doble reproducción);
   cambiar de reproductor con el mismo canal sí emite el cambio y solo
-  queda activo el nuevo. Los dos `ExoPlayerView` (en línea y pantalla
+  queda activo el nuevo. Sincronización con los controles nativos
+  (pauta 55): la pausa/play de los controles de ExoPlayer se reporta
+  al coordinador (`ReportNativePlaybackState`, evento
+  `ExoPlayerPlayWhenReadyChangedEventArgs`) y el `IsPlaying` del
+  `ExoPlayerView` va ligado a `InlineIsPlaying`/`FullscreenIsPlaying`,
+  así pausar en Inicio para el audio de verdad y reanudar no duplica;
+  además el handler tiene un claim estático de único reproductor
+  sonando (si otro handler reclama, el anterior se pausa) y
+  `DisconnectHandler` libera el ExoPlayer. El MIME de audio se
+  registra en `OnTracksChanged`, cuando las pistas ya existen, sin el
+  aviso falso «sin pista de audio» de antes. Los dos `ExoPlayerView` (en línea y pantalla
   completa) se vacían por el evento del coordinador cuando el otro toma
   el relevo, así que nunca hay dos fuentes activas a la vez. Además hay
   guard de reentrada contra doble navegación: `SelectChannelAsync` en
@@ -293,9 +328,12 @@
   (`StartupPage` + `StartupViewModel`, fondo `#121212`) que cubre todo
   mientras carga, con el logo de Ami IPTV (`tv.svg` + «Ami IPTV» en
   texto, no hay logo en `Resources/Images`) y los pasos «Inicializando»,
-  «Cargando lista» y «Cargando EPG» que se van marcando según avanza la
-  carga real (reutiliza `ChannelsViewModel.InitializeAsync`, una sola
-  descarga/parseo; la EPG se verifica desde caché). Sin lista guardada o
+  «Cargando lista» y «Cargando EPG (en segundo plano)» que se van
+  marcando según avanza la carga real (reutiliza
+  `ChannelsViewModel.InitializeAsync`, una sola obtención de la lista;
+  la EPG ya no bloquea la splash ni se comprueba si hay guía al
+  arrancar, pauta 58: se aplica detrás y sin guía cada canal muestra
+  «Sin EPG» como hasta ahora). Sin lista guardada o
   si la carga falla, muestra el error en español y un botón «Continuar a
   la app»; nunca se queda bloqueada. Al terminar sustituye la ventana
   por `AppShell`, que se crea directamente con `new AppShell()`: NUNCA
@@ -303,9 +341,7 @@
   `GetRequiredService<AppShell>()` lanza InvalidOperationException y la
   app se cierra al arrancar (pauta 46: pasaba tanto al darle a
   «Continuar» tras un error o sin lista como al terminar bien la carga,
-  porque en los dos casos se llega a `OnStartupCompleted`). Si la URL de EPG solo está en Ajustes y nunca se
-  descargó la guía, el arranque no la descarga (la descarga ocurre al
-  guardar/refrescar en Ajustes) y la splash lo indica con «Sin EPG».
+  porque en los dos casos se llega a `OnStartupCompleted`).
 - Spinner, regla general: todo proceso que deje la UI no responsiva
   muestra spinner (`IsBusy` + `Task.Yield()` antes del trabajo pesado),
   sin excepciones: entrar en cada sección, cambiar de grupo o búsqueda,
@@ -313,11 +349,20 @@
   la CAPA SUPERIOR de cada página (último hijo del layout raíz, fondo
   semitransparente `#80000000`, ligado a `IsBusy`): antes iba en flujo
   (fila propia o primer hijo del ScrollView) y quedaba tapado o empujaba
-  el contenido («medio a meter»). Excepción conocida: el refiltro
-  síncrono de Canales al cambiar de grupo/búsqueda activa `IsBusy` pero
-  el hilo de UI está bloqueado y el spinner no llega a pintarse; hacerlo
-  asíncrono rompería el contrato síncrono que afirman los tests
-  existentes (`VisibleChannels` justo después de cambiar el filtro).
+  el contenido («medio a meter»). Refiltro asíncrono (pauta 59, sin la
+  excepción conocida anterior): cambiar de grupo/búsqueda en Canales
+  ya no bloquea el hilo de UI; se captura una copia, el cálculo
+  (filtrar + agrupar) corre en `Task.Run` (CPU puro) y el resultado se
+  aplica en el hilo de UI, con número de secuencia (solo aplica el
+  último cambio), spinner con contador y `WhenFilterAppliedAsync`
+  para esperar el resultado. El mismo patrón va en los carruseles de
+  Inicio, la Guía, Series y la ordenación de Cine
+  (`MoviesAllViewModel`: secuencia + contador +
+  `WhenMovieFilterAppliedAsync`; sin secuencia, dos refiltros
+  concurrentes aplicaban en cualquier orden sobre `VisibleMovies`,
+  que era el flake de tests). Comprobación en el móvil: en Canales con
+  la lista real, cambiar de grupo o buscar muestra el overlay y la UI
+  sigue respondiendo; al cambiar de sección el spinner sale al entrar.
 - Registros de depuración (pauta 47): `ILogService` / `AppLogService`
   (Infrastructure/Logging) escribe líneas con fecha/hora, nivel y
   etiqueta en `LocalApplicationData/AmiIptvPlayer/app-debug.log`, con
@@ -338,7 +383,8 @@
   host, nº de canales y programas; resumen de aplicación a la lista),
   reproducción (play/pausa/reanudar/stop del coordinador, play en línea
   y a pantalla completa, MediaFailed con su detalle y MediaOpened),
-  cambio de sección (Inicio/Canales/Favoritos/Cine/Series),
+  cambio de sección (Inicio/Canales/Favoritos/Cine/Series), tiempos
+  de arranque por fase (etiqueta «Tiempos», pauta 58, sin URLs),
   activación y guardado de listas, y filtro de adultos. Las líneas de
   error con excepción incluyen también el stack trace (pauta 52: sin
   él no se podía localizar el nulo del primer play). Los ViewModels

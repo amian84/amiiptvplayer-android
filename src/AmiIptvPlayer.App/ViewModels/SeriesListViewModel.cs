@@ -19,6 +19,16 @@ public sealed partial class SeriesListViewModel : ObservableObject
     private readonly ChannelsViewModel _channelsViewModel;
     private readonly ILogger<SeriesListViewModel> _logger;
 
+    // Refiltro asíncrono (pauta 59): secuencia, tarea pendiente y
+    // contador del spinner, igual que en ChannelsViewModel y
+    // MoviesAllViewModel. Sin secuencia, dos refiltros concurrentes
+    // (cambio de grupo/búsqueda y otro justo después) aplicaban su
+    // resultado en cualquier orden mutando FilteredSeriesGroups a la
+    // vez.
+    private int _filterSequence;
+    private Task _pendingFilterTask = Task.CompletedTask;
+    private int _busyCount;
+
     public SeriesListViewModel(ChannelsViewModel channelsViewModel, ILogger<SeriesListViewModel> logger)
     {
         ArgumentNullException.ThrowIfNull(channelsViewModel);
@@ -61,14 +71,14 @@ public sealed partial class SeriesListViewModel : ObservableObject
     // una cesión.
     public async Task EnterAsync(CancellationToken cancellationToken = default)
     {
-        IsBusy = true;
+        BeginBusy();
         ErrorMessage = null;
         try
         {
             await Task.Yield();
             await _channelsViewModel.EnterSeriesTabAsync(cancellationToken);
             RebuildSeriesGroupNames();
-            ApplyFilter();
+            await ApplyFilterAsync(cancellationToken);
             ErrorMessage = _channelsViewModel.ErrorMessage;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -78,7 +88,7 @@ public sealed partial class SeriesListViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            EndBusy();
         }
     }
 
@@ -124,58 +134,119 @@ public sealed partial class SeriesListViewModel : ObservableObject
         }
     }
 
-    // Reaplica el filtro con spinner: se activa y se cede una vez para
-    // que se pinte antes del trabajo pesado, también al cambiar de
-    // grupo o de búsqueda (pauta 31). Público para que los tests
-    // puedan esperar a que termine el filtrado lanzado desde los
-    // cambios de propiedad.
-    public async Task ApplyFilterAsync(CancellationToken cancellationToken = default)
+    // Reaplica el filtro con spinner: se activa en el acto y el
+    // cálculo corre fuera del hilo de UI (pauta 59). Público para que
+    // los tests puedan esperar a que termine el filtrado lanzado desde
+    // los cambios de propiedad; también está
+    // WhenSeriesFilterAppliedAsync para esperar el último lanzado sin
+    // lanzar otro. Cada llamada captura grupo/búsqueda en el momento
+    // del cambio y lleva su secuencia: solo aplica el último.
+    public Task ApplyFilterAsync(CancellationToken cancellationToken = default)
     {
-        IsBusy = true;
+        cancellationToken.ThrowIfCancellationRequested();
+        var snapshot = new SeriesFilterSnapshot(
+            _channelsViewModel.SeriesGroups.ToList(),
+            SelectedSeriesGroupName,
+            SearchText,
+            _channelsViewModel.HideAdultContent);
+        int sequence = ++_filterSequence;
+        BeginBusy();
+        Task task = ApplyFilterCoreAsync(sequence, snapshot);
+        _pendingFilterTask = task;
+        return task;
+    }
+
+    // Espera a que el último refiltro lanzado haya aplicado su
+    // resultado, igual que WhenFilterAppliedAsync en ChannelsViewModel.
+    public async Task WhenSeriesFilterAppliedAsync()
+    {
+        Task pending;
+        do
+        {
+            pending = _pendingFilterTask;
+            await pending;
+        }
+        while (!ReferenceEquals(pending, _pendingFilterTask));
+    }
+
+    // Pauta 59: el filtrado/ordenación corre fuera del hilo de UI
+    // (Task.Run solo para el cálculo CPU puro, sobre una copia) y el
+    // resultado se aplica a la colección observable al volver; antes
+    // bloqueaba el hilo tras el Yield y el spinner quedaba congelado.
+    private async Task ApplyFilterCoreAsync(int sequence, SeriesFilterSnapshot snapshot)
+    {
         try
         {
             await Task.Yield();
-            cancellationToken.ThrowIfCancellationRequested();
-            ApplyFilter();
+            List<SeriesGroup> filtered = await Task.Run(
+                () => FilterSeries(snapshot.AllSeries, snapshot.SelectedGroupName, snapshot.SearchText, snapshot.HideAdultContent));
+            if (sequence != _filterSequence)
+            {
+                return;
+            }
+
+            FilteredSeriesGroups.Clear();
+            foreach (SeriesGroup series in filtered)
+            {
+                FilteredSeriesGroups.Add(series);
+            }
+
+            OnPropertyChanged(nameof(HasNoSeriesGroups));
         }
         finally
         {
-            IsBusy = false;
+            EndBusy();
         }
     }
 
-    private void ApplyFilter()
+    private sealed record SeriesFilterSnapshot(
+        List<SeriesGroup> AllSeries,
+        string SelectedGroupName,
+        string SearchText,
+        bool HideAdultContent);
+
+    // Spinner con contador, como en ChannelsViewModel.
+    private void BeginBusy()
     {
-        string? group = SelectedSeriesGroupName == ChannelsViewModel.AllGroupsLabel
+        _busyCount++;
+        IsBusy = true;
+    }
+
+    private void EndBusy()
+    {
+        _busyCount = Math.Max(0, _busyCount - 1);
+        IsBusy = _busyCount > 0;
+    }
+
+    private static List<SeriesGroup> FilterSeries(
+        List<SeriesGroup> allSeries,
+        string selectedGroupName,
+        string searchText,
+        bool hideAdultContent)
+    {
+        string? group = selectedGroupName == ChannelsViewModel.AllGroupsLabel
             ? null
-            : SelectedSeriesGroupName;
-        IEnumerable<SeriesGroup> query = _channelsViewModel.SeriesGroups;
+            : selectedGroupName;
+        IEnumerable<SeriesGroup> query = allSeries;
         if (group is not null)
         {
             query = query.Where(series => GroupNamesOf(series).Contains(group, StringComparer.Ordinal));
         }
 
-        if (!string.IsNullOrWhiteSpace(SearchText))
+        if (!string.IsNullOrWhiteSpace(searchText))
         {
-            query = query.Where(series => series.Title.Contains(SearchText, StringComparison.OrdinalIgnoreCase));
+            query = query.Where(series => series.Title.Contains(searchText, StringComparison.OrdinalIgnoreCase));
         }
 
         // Con el filtro de adultos activado, las series cuyos grupos
         // son todos de adultos no aparecen en la lista (pauta 40); una
         // serie con episodios también en grupos no adultos se conserva.
-        if (_channelsViewModel.HideAdultContent)
+        if (hideAdultContent)
         {
             query = query.Where(series => GroupNamesOf(series).Any(group => !AdultContentFilter.IsAdultGroup(group)));
         }
 
-        var filtered = query.OrderBy(series => series.Title, TitleSorting.Comparer).ToList();
-        FilteredSeriesGroups.Clear();
-        foreach (SeriesGroup series in filtered)
-        {
-            FilteredSeriesGroups.Add(series);
-        }
-
-        OnPropertyChanged(nameof(HasNoSeriesGroups));
+        return query.OrderBy(series => series.Title, TitleSorting.Comparer).ToList();
     }
 
     partial void OnSelectedSeriesGroupNameChanged(string value) =>

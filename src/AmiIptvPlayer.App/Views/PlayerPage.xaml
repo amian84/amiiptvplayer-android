@@ -15,6 +15,7 @@
   <Grid>
     <controls:ExoPlayerView x:Name="PlayerElement"
                             Source="{Binding CurrentSource}"
+                            IsPlaying="{Binding FullscreenIsPlaying}"
                             ShouldAutoPlay="True"
                             ShouldShowPlaybackControls="True"
                             Aspect="AspectFit" />

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!-- Pantalla de inicio / splash al arrancar la app (pauta 39): cubre todo
-     mientras carga la lista y la EPG, con el logo de Ami IPTV y los pasos
+     mientras carga la lista (la EPG va en segundo plano, pauta 58), con el logo de Ami IPTV y los pasos
      de carga visibles que se van marcando según avanza la carga real.
      El fondo oscuro es el mismo de la splash nativa (#121212), así que
      no hay salto de color al arrancar. El icono es tv.svg (MauiImage de
@@ -87,18 +87,12 @@
                    HorizontalOptions="Center"
                    VerticalOptions="Center" />
           </Grid>
-          <Label Text="Cargando EPG"
+          <Label Text="Cargando EPG (en segundo plano)"
                  TextColor="White"
                  FontSize="16"
                  VerticalOptions="Center" />
         </HorizontalStackLayout>
       </VerticalStackLayout>
-      <Label Text="Sin EPG: configúrala en Ajustes para ver la programación."
-             IsVisible="{Binding ShowNoEpgNote}"
-             TextColor="{DynamicResource SecondaryTextColor}"
-             FontSize="12"
-             HorizontalOptions="Center"
-             HorizontalTextAlignment="Center" />
       <Label Text="Todavía no tienes ninguna lista. Añade una lista M3U en Ajustes para ver los canales."
              IsVisible="{Binding HasNoPlaylist}"
              TextColor="White"

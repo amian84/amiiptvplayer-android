@@ -125,10 +125,18 @@ public sealed class SeriesDetailViewModelTests
         ChannelsViewModel channels = await CreateChannelsViewModelAsync();
         var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
 
-        Task loading = detail.LoadSeriesAsync(channels.SeriesGroups[0].Key);
+        var busyStates = new List<bool>();
+        detail.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(detail.IsBusy))
+            {
+                busyStates.Add(detail.IsBusy);
+            }
+        };
 
-        detail.IsBusy.Should().BeTrue();
-        await loading;
+        await detail.LoadSeriesAsync(channels.SeriesGroups[0].Key);
+
+        busyStates.Should().Contain(true);
         detail.IsBusy.Should().BeFalse();
         detail.Title.Should().Be("Sausage Party: Foodtopia");
     }

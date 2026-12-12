@@ -7,15 +7,15 @@ using Microsoft.Extensions.Logging;
 namespace AmiIptvPlayer.App.ViewModels;
 
 // Pantalla de inicio / splash al arrancar la app (pauta 39): cubre todo
-// mientras carga la lista y la EPG, con los pasos visibles que se van
-// marcando según avanza la carga real: «Inicializando», «Cargando lista»
-// y «Cargando EPG». La carga real es la de ChannelsViewModel
-// (InitializeAsync): descarga y parsea la lista una sola vez y, dentro,
-// enriquece con la EPG (desde la caché o desde el url-tvg de la lista).
-// Este ViewModel no duplica esa lógica: solo la dispara, comprueba
-// después si quedó una guía EPG disponible y avisa cuando la app está
-// lista para mostrarse. La EPG nunca bloquea el arranque: sin guía, la
-// app abre igual y lo indica. Si no hay lista guardada o la carga falla,
+// mientras carga la lista, con los pasos visibles que se van marcando
+// según avanza la carga real: «Inicializando», «Cargando lista» y
+// «Cargando EPG». La carga real es la de ChannelsViewModel
+// (InitializeAsync): obtiene la lista (caché local o descarga) una sola
+// vez y deja el enriquecimiento EPG en segundo plano (pauta 58: la EPG
+// ya no bloquea la entrada a la app, ni siquiera la comprobación de si
+// hay guía, que deserializaba la guía completa en la splash). Este
+// ViewModel no duplica esa lógica: solo la dispara y avisa cuando la
+// app está lista para mostrarse. Si no hay lista guardada o la carga falla,
 // no se queda bloqueado: muestra el error y un botón para continuar a
 // la app. La navegación (mostrar AppShell) la hace quien escucha
 // LoadCompleted; este ViewModel no conoce la Shell ni las páginas.
@@ -32,7 +32,6 @@ public sealed partial class StartupViewModel : ObservableObject
 
     private readonly ChannelsViewModel _channelsViewModel;
     private readonly IPlaylistStore _playlistStore;
-    private readonly IEpgService _epgService;
     private readonly ILogger<StartupViewModel> _logger;
     private readonly ILogService _logService;
     private bool _started;
@@ -40,20 +39,17 @@ public sealed partial class StartupViewModel : ObservableObject
     public StartupViewModel(
         ChannelsViewModel channelsViewModel,
         IPlaylistStore playlistStore,
-        IEpgService epgService,
         ILogger<StartupViewModel> logger,
         string appVersion,
         ILogService logService)
     {
         ArgumentNullException.ThrowIfNull(channelsViewModel);
         ArgumentNullException.ThrowIfNull(playlistStore);
-        ArgumentNullException.ThrowIfNull(epgService);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentException.ThrowIfNullOrWhiteSpace(appVersion);
         ArgumentNullException.ThrowIfNull(logService);
         _channelsViewModel = channelsViewModel;
         _playlistStore = playlistStore;
-        _epgService = epgService;
         _logger = logger;
         _logService = logService;
         AppVersion = appVersion;
@@ -96,16 +92,6 @@ public sealed partial class StartupViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasNoPlaylist;
 
-    // True cuando quedó una guía EPG disponible tras la carga (en caché
-    // o cargada con la lista). Sin EPG la app abre igual; solo se indica.
-    [ObservableProperty]
-    private bool _hasEpg;
-
-    // Nota «Sin EPG» al terminar sin guía: la app funciona sin ella y
-    // se configura en Ajustes. Solo cuando el arranque fue bien.
-    [ObservableProperty]
-    private bool _showNoEpgNote;
-
     // La pantalla de arranque está lista para dejar paso a la app: la
     // carga terminó bien, o hay un error o no hay lista y el usuario
     // puede continuar igualmente. La escucha App para mostrar AppShell.
@@ -125,7 +111,6 @@ public sealed partial class StartupViewModel : ObservableObject
         return new StartupViewModel(
             RequiredService<ChannelsViewModel>(services),
             RequiredService<IPlaylistStore>(services),
-            RequiredService<IEpgService>(services),
             RequiredService<ILogger<StartupViewModel>>(services),
             appVersion,
             RequiredService<ILogService>(services));
@@ -189,22 +174,22 @@ public sealed partial class StartupViewModel : ObservableObject
                 return;
             }
 
-            // Paso 3 «Cargando EPG»: la guía se cargó dentro del paso
-            // anterior (o ya estaba en caché); aquí se comprueba si
-            // quedó disponible. Sin guía no es un error: la app abre
-            // igual y lo indica. Si la comprobación misma falla, tampoco
-            // bloquea el arranque: se sigue sin EPG.
-            CurrentStepText = "Cargando EPG…";
+            // Paso 3 «Cargando EPG»: el enriquecimiento EPG ya quedó
+            // lanzado en segundo plano dentro del paso anterior
+            // (pauta 58) y no se espera aquí: ni la descarga si la guía
+            // caducó, ni deserializarla, ni el matching bloquean la
+            // entrada a la app. El paso se marca hecho al dejarla
+            // cargando detrás; los canales muestran su programa cuando
+            // termina y sin guía muestran «Sin EPG» como hasta ahora.
+            CurrentStepText = "Cargando EPG en segundo plano…";
             IsEpgActive = true;
             await Task.Yield();
-            HasEpg = await HasCachedGuideAsync(cancellationToken);
             IsEpgActive = false;
             IsEpgDone = true;
-            ShowNoEpgNote = !HasEpg;
 
             CurrentStepText = "Listo";
             IsBusy = false;
-            _logService.LogInfo("Arranque", HasEpg ? "Arranque completado: con EPG." : "Arranque completado: sin EPG.");
+            _logService.LogInfo("Arranque", "Arranque completado (EPG en segundo plano).");
             LoadCompleted?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -247,22 +232,6 @@ public sealed partial class StartupViewModel : ObservableObject
         IsEpgDone = true;
     }
 
-    // Lectura barata de la guía en caché: solo dice si hay EPG
-    // disponible. Nunca lanza: si la lectura falla, se sigue sin EPG.
-    private async Task<bool> HasCachedGuideAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            EpgGuide? guide = await _epgService.GetCachedGuideAsync(cancellationToken);
-            return guide is not null;
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            LogEpgCheckFailed(ex);
-            return false;
-        }
-    }
-
     partial void OnHasErrorChanged(bool value) => OnPropertyChanged(nameof(CanContinue));
 
     partial void OnHasNoPlaylistChanged(bool value) => OnPropertyChanged(nameof(CanContinue));
@@ -270,6 +239,4 @@ public sealed partial class StartupViewModel : ObservableObject
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Startup failed.")]
     private partial void LogStartupFailed(Exception exception);
 
-    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Could not check whether an EPG guide is cached; starting without EPG.")]
-    private partial void LogEpgCheckFailed(Exception exception);
 }

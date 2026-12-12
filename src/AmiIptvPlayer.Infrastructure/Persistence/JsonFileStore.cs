@@ -3,11 +3,17 @@ using System.Text.Json.Serialization;
 
 namespace AmiIptvPlayer.Infrastructure.Persistence;
 
+// Ficheros JSON locales. Compacto y con la (de)serialización fuera
+// del hilo que llama (pauta 58): la guía EPG y el matching guardados
+// pueden pesar decenas de MB y deserializarlos indentados como string
+// en el hilo de UI bloqueaba el arranque; los ficheros pequeños
+// (ajustes, favoritos) no notan el cambio y los ya guardados
+// indentados se siguen leyendo igual.
 public sealed class JsonFileStore<T>
 {
     private static readonly JsonSerializerOptions Options = new()
     {
-        WriteIndented = true,
+        WriteIndented = false,
         Converters = { new JsonStringEnumConverter() },
     };
 
@@ -28,8 +34,10 @@ public sealed class JsonFileStore<T>
 
         try
         {
-            string json = await File.ReadAllTextAsync(_filePath, cancellationToken);
-            return JsonSerializer.Deserialize<T>(json, Options);
+            byte[] json = await File.ReadAllBytesAsync(_filePath, cancellationToken);
+            return await Task.Run(
+                () => JsonSerializer.Deserialize<T>(json, Options),
+                cancellationToken);
         }
         catch (JsonException)
         {
@@ -46,7 +54,9 @@ public sealed class JsonFileStore<T>
             Directory.CreateDirectory(folder);
         }
 
-        string json = JsonSerializer.Serialize(value, Options);
-        await File.WriteAllTextAsync(_filePath, json, cancellationToken);
+        byte[] json = await Task.Run(
+            () => JsonSerializer.SerializeToUtf8Bytes(value, Options),
+            cancellationToken);
+        await File.WriteAllBytesAsync(_filePath, json, cancellationToken);
     }
 }

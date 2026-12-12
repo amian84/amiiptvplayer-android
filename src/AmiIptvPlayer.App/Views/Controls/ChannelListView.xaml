@@ -126,14 +126,26 @@
                      FontAttributes="Bold"
                      Padding="6,3"
                      VerticalOptions="Center" />
+              <!-- Estrella de favorito (pauta 57): hueca (☆) y en color
+                   secundario cuando no es favorito; rellena (★) y en
+                   color de acento cuando sí lo es. El glifo sale de
+                   FavouriteStarGlyph, ligado al IsFavourite real del
+                   item; antes era un "★" fijo siempre relleno. -->
               <Button Grid.Column="4"
-                      Text="★"
+                      Text="{Binding FavouriteStarGlyph}"
                       Command="{Binding ToggleFavouriteCommand}"
                       CommandParameter="{Binding .}"
                       BackgroundColor="Transparent"
-                      TextColor="{DynamicResource AccentColor}"
+                      TextColor="{DynamicResource SecondaryTextColor}"
+                      FontSize="20"
                       Padding="6"
-                      VerticalOptions="Center" />
+                      VerticalOptions="Center">
+                <Button.Triggers>
+                  <DataTrigger TargetType="Button" Binding="{Binding IsFavourite}" Value="True">
+                    <Setter Property="TextColor" Value="{DynamicResource AccentColor}" />
+                  </DataTrigger>
+                </Button.Triggers>
+              </Button>
             </Grid>
           </Border>
         </DataTemplate>

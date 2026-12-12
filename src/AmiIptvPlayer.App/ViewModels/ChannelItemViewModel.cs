@@ -55,7 +55,16 @@ public sealed partial class ChannelItemViewModel : ObservableObject
     };
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FavouriteStarGlyph))]
     private bool _isFavourite;
+
+    // Estrella de favorito (pauta 57): hueca cuando el canal no está
+    // en favoritos y rellena cuando sí. Antes la fila pintaba siempre
+    // "★" fijo en el XAML, sin mirar IsFavourite, y no se distinguía
+    // qué canales eran favoritos. El color lo pone el XAML con un
+    // trigger sobre IsFavourite (acento si es favorito, secundario si
+    // no).
+    public string FavouriteStarGlyph => IsFavourite ? "★" : "☆";
 
     // EPG del programa actual, rellenado por ChannelsViewModel al cargar
     // la lista. Sin EPG, CurrentProgrammeTitle queda en null y

@@ -68,6 +68,14 @@ public sealed partial class PlayerViewModel : ObservableObject
     [ObservableProperty]
     private bool _isBusy;
 
+    // El reproductor a pantalla completa debe estar sonando según el
+    // coordinador (pauta 55): se liga al IsPlaying del ExoPlayerView,
+    // así una pausa del coordinador pausa el reproductor nativo de
+    // verdad y una reanudación lo reproduce. False en pausa y cuando
+    // el activo es el reproductor en línea de Inicio.
+    [ObservableProperty]
+    private bool _fullscreenIsPlaying;
+
     // Rutas Shell de las secciones de origen, por nombre de página y
     // nunca por tipo: los ViewModels se compilan enlazados en el
     // proyecto de tests, sin el ensamblado de las vistas (igual que
@@ -201,6 +209,13 @@ public sealed partial class PlayerViewModel : ObservableObject
     // conserva para reanudarlo al volver al reproductor.
     public void PauseFullscreen() => _playbackCoordinator.Pause(PlaybackTarget.Fullscreen);
 
+    // Los controles nativos del reproductor a pantalla completa han
+    // cambiado su playWhenReady (pauta 55): se sincroniza el
+    // coordinador, que no se enteraba de la pausa/play de los botones
+    // del PlayerView y acababa desincronizado del ExoPlayer real.
+    public void ReportFullscreenNativePlaybackState(bool playWhenReady) =>
+        _playbackCoordinator.ReportNativePlaybackState(PlaybackTarget.Fullscreen, playWhenReady);
+
     // Parada del ciclo de vida (PlayerPage.OnDisappearing): para el
     // reproductor a pantalla completa y vacía su fuente (StopAll), para
     // que nada siga sonando al salir del reproductor (pauta 45). El
@@ -246,6 +261,13 @@ public sealed partial class PlayerViewModel : ObservableObject
     // (pauta 52, antes MediaSource.FromUri del toolkit).
     private void OnPlaybackChanged(object? sender, EventArgs e)
     {
+        // El estado se aplica al reproductor nativo antes que la fuente
+        // (pauta 55): al pausar o al tomar el relevo Inicio,
+        // FullscreenIsPlaying=false pausa el ExoPlayer en el acto; al
+        // reproducir, true lo arranca cuando la fuente se asigne.
+        FullscreenIsPlaying = _playbackCoordinator.IsPlaying
+            && _playbackCoordinator.ActiveTarget == PlaybackTarget.Fullscreen;
+
         if (_playbackCoordinator.ActiveTarget != PlaybackTarget.Fullscreen)
         {
             CurrentSource = null;
@@ -255,6 +277,9 @@ public sealed partial class PlayerViewModel : ObservableObject
 
         if (!_playbackCoordinator.IsPlaying)
         {
+            // En pausa se conserva la fuente para reanudar desde la
+            // posición; el sonido ya lo ha parado
+            // FullscreenIsPlaying=false.
             return;
         }
 

@@ -92,14 +92,33 @@ public sealed class MoviesAllViewModelTests
         await viewModel.EnterAsync(TestContext.Current.CancellationToken);
 
         viewModel.SelectedMovieGroupName = "Comedia";
-        await viewModel.ApplyMovieFilterAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenMovieFilterAppliedAsync();
 
         viewModel.VisibleMovies.Select(item => item.Title).Should().ContainInOrder("banana", "Casa");
 
         viewModel.SelectedMovieGroupName = "Cine";
-        await viewModel.ApplyMovieFilterAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenMovieFilterAppliedAsync();
 
         viewModel.VisibleMovies.Select(item => item.Title).Should().ContainInOrder("Águila", "Zorro");
+    }
+
+    // Regresión del flake: cambiar de grupo dos veces seguidas sin
+    // esperar entre medias lanzaba dos refiltros concurrentes que
+    // aplicaban su resultado en cualquier orden sobre VisibleMovies.
+    // Solo debe quedar aplicado el último grupo pedido.
+    [Fact]
+    public async Task Should_ApplyOnlyLastGroup_When_GroupChangesRapidly()
+    {
+        MoviesAllViewModel viewModel = CreateViewModel();
+        await viewModel.EnterAsync(TestContext.Current.CancellationToken);
+
+        viewModel.SelectedMovieGroupName = "Comedia";
+        viewModel.SelectedMovieGroupName = "Cine";
+        viewModel.SearchText = "zorro";
+        await viewModel.WhenMovieFilterAppliedAsync();
+
+        viewModel.VisibleMovies.Select(item => item.Title).Should().ContainSingle(title => title == "Zorro");
+        viewModel.IsBusy.Should().BeFalse();
     }
 
     [Fact]
@@ -109,7 +128,7 @@ public sealed class MoviesAllViewModelTests
         await viewModel.EnterAsync(TestContext.Current.CancellationToken);
 
         viewModel.SearchText = "a";
-        await viewModel.ApplyMovieFilterAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenMovieFilterAppliedAsync();
 
         // "a" casa con Águila, banana y Casa, sin distinguir mayúsculas
         // ni tildes; "Zorro" queda fuera. Orden alfabético.
@@ -125,13 +144,13 @@ public sealed class MoviesAllViewModelTests
 
         viewModel.SelectedMovieGroupName = "Comedia";
         viewModel.SearchText = "banana";
-        await viewModel.ApplyMovieFilterAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenMovieFilterAppliedAsync();
 
         viewModel.VisibleMovies.Select(item => item.Title).Should().ContainSingle(title => title == "banana");
 
         // La misma búsqueda en "Cine" no casa con ninguna película.
         viewModel.SelectedMovieGroupName = "Cine";
-        await viewModel.ApplyMovieFilterAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenMovieFilterAppliedAsync();
 
         viewModel.VisibleMovies.Should().BeEmpty();
         viewModel.HasNoMovies.Should().BeTrue();
@@ -144,7 +163,7 @@ public sealed class MoviesAllViewModelTests
         await viewModel.EnterAsync(TestContext.Current.CancellationToken);
 
         viewModel.SearchText = "sin-coincidencias";
-        await viewModel.ApplyMovieFilterAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenMovieFilterAppliedAsync();
 
         viewModel.VisibleMovies.Should().BeEmpty();
         viewModel.HasNoMovies.Should().BeTrue();
@@ -228,13 +247,22 @@ public sealed class MoviesAllViewModelTests
     public async Task Should_ShowSpinner_When_EnteringAllMovies()
     {
         MoviesAllViewModel viewModel = CreateViewModel();
+        // Transiciones del spinner, sin carrera contra la continuación
+        // de EnterAsync en otro hilo.
+        var busyStates = new List<bool>();
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(viewModel.IsBusy))
+            {
+                busyStates.Add(viewModel.IsBusy);
+            }
+        };
 
-        Task entering = viewModel.EnterAsync(TestContext.Current.CancellationToken);
+        await viewModel.EnterAsync(TestContext.Current.CancellationToken);
 
-        // El spinner está activo durante la preparación, aunque la lista
-        // ya esté cacheada, y se baja al terminar sin quedarse en true.
-        viewModel.IsBusy.Should().BeTrue();
-        await entering;
+        // El spinner estuvo activo durante la preparación, aunque la
+        // lista ya esté cacheada, y se baja al terminar.
+        busyStates.Should().Contain(true);
         viewModel.IsBusy.Should().BeFalse();
     }
 

@@ -77,6 +77,36 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
         PlaybackChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    // El reproductor nativo ha cambiado su playWhenReady (botones de
+    // los controles del PlayerView, pauta 55): se refleja en el estado
+    // único para que coordinador y ExoPlayer nunca discrepen. Pausa
+    // nativa mientras este reproductor es el activo y suena: pausa del
+    // coordinador (que además pausa el nativo por el binding IsPlaying,
+    // sin efecto porque ya está pausado). Play nativo con el canal en
+    // pausa en este reproductor (o parado del todo, p. ej. tras salir de
+    // la app): reanudación del coordinador. Play nativo en el
+    // reproductor que NO es el activo se ignora: el binding IsPlaying
+    // de esa vista es false y su manejador lo vuelve a pausar, así nunca
+    // suenan dos a la vez. Sin canal no hay nada que sincronizar.
+    public void ReportNativePlaybackState(PlaybackTarget target, bool playWhenReady)
+    {
+        if (target == PlaybackTarget.None || CurrentChannel is null)
+        {
+            return;
+        }
+
+        if (!playWhenReady)
+        {
+            Pause(target);
+            return;
+        }
+
+        if (!IsPlaying && (ActiveTarget == target || ActiveTarget == PlaybackTarget.None))
+        {
+            ResumePlayback(target);
+        }
+    }
+
     public void StopAll()
     {
         if (ActiveTarget == PlaybackTarget.None && !IsPlaying)

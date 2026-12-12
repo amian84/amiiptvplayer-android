@@ -134,10 +134,18 @@ public sealed class EpisodeDetailViewModelTests
     {
         EpisodeDetailViewModel viewModel = CreateViewModel();
 
-        Task loading = viewModel.LoadEpisodeAsync(EpisodeUri.ToString(), TestContext.Current.CancellationToken);
+        var busyStates = new List<bool>();
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(viewModel.IsBusy))
+            {
+                busyStates.Add(viewModel.IsBusy);
+            }
+        };
 
-        viewModel.IsBusy.Should().BeTrue();
-        await loading;
+        await viewModel.LoadEpisodeAsync(EpisodeUri.ToString(), TestContext.Current.CancellationToken);
+
+        busyStates.Should().Contain(true);
         viewModel.IsBusy.Should().BeFalse();
         viewModel.Title.Should().Be("Sausage Party: Foodtopia (2024) S01E01");
     }

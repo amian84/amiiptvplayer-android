@@ -29,6 +29,20 @@ public sealed class ExoPlayerView : View
         typeof(ExoPlayerView),
         true);
 
+    // Estado de reproducción que manda el coordinador (pauta 55): true
+    // reproduce y false pausa el reproductor nativo, para que una pausa
+    // del coordinador pare de verdad el sonido aunque la página no
+    // llame a Pause() (antes la pausa solo conservaba la fuente y el
+    // audio seguía). Por defecto true para que una vista sin este
+    // binding conserve el autoplay de siempre; las páginas lo ligan al
+    // ViewModel (InlineIsPlaying / FullscreenIsPlaying), que es false
+    // en pausa y en el reproductor que no es el activo.
+    public static readonly BindableProperty IsPlayingProperty = BindableProperty.Create(
+        nameof(IsPlaying),
+        typeof(bool),
+        typeof(ExoPlayerView),
+        true);
+
     public static readonly BindableProperty AspectProperty = BindableProperty.Create(
         nameof(Aspect),
         typeof(Aspect),
@@ -53,6 +67,12 @@ public sealed class ExoPlayerView : View
         set => SetValue(ShouldShowPlaybackControlsProperty, value);
     }
 
+    public bool IsPlaying
+    {
+        get => (bool)GetValue(IsPlayingProperty);
+        set => SetValue(IsPlayingProperty, value);
+    }
+
     public Aspect Aspect
     {
         get => (Aspect)GetValue(AspectProperty);
@@ -73,6 +93,12 @@ public sealed class ExoPlayerView : View
     // mensaje en español y apaga el spinner.
     public event EventHandler<ExoPlayerMediaFailedEventArgs>? MediaFailed;
 
+    // El playWhenReady del reproductor nativo ha cambiado (botones
+    // play/pausa de los controles del PlayerView, pauta 55): la página
+    // lo reenvía al coordinador para que su estado y el del ExoPlayer
+    // nunca discrepen.
+    public event EventHandler<ExoPlayerPlayWhenReadyChangedEventArgs>? PlayWhenReadyChanged;
+
     public void Play() => (Handler as IExoPlayerViewHandler)?.Play();
 
     public void Pause() => (Handler as IExoPlayerViewHandler)?.Pause();
@@ -85,4 +111,7 @@ public sealed class ExoPlayerView : View
 
     internal void RaiseMediaFailed(string? errorMessage) =>
         MediaFailed?.Invoke(this, new ExoPlayerMediaFailedEventArgs(errorMessage));
+
+    internal void RaisePlayWhenReadyChanged(bool playWhenReady) =>
+        PlayWhenReadyChanged?.Invoke(this, new ExoPlayerPlayWhenReadyChangedEventArgs(playWhenReady));
 }

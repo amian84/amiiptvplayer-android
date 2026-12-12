@@ -108,6 +108,7 @@ public sealed class ChannelsViewModelTests
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
         viewModel.SearchText = "news";
+        await viewModel.WhenFilterAppliedAsync();
 
         viewModel.VisibleChannels.Should().HaveCount(1);
         viewModel.VisibleChannels[0].Title.Should().Be("News One");
@@ -120,6 +121,7 @@ public sealed class ChannelsViewModelTests
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
         viewModel.SelectedGroup = "Sports";
+        await viewModel.WhenFilterAppliedAsync();
 
         viewModel.VisibleChannels.Should().HaveCount(1);
         viewModel.VisibleChannels[0].Title.Should().Be("Sport One");
@@ -144,6 +146,7 @@ public sealed class ChannelsViewModelTests
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
         viewModel.SelectedGroupName = "Sports";
+        await viewModel.WhenFilterAppliedAsync();
 
         viewModel.SelectedGroup.Should().Be("Sports");
         viewModel.VisibleChannels.Should().HaveCount(1);
@@ -161,10 +164,12 @@ public sealed class ChannelsViewModelTests
         viewModel.SelectedGroupName = "News";
 
         viewModel.SearchText = "sport";
+        await viewModel.WhenFilterAppliedAsync();
 
         viewModel.VisibleChannels.Should().BeEmpty();
 
         viewModel.SearchText = "news";
+        await viewModel.WhenFilterAppliedAsync();
 
         viewModel.VisibleChannels.Should().HaveCount(1);
         viewModel.VisibleChannels[0].Title.Should().Be("News One");
@@ -178,6 +183,7 @@ public sealed class ChannelsViewModelTests
         viewModel.SelectedGroupName = "Sports";
 
         viewModel.SelectedGroupName = "Todos";
+        await viewModel.WhenFilterAppliedAsync();
 
         viewModel.SelectedGroup.Should().BeNull();
         viewModel.VisibleChannels.Should().HaveCount(3);
@@ -191,6 +197,7 @@ public sealed class ChannelsViewModelTests
         viewModel.SelectedGroupName = "Sports";
 
         viewModel.ResetFilter();
+        await viewModel.WhenFilterAppliedAsync();
 
         viewModel.SelectedGroupName.Should().Be("Todos");
         viewModel.SelectedGroup.Should().BeNull();
@@ -224,6 +231,7 @@ public sealed class ChannelsViewModelTests
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
         viewModel.ShowFavouritesOnly = true;
+        await viewModel.WhenFilterAppliedAsync();
 
         viewModel.VisibleChannels.Should().HaveCount(1);
         viewModel.VisibleChannels[0].Title.Should().Be("Sport One");
@@ -236,6 +244,7 @@ public sealed class ChannelsViewModelTests
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
         viewModel.FilterKind = DomainContentKind.Movie;
+        await viewModel.WhenFilterAppliedAsync();
 
         viewModel.VisibleChannels.Should().HaveCount(1);
         viewModel.VisibleChannels[0].Title.Should().Be("Movie One");
@@ -387,6 +396,7 @@ public sealed class ChannelsViewModelTests
         viewModel.VisibleChannels[0].Title.Should().Be("Sport One");
 
         viewModel.FavouriteKind = DomainContentKind.Movie;
+        await viewModel.WhenFilterAppliedAsync();
 
         viewModel.VisibleChannels.Should().HaveCount(1);
         viewModel.VisibleChannels[0].Title.Should().Be("Movie One");
@@ -453,6 +463,7 @@ public sealed class ChannelsViewModelTests
     {
         ChannelsViewModel viewModel = CreateViewModel();
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
         ChannelItemViewModel channel = viewModel.VisibleChannels[0];
 
         (string title, string message) = ChannelsViewModel.BuildChannelInfo(channel);
@@ -747,6 +758,7 @@ public sealed class ChannelsViewModelTests
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
 
         await _epgDiagnosticsStore.Received(1).SaveAsync(
             Arg.Is<string>(report => report.Contains("Conflictos tvg-id vs título: 1")
@@ -829,6 +841,7 @@ public sealed class ChannelsViewModelTests
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
 
         await _epgDiagnosticsStore.Received(1).SaveAsync(
             Arg.Is<string>(report => report.Contains("Canales de la lista: 2")
@@ -875,6 +888,7 @@ public sealed class ChannelsViewModelTests
         ChannelsViewModel viewModel = CreateViewModel();
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
 
         ChannelItemViewModel channel = viewModel.VisibleChannels[0];
         channel.Title.Should().Be("News One");
@@ -894,6 +908,7 @@ public sealed class ChannelsViewModelTests
         ChannelsViewModel viewModel = CreateViewModel();
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
 
         ChannelItemViewModel channel = viewModel.VisibleChannels[0];
         channel.HasEpgProgramme.Should().BeTrue();
@@ -916,6 +931,7 @@ public sealed class ChannelsViewModelTests
         ChannelsViewModel viewModel = CreateViewModel();
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
 
         await _epgService.Received(1).RefreshAsync(Arg.Any<CancellationToken>());
         ChannelItemViewModel channel = viewModel.VisibleChannels[0];
@@ -932,9 +948,35 @@ public sealed class ChannelsViewModelTests
         ChannelsViewModel viewModel = CreateViewModel();
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
 
         await _epgService.DidNotReceive().RefreshAsync(Arg.Any<CancellationToken>());
         viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
+    }
+
+    // Pauta 58: la carga de la lista no espera a la EPG. Con la guía
+    // bloqueada (descarga/deserialización lenta), InitializeAsync
+    // termina y los canales ya se ven; el programa se aplica después,
+    // en segundo plano.
+    [Fact]
+    public async Task Should_LoadPlaylistWithoutWaitingForEpg_When_EpgIsSlow()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        EpgGuide guide = CreateLiveGuide(FixedNow);
+        var guideGate = new TaskCompletionSource<EpgGuide?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guideGate.Task);
+        ChannelsViewModel viewModel = CreateViewModel();
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleChannels.Should().NotBeEmpty();
+        viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeFalse();
+
+        guideGate.SetResult(guide);
+        await viewModel.WhenEpgEnrichedAsync();
+
+        viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
+        viewModel.VisibleChannels[0].CurrentProgrammeTitle.Should().Be("Evening News");
     }
 
     // Pauta 25: "M+ HD 1080", "M+ HD" y "M+ SD" (con tvg-id distinto por
@@ -1038,6 +1080,32 @@ public sealed class ChannelsViewModelTests
         viewModel.VisibleChannels[0].Variants.Should().HaveCount(2);
         viewModel.VisibleChannels[1].Title.Should().Be("Antena 3 HD");
         viewModel.VisibleChannels[1].Variants.Should().HaveCount(2);
+    }
+
+    // Pauta 56: el mismo canal en grupos distintos no se funde en un
+    // solo elemento; cada grupo tiene el suyo y el selector de
+    // variantes solo ofrece las de su grupo. Antes AXN salía con once
+    // variantes mezcladas de varios grupos/regiones.
+    [Fact]
+    public async Task Should_NotGroupSameChannelAcrossGroups_When_GroupChannelsIsEnabled()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            new ParsedPlaylistEntry(1, "AXN HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "AXN HD", MovieUri, null, "Spain", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(3, "AXN HD", SportUri, null, "Regionales", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(4, "AXN", PlaylistUri, null, "Regionales", DomainContentKind.Live, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleChannels.Should().HaveCount(2);
+        viewModel.VisibleChannels[0].Group.Should().Be("Spain");
+        viewModel.VisibleChannels[0].Variants.Should().HaveCount(2);
+        viewModel.VisibleChannels[0].Variants.Should().OnlyContain(item => item.Group == "Spain");
+        viewModel.VisibleChannels[1].Group.Should().Be("Regionales");
+        viewModel.VisibleChannels[1].Variants.Should().HaveCount(2);
+        viewModel.VisibleChannels[1].Variants.Should().OnlyContain(item => item.Group == "Regionales");
     }
 
     [Fact]
@@ -1235,12 +1303,22 @@ public sealed class ChannelsViewModelTests
             _ => throw new InvalidOperationException($"Unknown tab entry: {enterMethod}"),
         };
 
-        Task entering = enter(TestContext.Current.CancellationToken);
+        // Transiciones del spinner, sin carrera contra la continuación
+        // de la entrada en otro hilo.
+        var busyStates = new List<bool>();
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(viewModel.IsBusy))
+            {
+                busyStates.Add(viewModel.IsBusy);
+            }
+        };
 
-        // El spinner está activo durante la preparación, aunque la vista
-        // ya esté cacheada, y se baja al terminar sin quedarse en true.
-        viewModel.IsBusy.Should().BeTrue();
-        await entering;
+        await enter(TestContext.Current.CancellationToken);
+
+        // El spinner estuvo activo durante la preparación, aunque la
+        // vista ya esté cacheada, y se baja al terminar.
+        busyStates.Should().Contain(true);
         viewModel.IsBusy.Should().BeFalse();
     }
 
@@ -1290,6 +1368,7 @@ public sealed class ChannelsViewModelTests
         viewModel.LoadMoreCommand.Execute(null);
 
         viewModel.SearchText = "Canal 01";
+        await viewModel.WhenFilterAppliedAsync();
 
         viewModel.VisibleChannels.Should().ContainSingle(item => item.Title == "Canal 01");
     }
@@ -1303,6 +1382,7 @@ public sealed class ChannelsViewModelTests
         ((INotifyCollectionChanged)viewModel.VisibleChannels).CollectionChanged += (_, _) => changes++;
 
         viewModel.ApplyFilterCommand.Execute(null);
+        await viewModel.WhenFilterAppliedAsync();
 
         changes.Should().Be(0);
     }
@@ -1315,6 +1395,7 @@ public sealed class ChannelsViewModelTests
         viewModel.FilterKind = DomainContentKind.Movie;
         viewModel.SearchText = "movie";
         viewModel.SelectedGroupName = "Movies";
+        await viewModel.WhenFilterAppliedAsync();
         int resets = 0;
         ((INotifyCollectionChanged)viewModel.VisibleChannels).CollectionChanged += (_, args) =>
         {
@@ -1325,6 +1406,7 @@ public sealed class ChannelsViewModelTests
         };
 
         viewModel.ResetFilter();
+        await viewModel.WhenFilterAppliedAsync();
 
         resets.Should().Be(1);
         viewModel.VisibleChannels.Should().HaveCount(3);
@@ -1614,5 +1696,73 @@ public sealed class ChannelsViewModelTests
         {
             await Task.Yield();
         }
+    }
+
+    // Pauta 59: al cambiar la búsqueda, IsBusy se activa en el acto
+    // (para que el overlay se pinte) y se baja cuando el refiltro
+    // asíncrono ha aplicado el resultado.
+    [Fact]
+    public async Task Should_ShowSpinnerWhileFiltering_When_SearchTextChanges()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        viewModel.IsBusy.Should().BeFalse();
+
+        var busyStates = new List<bool>();
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(viewModel.IsBusy))
+            {
+                busyStates.Add(viewModel.IsBusy);
+            }
+        };
+
+        viewModel.SearchText = "news";
+        await viewModel.WhenFilterAppliedAsync();
+
+        busyStates.Should().Contain(true);
+        viewModel.IsBusy.Should().BeFalse();
+        viewModel.VisibleChannels.Should().ContainSingle(item => item.Title == "News One");
+    }
+
+    // Pauta 59: dos cambios de filtro seguidos dejan aplicado solo el
+    // último; el resultado del primero se descarta por secuencia.
+    [Fact]
+    public async Task Should_ApplyOnlyLatestFilter_When_SearchTextChangesTwiceInARow()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.SearchText = "news";
+        viewModel.SearchText = "sport";
+        await viewModel.WhenFilterAppliedAsync();
+
+        viewModel.VisibleChannels.Should().ContainSingle(item => item.Title == "Sport One");
+        viewModel.IsBusy.Should().BeFalse();
+    }
+
+    // Pauta 59: cambiar de grupo también muestra spinner y aplica el
+    // grupo pedido al terminar el refiltro asíncrono.
+    [Fact]
+    public async Task Should_ShowSpinnerWhileFiltering_When_SelectedGroupNameChanges()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        var busyStates = new List<bool>();
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(viewModel.IsBusy))
+            {
+                busyStates.Add(viewModel.IsBusy);
+            }
+        };
+
+        viewModel.SelectedGroupName = "Sports";
+        await viewModel.WhenFilterAppliedAsync();
+
+        busyStates.Should().Contain(true);
+        viewModel.IsBusy.Should().BeFalse();
+        viewModel.VisibleChannels.Should().ContainSingle(item => item.Title == "Sport One");
     }
 }

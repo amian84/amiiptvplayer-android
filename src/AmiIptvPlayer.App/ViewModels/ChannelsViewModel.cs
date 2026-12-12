@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Windows.Input;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
@@ -34,7 +35,6 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private readonly List<ChannelItemViewModel> _allChannels = [];
     private bool _initialized;
     private string? _lastEpgUrl;
-    private EpgGuide? _epgGuide;
 
     // Matching persistido canal -> canal EPG (por URL de stream), con la
     // fecha de la guía para la que se calculó. Null si aún no se ha
@@ -68,6 +68,31 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // Mientras está activo, los cambios de propiedad no aplican el
     // filtro: ResetFilter aplica una sola vez al final.
     private bool _suppressFilterApply;
+
+    // Spinner con contador (pauta 59): varias operaciones pueden estar
+    // en curso a la vez (entrada en una sección, carga de la lista y
+    // refiltro asíncrono) y el overlay solo se baja cuando termina la
+    // última; con un bool, la primera en terminar apagaba el spinner
+    // mientras las demás seguían bloqueando la UI.
+    private int _busyCount;
+
+    // Refiltro asíncrono (pauta 59): número de secuencia del último
+    // refiltro lanzado y su tarea. Si llega otro cambio de filtro
+    // mientras uno se calcula fuera del hilo de UI, el resultado viejo
+    // se descarta por secuencia y solo se aplica el último.
+    private int _filterSequence;
+    private Task _pendingFilterTask = Task.CompletedTask;
+
+    // Enriquecimiento EPG en segundo plano (pauta 58): secuencia del
+    // último lanzado y su tarea. La carga de la lista ya no espera a la
+    // EPG (descarga si caducó, deserializar la guía, matching y aplicar
+    // el programa a cada canal bloqueaban la splash decenas de
+    // segundos con listas grandes aunque la lista viniera de caché);
+    // se entra a la app y la EPG se aplica detrás. Si se recarga la
+    // lista mientras tanto, el enriquecimiento viejo se descarta por
+    // secuencia y no toca los canales nuevos.
+    private int _epgSequence;
+    private Task _pendingEpgTask = Task.CompletedTask;
 
     // Mientras se navega al reproductor, un segundo toque (en otro canal,
     // en «Pantalla completa» o en la ficha) se ignora: sin este guard dos
@@ -175,6 +200,15 @@ public sealed partial class ChannelsViewModel : ObservableObject
     [ObservableProperty]
     private ChannelItemViewModel? _inlineChannel;
 
+    // El reproductor en línea debe estar sonando según el coordinador
+    // (pauta 55): se liga al IsPlaying del ExoPlayerView, así una pausa
+    // del coordinador pausa el reproductor nativo de verdad (antes la
+    // pausa conservaba la fuente y nadie paraba el audio) y una
+    // reanudación lo reproduce sin depender de que la página llame a
+    // Play(). False en pausa y cuando el activo es pantalla completa.
+    [ObservableProperty]
+    private bool _inlineIsPlaying;
+
     public bool HasInlineChannel => InlineChannel is not null;
 
     public bool HasNoInlineChannel => InlineChannel is null;
@@ -215,8 +249,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         {
             if (await RefreshDisplaySettingsAsync(token))
             {
-                BuildHomeCarousels();
-                BuildSections();
+                await BuildHomeCarouselsAndSectionsAsync();
             }
 
             if (await ShouldResetFiltersAsync(token))
@@ -233,8 +266,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         {
             if (await RefreshDisplaySettingsAsync(token))
             {
-                BuildHomeCarousels();
-                BuildSections();
+                await BuildHomeCarouselsAndSectionsAsync();
             }
 
             if (await ShouldResetFiltersAsync(token))
@@ -248,8 +280,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         {
             if (await RefreshDisplaySettingsAsync(token))
             {
-                BuildHomeCarousels();
-                BuildSections();
+                await BuildHomeCarouselsAndSectionsAsync();
             }
 
             if (await ShouldResetFiltersAsync(token))
@@ -267,8 +298,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         {
             if (await RefreshDisplaySettingsAsync(token))
             {
-                BuildHomeCarousels();
-                BuildSections();
+                await BuildHomeCarouselsAndSectionsAsync();
             }
 
             if (await ShouldResetFiltersAsync(token))
@@ -285,8 +315,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         {
             if (await RefreshDisplaySettingsAsync(token))
             {
-                BuildHomeCarousels();
-                BuildSections();
+                await BuildHomeCarouselsAndSectionsAsync();
             }
 
             if (await ShouldResetFiltersAsync(token))
@@ -307,7 +336,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         ArgumentException.ThrowIfNullOrWhiteSpace(sectionName);
         ArgumentNullException.ThrowIfNull(prepare);
         _logService.LogInfo("Navegación", $"Entrando en {sectionName}.");
-        IsBusy = true;
+        BeginBusy();
         try
         {
             await Task.Yield();
@@ -316,7 +345,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            // La preparación puede lanzar refiltros asíncronos (pauta
+            // 59): la entrada en la sección no termina —y el spinner no
+            // se baja— hasta que la lista visible es la definitiva.
+            await WaitForPendingFilterAsync();
+            EndBusy();
         }
     }
 
@@ -338,7 +371,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             _suppressFilterApply = false;
         }
 
-        ApplyFilter();
+        ScheduleApplyFilter(FilterApplyMode.SkipIfUnchanged);
     }
 
     private Task<bool> ShouldResetFiltersAsync(CancellationToken cancellationToken) =>
@@ -347,7 +380,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
     [RelayCommand]
     private async Task LoadAsync(bool forceRefresh, CancellationToken cancellationToken)
     {
-        IsBusy = true;
+        long loadStarted = _timeProvider.GetTimestamp();
+        BeginBusy();
         ErrorMessage = null;
         HasNoPlaylist = false;
 
@@ -372,17 +406,29 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 return;
             }
 
+            _logService.LogInfo("Tiempos", $"Lista obtenida (caché o descarga) en {ElapsedMilliseconds(loadStarted)} ms.");
             _lastEpgUrl = playlist.EpgUrl;
             IReadOnlyList<Uri> favourites = await _favouriteStore.GetAllAsync(cancellationToken);
+
+            // Crear un ViewModel por canal (165.954 en la lista grande
+            // de la pauta 58) es CPU puro: fuera del hilo de UI, con
+            // los favoritos en un HashSet (antes un Any por canal). En
+            // el hilo de UI solo se sustituye la lista ya creada.
+            var favouriteUrls = favourites.Select(uri => uri.AbsoluteUri).ToHashSet(StringComparer.Ordinal);
+            ICommand toggleFavourite = ToggleFavouriteCommand;
+            ICommand showChannelInfo = ShowChannelInfoCommand;
+            ICommand playInline = PlayInlineCommand;
+            List<ChannelItemViewModel> items = await Task.Run(
+                () => playlist.Channels
+                    .Select(channel => new ChannelItemViewModel(channel, toggleFavourite, showChannelInfo, playInline)
+                    {
+                        IsFavourite = favouriteUrls.Contains(channel.StreamUrl.AbsoluteUri),
+                    })
+                    .ToList(),
+                cancellationToken);
             _allChannels.Clear();
-            foreach (Channel channel in playlist.Channels)
-            {
-                var item = new ChannelItemViewModel(channel, ToggleFavouriteCommand, ShowChannelInfoCommand, PlayInlineCommand)
-                {
-                    IsFavourite = favourites.Any(uri => uri.AbsoluteUri == channel.StreamUrl.AbsoluteUri),
-                };
-                _allChannels.Add(item);
-            }
+            _allChannels.AddRange(items);
+            _logService.LogInfo("Tiempos", $"Canales preparados en {ElapsedMilliseconds(loadStarted)} ms.");
 
             _channelsVersion++;
             _allGroupNames = playlist.Groups.ToList();
@@ -398,9 +444,13 @@ public sealed partial class ChannelsViewModel : ObservableObject
             // de pestaña no se vuelve a descargar ni a parsear; solo se
             // relee el ajuste de visualización y se reaplica el filtro.
             await RefreshDisplaySettingsAsync(cancellationToken);
-            BuildHomeCarousels();
-            BuildSections();
-            await EnrichEpgAsync(active.Id, cancellationToken);
+            await BuildHomeCarouselsAndSectionsAsync();
+            _logService.LogInfo("Tiempos", $"Lista lista para entrar en {ElapsedMilliseconds(loadStarted)} ms (sin esperar a la EPG).");
+
+            // Pauta 58: la EPG ya no bloquea la entrada a la app; se
+            // enriquece en segundo plano y los canales muestran su
+            // programa cuando termina.
+            ScheduleEpgEnrichment(active.Id);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -413,7 +463,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            // Como en EnterTabAsync (pauta 59): la carga no termina
+            // hasta que el refiltro asíncrono ha aplicado la lista
+            // visible definitiva.
+            await WaitForPendingFilterAsync();
+            EndBusy();
         }
     }
 
@@ -475,43 +529,51 @@ public sealed partial class ChannelsViewModel : ObservableObject
         return playlist;
     }
 
-    private void BuildHomeCarousels()
+    // Carruseles de Inicio y secciones de Cine/Series (pauta 59): el
+    // cálculo recorre toda la lista (casi 20.000 entradas en la lista
+    // real) y antes bloqueaba el hilo de UI al cambiar de sección, con
+    // el spinner sin pintar. Ahora se calcula fuera del hilo de UI
+    // (Task.Run solo para el cálculo CPU puro, sin async dentro) sobre
+    // una copia de la lista, y el resultado se aplica a las colecciones
+    // observables al volver al hilo de UI. Quien llama ya ha activado
+    // IsBusy y cedido el hilo (EnterTabAsync / LoadAsync), así el
+    // overlay se pinta antes del trabajo pesado.
+    private async Task BuildHomeCarouselsAndSectionsAsync()
     {
-        // «Ahora TV» con la misma agrupación de canales repetidos que
-        // Canales (ChannelGrouping.GroupKey y el ajuste «Agrupar canales
-        // repetidos»): "La 1 HD 1080" y "La 1 HD" son una sola tarjeta y
-        // al clicar sale el popup de variantes, igual que en Canales.
-        // Sin agrupación, cada variante sale suelta, como antes.
-        var nowPlaying = DisplayableItems()
-            .Where(item => item.Channel.Kind is ContentKind.Live)
-            .ToList();
-        nowPlaying = _groupChannels ? GroupItems(nowPlaying) : UngroupItems(nowPlaying);
+        var snapshot = _allChannels.ToList();
+        bool hideSeparators = _hideSeparators;
+        bool hideAdultContent = _hideAdultContent;
+        bool groupChannels = _groupChannels;
+        HomeSectionsResult result = await Task.Run(
+            () => BuildHomeCarouselsAndSections(snapshot, hideSeparators, hideAdultContent, groupChannels));
+
+        ApplyVariantAssignments(result.NowPlaying);
         NowPlayingItems.Clear();
-        foreach (ChannelItemViewModel item in nowPlaying.Take(20))
+        foreach (ChannelItemViewModel item in result.NowPlaying.Representatives.Take(20))
         {
             NowPlayingItems.Add(item);
         }
 
         TopMovies.Clear();
-        foreach (ChannelItemViewModel item in DisplayableItems().Where(item => item.Channel.Kind is ContentKind.Movie).Take(10))
+        foreach (ChannelItemViewModel item in result.TopMovies)
         {
             TopMovies.Add(item);
         }
 
         TopSeries.Clear();
-        foreach (ChannelItemViewModel item in DisplayableItems().Where(item => item.Channel.Kind is ContentKind.Episode).Take(10))
+        foreach (ChannelItemViewModel item in result.TopSeries)
         {
             TopSeries.Add(item);
         }
-    }
 
-    private void BuildSections()
-    {
         MovieSections.Clear();
-        AddSections(MovieSections, DisplayableItems().Where(item => item.Channel.Kind is ContentKind.Movie).ToList());
+        foreach (ContentSection section in result.MovieSections)
+        {
+            MovieSections.Add(section);
+        }
+
         SeriesGroups.Clear();
-        foreach (SeriesGroup group in SeriesGrouping.GroupEpisodes(
-            DisplayableItems().Where(item => item.Channel.Kind is ContentKind.Episode).Select(item => item.Channel)))
+        foreach (SeriesGroup group in result.SeriesGroups)
         {
             SeriesGroups.Add(group);
         }
@@ -520,15 +582,59 @@ public sealed partial class ChannelsViewModel : ObservableObject
         OnPropertyChanged(nameof(HasNoSeriesGroups));
     }
 
+    private static HomeSectionsResult BuildHomeCarouselsAndSections(
+        List<ChannelItemViewModel> allChannels,
+        bool hideSeparators,
+        bool hideAdultContent,
+        bool groupChannels)
+    {
+        var displayable = DisplayableItems(allChannels, hideSeparators, hideAdultContent).ToList();
+
+        // «Ahora TV» con la misma agrupación de canales repetidos que
+        // Canales (ChannelGrouping.GroupKey y el ajuste «Agrupar canales
+        // repetidos»): "La 1 HD 1080" y "La 1 HD" son una sola tarjeta y
+        // al clicar sale el popup de variantes, igual que en Canales.
+        // Sin agrupación, cada variante sale suelta, como antes.
+        var nowPlaying = displayable
+            .Where(item => item.Channel.Kind is ContentKind.Live)
+            .ToList();
+        FilterResult groupedNowPlaying = groupChannels
+            ? GroupItemsResult(nowPlaying)
+            : UngroupItemsResult(nowPlaying);
+        var movies = displayable.Where(item => item.Channel.Kind is ContentKind.Movie).ToList();
+        var episodes = displayable.Where(item => item.Channel.Kind is ContentKind.Episode).ToList();
+        return new HomeSectionsResult(
+            groupedNowPlaying,
+            movies.Take(10).ToList(),
+            episodes.Take(10).ToList(),
+            BuildMovieSections(movies),
+            SeriesGrouping.GroupEpisodes(episodes.Select(item => item.Channel)).ToList());
+    }
+
+    private sealed record HomeSectionsResult(
+        FilterResult NowPlaying,
+        List<ChannelItemViewModel> TopMovies,
+        List<ChannelItemViewModel> TopSeries,
+        List<ContentSection> MovieSections,
+        List<SeriesGroup> SeriesGroups);
+
     // Canales que se pueden mostrar en carruseles y secciones: con el
     // ajuste activado, los separadores quedan fuera de todas las listas
-    // y también los grupos de contenido para adultos (pauta 40).
-    private IEnumerable<ChannelItemViewModel> DisplayableItems()
+    // y también los grupos de contenido para adultos (pauta 40). La
+    // copia de la lista permite calcularlo fuera del hilo de UI
+    // (pauta 59) sin tocar la lista viva.
+    private IEnumerable<ChannelItemViewModel> DisplayableItems() =>
+        DisplayableItems(_allChannels.ToList(), _hideSeparators, _hideAdultContent);
+
+    private static IEnumerable<ChannelItemViewModel> DisplayableItems(
+        List<ChannelItemViewModel> allChannels,
+        bool hideSeparators,
+        bool hideAdultContent)
     {
-        IEnumerable<ChannelItemViewModel> items = _hideSeparators
-            ? _allChannels.Where(item => !ChannelSeparators.IsSeparator(item.Title))
-            : _allChannels;
-        return _hideAdultContent
+        IEnumerable<ChannelItemViewModel> items = hideSeparators
+            ? allChannels.Where(item => !ChannelSeparators.IsSeparator(item.Title))
+            : allChannels;
+        return hideAdultContent
             ? items.Where(item => !AdultContentFilter.IsAdultGroup(item.Group))
             : items;
     }
@@ -580,11 +686,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
             .OrderBy(group => GroupNames.IndexOf(group))
             .ToList();
 
-    private static void AddSections(ObservableCollection<ContentSection> sections, List<ChannelItemViewModel> items)
+    private static List<ContentSection> BuildMovieSections(List<ChannelItemViewModel> items)
     {
+        var sections = new List<ContentSection>();
         if (items.Count == 0)
         {
-            return;
+            return sections;
         }
 
         sections.Add(new ContentSection("Top 10", items.Take(10).ToList()));
@@ -593,56 +700,132 @@ public sealed partial class ChannelsViewModel : ObservableObject
         {
             sections.Add(new ContentSection(group!, items.Where(item => item.Group == group).ToList()));
         }
+
+        return sections;
     }
 
-    // La EPG nunca rompe la carga de la lista: si no hay EPG, cada canal
-    // explica en su texto que no hay EPG y dónde configurarla.
-    private async Task EnrichEpgAsync(string playlistId, CancellationToken cancellationToken)
+    // Lanza el enriquecimiento EPG sin esperar (pauta 58) y guarda su
+    // tarea para quien sí puede esperar (tests). Sin token de
+    // cancelación: debe terminar aunque la splash ya haya dejado paso
+    // a la app.
+    private void ScheduleEpgEnrichment(string playlistId)
     {
+        int sequence = ++_epgSequence;
+        var items = _allChannels.ToList();
+        string? epgUrl = _lastEpgUrl;
+        Task task = EnrichEpgAsync(sequence, playlistId, items, epgUrl, CancellationToken.None);
+        _pendingEpgTask = task;
+        _ = SafeFireAndForget.RunAsync(task, _logger);
+    }
+
+    // Espera a que el último enriquecimiento EPG en segundo plano haya
+    // terminado (pauta 58), igual que WhenFilterAppliedAsync.
+    public async Task WhenEpgEnrichedAsync()
+    {
+        Task pending;
+        do
+        {
+            pending = _pendingEpgTask;
+            await pending;
+        }
+        while (!ReferenceEquals(pending, _pendingEpgTask));
+    }
+
+    private long ElapsedMilliseconds(long startedTimestamp) =>
+        (long)_timeProvider.GetElapsedTime(startedTimestamp).TotalMilliseconds;
+
+    // La EPG nunca rompe la carga de la lista: si no hay EPG, cada canal
+    // explica en su texto que no hay EPG y dónde configurarla. Corre en
+    // segundo plano (pauta 58): aplicar el programa a cada canal se
+    // hace por tandas cediendo el hilo, para no congelar la UI ya
+    // dentro de la app con listas de cientos de miles de canales.
+    private async Task EnrichEpgAsync(
+        int sequence,
+        string playlistId,
+        List<ChannelItemViewModel> items,
+        string? epgUrl,
+        CancellationToken cancellationToken)
+    {
+        long epgStarted = _timeProvider.GetTimestamp();
         try
         {
-            _epgGuide = await _epgService.GetCachedGuideAsync(cancellationToken);
-            if (_epgGuide is null && !string.IsNullOrWhiteSpace(_lastEpgUrl))
+            EpgGuide? guide = await _epgService.GetCachedGuideAsync(cancellationToken);
+            if (guide is null && !string.IsNullOrWhiteSpace(epgUrl))
             {
-                Result<EpgGuide> loaded = await _epgService.LoadFromUrlAsync(_lastEpgUrl, cancellationToken);
+                Result<EpgGuide> loaded = await _epgService.LoadFromUrlAsync(epgUrl, cancellationToken);
                 if (loaded is { IsSuccess: true, Value: not null })
                 {
-                    _epgGuide = loaded.Value;
+                    guide = loaded.Value;
                 }
             }
 
-            if (_epgGuide is not null)
+            if (guide is not null)
             {
-                await RefreshEpgIfExpiredAsync(cancellationToken);
-                await LoadOrBuildMatchesAsync(playlistId, cancellationToken);
+                guide = await RefreshEpgIfExpiredAsync(guide, cancellationToken);
+            }
+
+            if (sequence != _epgSequence)
+            {
+                return;
+            }
+
+            // La guía queda en la caché en memoria de EpgService en
+            // cuanto se carga, así la Guía la tiene sin esperar al
+            // matching ni a aplicar el programa a todos los canales.
+            if (guide is not null)
+            {
+                await LoadOrBuildMatchesAsync(sequence, playlistId, guide, items, cancellationToken);
+                if (sequence != _epgSequence)
+                {
+                    return;
+                }
             }
 
             DateTimeOffset now = _timeProvider.GetUtcNow();
-            foreach (ChannelItemViewModel item in _allChannels)
+            for (int i = 0; i < items.Count; i++)
             {
-                ApplyEpgToItem(item, now);
+                if (sequence != _epgSequence)
+                {
+                    return;
+                }
+
+                ApplyEpgToItem(items[i], guide, now);
+                if (i % 1000 == 999)
+                {
+                    await Task.Yield();
+                }
             }
 
-            if (_epgGuide is null)
+            if (guide is null)
             {
                 _logService.LogInfo("EPG", "Sin guía EPG para la lista.");
             }
             else
             {
-                int withProgramme = _allChannels.Count(item => item.HasEpgProgramme);
-                _logService.LogInfo("EPG", $"EPG aplicada: {withProgramme} de {_allChannels.Count} canales con programa en emisión.");
+                int withProgramme = items.Count(item => item.HasEpgProgramme);
+                _logService.LogInfo("EPG", $"EPG aplicada: {withProgramme} de {items.Count} canales con programa en emisión.");
             }
 
-            await WriteEpgDiagnosticsAsync(cancellationToken);
+            _logService.LogInfo("Tiempos", $"EPG en segundo plano terminada en {ElapsedMilliseconds(epgStarted)} ms.");
+            await WriteEpgDiagnosticsAsync(items, guide, epgUrl, cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             LogEpgFailed(ex);
             _logService.LogWarning("EPG", "No se pudo aplicar la EPG a la lista.", ex);
-            foreach (ChannelItemViewModel item in _allChannels)
+            for (int i = 0; i < items.Count; i++)
             {
-                item.EpgStatusText = "Sin EPG — configúrala en Ajustes.";
-                item.ShowEpgStatus = true;
+                if (sequence != _epgSequence)
+                {
+                    return;
+                }
+
+                items[i].EpgStatusText = "Sin EPG — configúrala en Ajustes.";
+                items[i].ShowEpgStatus = true;
+                if (i % 1000 == 999)
+                {
+                    await Task.Yield();
+                }
             }
         }
     }
@@ -650,11 +833,18 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // Registro de diagnóstico del matching EPG: se reescribe en cada
     // enriquecimiento de la lista. Nunca rompe la carga: si escribir el
     // fichero falla, solo queda registrado en los logs.
-    private async Task WriteEpgDiagnosticsAsync(CancellationToken cancellationToken)
+    private async Task WriteEpgDiagnosticsAsync(
+        List<ChannelItemViewModel> items,
+        EpgGuide? guide,
+        string? epgUrl,
+        CancellationToken cancellationToken)
     {
         try
         {
-            string report = BuildEpgDiagnosticsReport();
+            // El informe recorre todos los canales (pauta 59): cálculo
+            // CPU puro fuera del hilo de UI, como el refiltro, sobre la
+            // copia de canales y la guía de este enriquecimiento.
+            string report = await Task.Run(() => BuildEpgDiagnosticsReport(items, guide, epgUrl));
             await _epgDiagnosticsStore.SaveAsync(report, cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -667,20 +857,20 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // no programa en emisión ahora mismo); "sin match", los que no casan
     // con ninguno. Solo se guarda el host de la URL de la EPG, nunca la
     // query ni el userinfo.
-    private string BuildEpgDiagnosticsReport()
+    private string BuildEpgDiagnosticsReport(List<ChannelItemViewModel> items, EpgGuide? guide, string? epgUrl)
     {
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        string epgHost = Uri.TryCreate(_lastEpgUrl, UriKind.Absolute, out Uri? epgUri) ? epgUri.Host : "-";
-        int epgChannelCount = _epgGuide?.ProgrammesByChannel.Count ?? 0;
-        string loadedAt = _epgGuide is null
+        string epgHost = Uri.TryCreate(epgUrl, UriKind.Absolute, out Uri? epgUri) ? epgUri.Host : "-";
+        int epgChannelCount = guide?.ProgrammesByChannel.Count ?? 0;
+        string loadedAt = guide is null
             ? "sin cargar"
-            : _epgGuide.LoadedAt.ToString("yyyy-MM-dd HH:mm:ss UTC", CultureInfo.InvariantCulture);
+            : guide.LoadedAt.ToString("yyyy-MM-dd HH:mm:ss UTC", CultureInfo.InvariantCulture);
         var matched = new List<(Channel Channel, string EpgChannelId)>();
         var unmatched = new List<Channel>();
         var conflicts = new List<(Channel Channel, string TvgIdChannelId, string TitleChannelId)>();
-        foreach (Channel channel in _allChannels.Select(item => item.Channel))
+        foreach (Channel channel in items.Select(item => item.Channel))
         {
-            string? epgChannelId = _epgGuide is null ? null : FindEpgChannelId(_epgGuide, channel);
+            string? epgChannelId = guide is null ? null : FindEpgChannelId(guide, channel);
             if (epgChannelId is null)
             {
                 unmatched.Add(channel);
@@ -690,8 +880,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 matched.Add((channel, epgChannelId));
             }
 
-            if (_epgGuide is not null
-                && FindTvgIdConflict(_epgGuide, channel) is { } conflict)
+            if (guide is not null
+                && FindTvgIdConflict(guide, channel) is { } conflict)
             {
                 conflicts.Add((channel, conflict.TvgIdChannelId, conflict.TitleChannelId));
             }
@@ -703,7 +893,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         report.Append("EPG host: ").AppendLine(epgHost);
         report.Append("Guía cargada: ").AppendLine(loadedAt);
         report.Append("Canales con EPG: ").AppendLine(epgChannelCount.ToString(CultureInfo.InvariantCulture));
-        report.Append("Canales de la lista: ").AppendLine(_allChannels.Count.ToString(CultureInfo.InvariantCulture));
+        report.Append("Canales de la lista: ").AppendLine(items.Count.ToString(CultureInfo.InvariantCulture));
         report.Append("Con match: ").AppendLine(matched.Count.ToString(CultureInfo.InvariantCulture));
         report.Append("Sin match: ").AppendLine(unmatched.Count.ToString(CultureInfo.InvariantCulture));
         report.Append("Conflictos tvg-id vs título: ").AppendLine(conflicts.Count.ToString(CultureInfo.InvariantCulture));
@@ -736,15 +926,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     // Refresco automático por periodicidad: si la guía guardada es más
     // antigua que el intervalo configurado en Ajustes (24 h por defecto),
-    // se descarga de nuevo al cargar la lista. Si el refresco falla, se
-    // sigue con la guía guardada.
-    private async Task RefreshEpgIfExpiredAsync(CancellationToken cancellationToken)
+    // se descarga de nuevo. En segundo plano (pauta 58): la descarga ya
+    // no bloquea la entrada a la app. Si el refresco falla, se sigue
+    // con la guía guardada.
+    private async Task<EpgGuide> RefreshEpgIfExpiredAsync(EpgGuide guide, CancellationToken cancellationToken)
     {
-        if (_epgGuide is null)
-        {
-            return;
-        }
-
         int intervalHours = await _appSettingsStore.GetEpgRefreshIntervalHoursAsync(cancellationToken);
         if (intervalHours <= 0)
         {
@@ -752,59 +938,75 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
 
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        if (_epgGuide.LoadedAt.AddHours(intervalHours) > now)
+        if (guide.LoadedAt.AddHours(intervalHours) > now)
         {
-            return;
+            return guide;
         }
 
         Result<EpgGuide> refreshed = await _epgService.RefreshAsync(cancellationToken);
         if (refreshed is { IsSuccess: true, Value: not null })
         {
-            _epgGuide = refreshed.Value;
+            return refreshed.Value;
         }
-        else
-        {
-            LogEpgRefreshFailed(refreshed.DomainError?.Message ?? "The EPG could not be refreshed.");
-        }
+
+        LogEpgRefreshFailed(refreshed.DomainError?.Message ?? "The EPG could not be refreshed.");
+        return guide;
     }
 
     // Matching persistido: si hay un matching guardado para esta lista y
     // esta guía, se usa tal cual; si cambia la lista o la EPG, se
-    // regenera con el matching directo + slug y se guarda en local.
-    private async Task LoadOrBuildMatchesAsync(string playlistId, CancellationToken cancellationToken)
+    // regenera con el matching directo + slug y se guarda en local. La
+    // regeneración recorre todos los canales: CPU puro fuera del hilo
+    // de UI (pauta 58), sobre la copia de este enriquecimiento.
+    private async Task LoadOrBuildMatchesAsync(
+        int sequence,
+        string playlistId,
+        EpgGuide guide,
+        List<ChannelItemViewModel> items,
+        CancellationToken cancellationToken)
     {
-        if (_epgGuide is null)
-        {
-            return;
-        }
-
         EpgMatchSet? saved = await _epgMatchStore.GetAsync(cancellationToken);
-        if (saved is not null && saved.PlaylistId == playlistId && saved.EpgLoadedAt == _epgGuide.LoadedAt)
+        if (saved is not null && saved.PlaylistId == playlistId && saved.EpgLoadedAt == guide.LoadedAt)
         {
-            _epgMatches = saved.Matches.ToDictionary(
-                match => match.StreamUrl,
-                match => match.EpgChannelId,
-                StringComparer.Ordinal);
-            _epgMatchesLoadedAt = _epgGuide.LoadedAt;
+            if (sequence == _epgSequence)
+            {
+                _epgMatches = saved.Matches.ToDictionary(
+                    match => match.StreamUrl,
+                    match => match.EpgChannelId,
+                    StringComparer.Ordinal);
+                _epgMatchesLoadedAt = guide.LoadedAt;
+            }
+
             return;
         }
 
-        var matches = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (Channel channel in _allChannels.Select(item => item.Channel))
-        {
-            string? epgChannelId = FindEpgChannelId(_epgGuide, channel);
-            if (epgChannelId is not null)
+        Dictionary<string, string> matches = await Task.Run(
+            () =>
             {
-                matches[channel.StreamUrl.AbsoluteUri] = epgChannelId;
-            }
+                var built = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (Channel channel in items.Select(item => item.Channel))
+                {
+                    string? epgChannelId = FindEpgChannelId(guide, channel);
+                    if (epgChannelId is not null)
+                    {
+                        built[channel.StreamUrl.AbsoluteUri] = epgChannelId;
+                    }
+                }
+
+                return built;
+            },
+            cancellationToken);
+        if (sequence != _epgSequence)
+        {
+            return;
         }
 
         _epgMatches = matches;
-        _epgMatchesLoadedAt = _epgGuide.LoadedAt;
+        _epgMatchesLoadedAt = guide.LoadedAt;
         await _epgMatchStore.SaveAsync(
             new EpgMatchSet(
                 playlistId,
-                _epgGuide.LoadedAt,
+                guide.LoadedAt,
                 matches.Select(pair => new EpgChannelMatch(pair.Key, pair.Value)).ToList()),
             cancellationToken);
     }
@@ -826,9 +1028,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
         return FindProgrammes(guide, channel);
     }
 
-    private void ApplyEpgToItem(ChannelItemViewModel item, DateTimeOffset now)
+    private void ApplyEpgToItem(ChannelItemViewModel item, EpgGuide? guide, DateTimeOffset now)
     {
-        if (_epgGuide is null)
+        if (guide is null)
         {
             item.CurrentProgrammeTitle = null;
             item.EpgProgress = 0;
@@ -839,7 +1041,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             return;
         }
 
-        EpgProgramme? programme = FindCurrentProgramme(item);
+        EpgProgramme? programme = FindCurrentProgramme(item, guide, now);
         if (programme is null)
         {
             item.CurrentProgrammeTitle = null;
@@ -862,15 +1064,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
         item.CurrentProgrammeDescription = programme.Description;
     }
 
-    private EpgProgramme? FindCurrentProgramme(ChannelItemViewModel item)
+    private EpgProgramme? FindCurrentProgramme(ChannelItemViewModel item, EpgGuide guide, DateTimeOffset now)
     {
-        if (_epgGuide is null)
-        {
-            return null;
-        }
-
-        IReadOnlyList<EpgProgramme> programmes = FindProgrammesFor(_epgGuide, item.Channel);
-        return programmes.FirstOrDefault(programme => programme.IsLiveAt(_timeProvider.GetUtcNow()));
+        IReadOnlyList<EpgProgramme> programmes = FindProgrammesFor(guide, item.Channel);
+        return programmes.FirstOrDefault(programme => programme.IsLiveAt(now));
     }
 
     // Matching canal ↔ EPG, compartido con la Guía: primero por tvg-id
@@ -1201,6 +1398,13 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // conserva para reanudarlo al volver a Inicio.
     public void PauseInline() => _playbackCoordinator.Pause(PlaybackTarget.Inline);
 
+    // Los controles nativos del reproductor en línea han cambiado su
+    // playWhenReady (pauta 55): se sincroniza el coordinador, que era
+    // el que no se enteraba de la pausa/play de los botones del
+    // PlayerView y acababa desincronizado del ExoPlayer real.
+    public void ReportInlineNativePlaybackState(bool playWhenReady) =>
+        _playbackCoordinator.ReportNativePlaybackState(PlaybackTarget.Inline, playWhenReady);
+
     // Reanudación del ciclo de vida (HomePage.OnAppearing): devuelve true
     // cuando hay un canal que reanudar, para que la página llame a Play()
     // sobre el reproductor en línea.
@@ -1238,6 +1442,13 @@ public sealed partial class ChannelsViewModel : ObservableObject
             ErrorMessage = null;
         }
 
+        // El estado se aplica al reproductor nativo antes que la fuente
+        // (pauta 55): al pausar o al tomar el relevo pantalla completa,
+        // InlineIsPlaying=false pausa el ExoPlayer en línea en el acto;
+        // al reproducir, true lo arranca cuando la fuente se asigne.
+        InlineIsPlaying = _playbackCoordinator.IsPlaying
+            && _playbackCoordinator.ActiveTarget == PlaybackTarget.Inline;
+
         if (_playbackCoordinator.ActiveTarget != PlaybackTarget.Inline)
         {
             InlineSource = null;
@@ -1248,6 +1459,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
         if (!_playbackCoordinator.IsPlaying)
         {
+            // En pausa se conserva la fuente para reanudar desde la
+            // posición; el sonido ya lo ha parado InlineIsPlaying=false.
             return;
         }
 
@@ -1275,54 +1488,149 @@ public sealed partial class ChannelsViewModel : ObservableObject
     {
         cancellationToken.ThrowIfCancellationRequested();
         SelectedGroupName = groupName;
-        await Task.CompletedTask;
+        await WaitForPendingFilterAsync();
     }
 
+    // Spinner con contador (pauta 59): ver _busyCount. BeginBusy se
+    // llama en el hilo de UI antes de cederlo, para que el overlay se
+    // pinte antes del trabajo pesado.
+    private void BeginBusy()
+    {
+        _busyCount++;
+        IsBusy = true;
+    }
+
+    private void EndBusy()
+    {
+        _busyCount = Math.Max(0, _busyCount - 1);
+        IsBusy = _busyCount > 0;
+    }
+
+    // Espera a que el último refiltro lanzado haya aplicado su
+    // resultado (pauta 59). Público para que los tests puedan esperar
+    // el nuevo contrato asíncrono tras cambiar grupo o búsqueda, igual
+    // que ApplyFilterAsync en SeriesListViewModel.
+    public Task WhenFilterAppliedAsync() => WaitForPendingFilterAsync();
+
+    private async Task WaitForPendingFilterAsync()
+    {
+        Task pending;
+        do
+        {
+            pending = _pendingFilterTask;
+            await pending;
+        }
+        while (!ReferenceEquals(pending, _pendingFilterTask));
+    }
+
+    // Lanza el refiltro sin esperar (cambios de propiedad, que no
+    // pueden await): el fallo queda registrado por SafeFireAndForget y
+    // la tarea queda en _pendingFilterTask para quien sí puede esperar
+    // (entrada en sección, carga de la lista, tests).
+    private void ScheduleApplyFilter(FilterApplyMode mode) =>
+        _ = SafeFireAndForget.RunAsync(ApplyFilterAsync(mode), _logger);
+
     // Aplica el filtro a la lista cacheada en memoria, sin volver a
-    // descargar ni parsear nada. Si la firma del filtro no ha cambiado
-    // desde la última aplicación, no reconstruye VisibleChannels.
+    // descargar ni parsear nada (pauta 59). Antes era síncrono: con la
+    // lista real (casi 20.000 entradas) el refiltro bloqueaba el hilo
+    // de UI, IsBusy se activaba pero el overlay nunca llegaba a
+    // pintarse y la UI no respondía sin informar de que cargaba.
+    // Ahora IsBusy se activa en el acto, se cede el hilo para que el
+    // spinner se pinte, el cálculo (filtrar + agrupar) corre fuera del
+    // hilo de UI con Task.Run solo para el cálculo CPU puro sobre una
+    // copia de la lista, y el resultado se aplica a VisibleChannels al
+    // volver al hilo de UI. Si llega otro cambio mientras se calcula,
+    // el resultado viejo se descarta por número de secuencia. Si la
+    // firma del filtro no ha cambiado desde la última aplicación y no
+    // hay refiltro en curso, no reconstruye VisibleChannels.
     [RelayCommand]
-    private void ApplyFilter() => RebuildVisibleChannels(FilterApplyMode.SkipIfUnchanged);
+    private Task ApplyFilterAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ApplyFilterAsync(FilterApplyMode.SkipIfUnchanged);
+    }
 
-    private void ApplyFilterForced() => RebuildVisibleChannels(FilterApplyMode.Force);
-
-    private void RebuildVisibleChannels(FilterApplyMode mode)
+    private Task ApplyFilterAsync(FilterApplyMode mode)
     {
         if (_suppressFilterApply)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         FilterSignature signature = BuildFilterSignature();
-        if (mode == FilterApplyMode.SkipIfUnchanged && signature == _lastAppliedSignature)
+        if (mode == FilterApplyMode.SkipIfUnchanged
+            && signature == _lastAppliedSignature
+            && _pendingFilterTask.IsCompleted)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        // IsBusy se mantiene activo mientras se reconstruye la lista
-        // visible, para que se vean los spinners; si ya estaba activo
-        // (carga de la lista en curso), se deja como estaba.
-        bool wasBusy = IsBusy;
-        IsBusy = true;
+        int sequence = ++_filterSequence;
+        var snapshot = new FilterSnapshot(signature, _allChannels.ToList());
+        BeginBusy();
+        Task task = RebuildVisibleChannelsAsync(sequence, snapshot);
+        _pendingFilterTask = task;
+        return task;
+    }
+
+    private async Task RebuildVisibleChannelsAsync(int sequence, FilterSnapshot snapshot)
+    {
         try
         {
-            _filteredItems = BuildFilteredItems();
-            _lastAppliedSignature = signature;
-            _visibleItemCount = Math.Min(VisiblePageSize, _filteredItems.Count);
-            VisibleChannels.Clear();
-            foreach (ChannelItemViewModel item in _filteredItems.Take(_visibleItemCount))
+            // Cede el hilo de UI con IsBusy ya activo para que el
+            // overlay se pinte antes del cálculo (pauta 59).
+            await Task.Yield();
+            FilterResult result = await Task.Run(() => BuildFilteredItems(snapshot));
+            if (sequence != _filterSequence)
             {
-                VisibleChannels.Add(item);
+                // Otro cambio de filtro ha llegado mientras se
+                // calculaba: este resultado ya no es el pedido.
+                return;
             }
+
+            ApplyFilterResult(snapshot.Signature, result);
         }
         finally
         {
-            if (!wasBusy)
-            {
-                IsBusy = false;
-            }
+            EndBusy();
         }
     }
+
+    // Aplica el resultado del refiltro en el hilo de UI: variantes de
+    // cada representante, lista cacheada y primera página visible.
+    private void ApplyFilterResult(FilterSignature signature, FilterResult result)
+    {
+        ApplyVariantAssignments(result);
+        _filteredItems = result.Representatives;
+        _lastAppliedSignature = signature;
+        _visibleItemCount = Math.Min(VisiblePageSize, _filteredItems.Count);
+        VisibleChannels.Clear();
+        foreach (ChannelItemViewModel item in _filteredItems.Take(_visibleItemCount))
+        {
+            VisibleChannels.Add(item);
+        }
+    }
+
+    private static void ApplyVariantAssignments(FilterResult result)
+    {
+        foreach ((ChannelItemViewModel item, IReadOnlyList<ChannelItemViewModel>? variants) in result.VariantAssignments)
+        {
+            item.Variants = variants;
+        }
+    }
+
+    // Copia de la lista y firma del filtro en el momento del cambio:
+    // el cálculo fuera del hilo de UI trabaja sobre la copia y no toca
+    // ni la lista viva ni las propiedades del ViewModel.
+    private sealed record FilterSnapshot(FilterSignature Signature, List<ChannelItemViewModel> Items);
+
+    // Resultado del cálculo de filtrado/agrupación: representantes en
+    // orden y qué Variants lleva cada elemento. Las asignaciones se
+    // aplican en el hilo de UI (ApplyVariantAssignments), no durante
+    // el cálculo, para no mutar los items desde otro hilo.
+    private sealed record FilterResult(
+        List<ChannelItemViewModel> Representatives,
+        List<(ChannelItemViewModel Item, IReadOnlyList<ChannelItemViewModel>? Variants)> VariantAssignments);
 
     // Firma de todo lo que determina la lista visible: el filtro, los
     // ajustes de visualización y la versión de la lista cargada.
@@ -1339,51 +1647,54 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     // Lista completa filtrada (y agrupada, si aplica): queda cacheada en
     // memoria y VisibleChannels solo muestra sus primeras páginas.
-    private List<ChannelItemViewModel> BuildFilteredItems()
+    // Cálculo CPU puro sobre la copia: corre fuera del hilo de UI
+    // (pauta 59) y no muta ningún item.
+    private static FilterResult BuildFilteredItems(FilterSnapshot snapshot)
     {
-        IEnumerable<ChannelItemViewModel> query = _allChannels;
+        FilterSignature signature = snapshot.Signature;
+        IEnumerable<ChannelItemViewModel> query = snapshot.Items;
 
-        if (FilterKind is not null)
+        if (signature.FilterKind is not null)
         {
-            query = query.Where(item => item.Channel.Kind == FilterKind.Value);
+            query = query.Where(item => item.Channel.Kind == signature.FilterKind.Value);
         }
 
-        if (ShowFavouritesOnly)
+        if (signature.ShowFavouritesOnly)
         {
             query = query.Where(item => item.IsFavourite);
-            if (FavouriteKind is not null)
+            if (signature.FavouriteKind is not null)
             {
-                query = query.Where(item => item.Channel.Kind == FavouriteKind.Value);
+                query = query.Where(item => item.Channel.Kind == signature.FavouriteKind.Value);
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(SelectedGroup))
+        if (!string.IsNullOrWhiteSpace(signature.SelectedGroup))
         {
-            query = query.Where(item => item.Group == SelectedGroup);
+            query = query.Where(item => item.Group == signature.SelectedGroup);
         }
 
-        if (!string.IsNullOrWhiteSpace(SearchText))
+        if (!string.IsNullOrWhiteSpace(signature.SearchText))
         {
-            query = query.Where(item => item.Title.Contains(SearchText, StringComparison.OrdinalIgnoreCase));
+            query = query.Where(item => item.Title.Contains(signature.SearchText, StringComparison.OrdinalIgnoreCase));
         }
 
-        if (_hideSeparators)
+        if (signature.HideSeparators)
         {
             query = query.Where(item => !ChannelSeparators.IsSeparator(item.Title));
         }
 
-        if (_hideAdultContent)
+        if (signature.HideAdultContent)
         {
             query = query.Where(item => !AdultContentFilter.IsAdultGroup(item.Group));
         }
 
         var filtered = query.ToList();
-        return _groupChannels ? GroupItems(filtered) : UngroupItems(filtered);
+        return signature.GroupChannels ? GroupItemsResult(filtered) : UngroupItemsResult(filtered);
     }
 
     // Un elemento por grupo de canales repetidos: el representante es la
     // primera variante y guarda todas las variantes para el popup.
-    private static List<ChannelItemViewModel> GroupItems(List<ChannelItemViewModel> items)
+    private static FilterResult GroupItemsResult(List<ChannelItemViewModel> items)
     {
         var groups = new Dictionary<string, List<ChannelItemViewModel>>(StringComparer.Ordinal);
         var order = new List<string>();
@@ -1401,32 +1712,34 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
 
         var representatives = new List<ChannelItemViewModel>(order.Count);
+        var assignments = new List<(ChannelItemViewModel, IReadOnlyList<ChannelItemViewModel>?)>(items.Count);
         foreach (string key in order)
         {
             List<ChannelItemViewModel> group = groups[key];
             ChannelItemViewModel representative = group[0];
-            representative.Variants = group.Count > 1 ? group : null;
+            assignments.Add((representative, group.Count > 1 ? group : null));
             for (int i = 1; i < group.Count; i++)
             {
-                group[i].Variants = null;
+                assignments.Add((group[i], null));
             }
 
             representatives.Add(representative);
         }
 
-        return representatives;
+        return new FilterResult(representatives, assignments);
     }
 
     // Sin agrupación, todos los canales sueltos y sin variantes
     // pendientes de una agrupación anterior.
-    private static List<ChannelItemViewModel> UngroupItems(List<ChannelItemViewModel> items)
+    private static FilterResult UngroupItemsResult(List<ChannelItemViewModel> items)
     {
+        var assignments = new List<(ChannelItemViewModel, IReadOnlyList<ChannelItemViewModel>?)>(items.Count);
         foreach (ChannelItemViewModel item in items)
         {
-            item.Variants = null;
+            assignments.Add((item, null));
         }
 
-        return items;
+        return new FilterResult(items, assignments);
     }
 
     // Siguiente página de 20 elementos al hacer scroll (CollectionView:
@@ -1476,11 +1789,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 SelectedGroupName = AllGroupsLabel;
             }
 
-            ApplyFilterForced();
+            await ApplyFilterAsync(FilterApplyMode.Force);
         }
         else
         {
-            ApplyFilter();
+            await ApplyFilterAsync(FilterApplyMode.SkipIfUnchanged);
         }
 
         return changed;
@@ -1555,7 +1868,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
             if (ShowFavouritesOnly)
             {
-                ApplyFilterForced();
+                await ApplyFilterAsync(FilterApplyMode.Force);
             }
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -1663,7 +1976,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
     }
 
-    partial void OnSearchTextChanged(string value) => ApplyFilter();
+    partial void OnSearchTextChanged(string value) => ScheduleApplyFilter(FilterApplyMode.SkipIfUnchanged);
 
     partial void OnSelectedChannelChanged(ChannelItemViewModel? value)
     {
@@ -1701,7 +2014,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             SelectedGroupName = name;
         }
 
-        ApplyFilter();
+        ScheduleApplyFilter(FilterApplyMode.SkipIfUnchanged);
     }
 
     partial void OnSelectedGroupNameChanged(string value)
@@ -1713,11 +2026,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
     }
 
-    partial void OnShowFavouritesOnlyChanged(bool value) => ApplyFilter();
+    partial void OnShowFavouritesOnlyChanged(bool value) => ScheduleApplyFilter(FilterApplyMode.SkipIfUnchanged);
 
-    partial void OnFilterKindChanged(ContentKind? value) => ApplyFilter();
+    partial void OnFilterKindChanged(ContentKind? value) => ScheduleApplyFilter(FilterApplyMode.SkipIfUnchanged);
 
-    partial void OnFavouriteKindChanged(ContentKind? value) => ApplyFilter();
+    partial void OnFavouriteKindChanged(ContentKind? value) => ScheduleApplyFilter(FilterApplyMode.SkipIfUnchanged);
 
     partial void OnInlineChannelChanged(ChannelItemViewModel? value)
     {

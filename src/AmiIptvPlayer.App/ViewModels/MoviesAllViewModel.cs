@@ -23,6 +23,19 @@ public sealed partial class MoviesAllViewModel : ObservableObject
     private List<ChannelItemViewModel> _filteredMovies = [];
     private int _visibleMovieCount;
 
+    // Refiltro asíncrono (pauta 59): número de secuencia del último
+    // refiltro lanzado, su tarea y contador del spinner, igual que en
+    // ChannelsViewModel. Sin secuencia, dos refiltros concurrentes (el
+    // del cambio de grupo/búsqueda y otro lanzado justo después, o dos
+    // cambios rápidos) se calculaban a la vez fuera del hilo de UI y
+    // aplicaban su resultado en cualquier orden mutando VisibleMovies
+    // a la vez: la lista quedaba con el grupo anterior, duplicada o a
+    // medias (el flake de Should_OrderMoviesAlphabetically_When_
+    // FilteredByGroup). Ahora solo aplica el último lanzado.
+    private int _filterSequence;
+    private Task _pendingFilterTask = Task.CompletedTask;
+    private int _busyCount;
+
     public MoviesAllViewModel(ChannelsViewModel channelsViewModel, ILogger<MoviesAllViewModel> logger)
     {
         ArgumentNullException.ThrowIfNull(channelsViewModel);
@@ -64,7 +77,7 @@ public sealed partial class MoviesAllViewModel : ObservableObject
     // una cesión.
     public async Task EnterAsync(CancellationToken cancellationToken = default)
     {
-        IsBusy = true;
+        BeginBusy();
         ErrorMessage = null;
         try
         {
@@ -80,7 +93,7 @@ public sealed partial class MoviesAllViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            EndBusy();
         }
     }
 
@@ -126,52 +139,108 @@ public sealed partial class MoviesAllViewModel : ObservableObject
         }
     }
 
-    // Reaplica el filtro con spinner: se activa y se cede una vez para
-    // que se pinte antes del trabajo pesado (ordenar todas las
-    // películas), también al cambiar de grupo o de búsqueda (pauta 31).
-    // Público para que los tests puedan esperar a que termine el
-    // filtrado lanzado desde los cambios de propiedad.
-    public async Task ApplyMovieFilterAsync(CancellationToken cancellationToken = default)
+    // Reaplica el filtro con spinner: se activa en el acto y el
+    // cálculo corre fuera del hilo de UI (pauta 59). Público para que
+    // los tests puedan esperar a que termine el filtrado lanzado desde
+    // los cambios de propiedad; también está
+    // WhenMovieFilterAppliedAsync para esperar el último lanzado sin
+    // lanzar otro. Cada llamada captura grupo/búsqueda en el momento
+    // del cambio y lleva su número de secuencia: si llega otro cambio
+    // mientras se calcula, el resultado viejo se descarta.
+    public Task ApplyMovieFilterAsync(CancellationToken cancellationToken = default)
     {
-        IsBusy = true;
+        cancellationToken.ThrowIfCancellationRequested();
+        var snapshot = new MovieFilterSnapshot(
+            SelectedMovieGroupName == ChannelsViewModel.AllGroupsLabel ? null : SelectedMovieGroupName,
+            SearchText,
+            _channelsViewModel.HideAdultContent);
+        int sequence = ++_filterSequence;
+        BeginBusy();
+        Task task = ApplyMovieFilterCoreAsync(sequence, snapshot);
+        _pendingFilterTask = task;
+        return task;
+    }
+
+    // Espera a que el último refiltro lanzado haya aplicado su
+    // resultado, igual que WhenFilterAppliedAsync en ChannelsViewModel.
+    public async Task WhenMovieFilterAppliedAsync()
+    {
+        Task pending;
+        do
+        {
+            pending = _pendingFilterTask;
+            await pending;
+        }
+        while (!ReferenceEquals(pending, _pendingFilterTask));
+    }
+
+    // Pauta 59: ordenar todas las películas corre fuera del hilo de
+    // UI (Task.Run solo para el cálculo CPU puro) y el resultado se
+    // aplica a la colección observable al volver; antes bloqueaba el
+    // hilo tras el Yield y el spinner quedaba congelado.
+    private async Task ApplyMovieFilterCoreAsync(int sequence, MovieFilterSnapshot snapshot)
+    {
         try
         {
             await Task.Yield();
-            ApplyMovieFilter();
+            List<ChannelItemViewModel> filtered = await Task.Run(() =>
+            {
+                IEnumerable<ChannelItemViewModel> query = _channelsViewModel.GetMoviesSorted(snapshot.Group);
+                if (!string.IsNullOrWhiteSpace(snapshot.SearchText))
+                {
+                    query = query.Where(item => item.Title.Contains(snapshot.SearchText, StringComparison.OrdinalIgnoreCase));
+                }
+
+                // Con el filtro de adultos activado, las películas de
+                // grupos de adultos no aparecen en la lista (pauta 40).
+                if (snapshot.HideAdultContent)
+                {
+                    query = query.Where(item => !AdultContentFilter.IsAdultGroup(item.Group));
+                }
+
+                return query.ToList();
+            });
+            if (sequence != _filterSequence)
+            {
+                // Otro cambio de grupo/búsqueda ha llegado mientras se
+                // calculaba: este resultado ya no es el pedido.
+                return;
+            }
+
+            _filteredMovies = filtered;
+            _visibleMovieCount = Math.Min(ChannelsViewModel.VisiblePageSize, _filteredMovies.Count);
+            VisibleMovies.Clear();
+            foreach (ChannelItemViewModel item in _filteredMovies.Take(_visibleMovieCount))
+            {
+                VisibleMovies.Add(item);
+            }
+
+            HasNoMovies = _filteredMovies.Count == 0;
         }
         finally
         {
-            IsBusy = false;
+            EndBusy();
         }
     }
 
-    private void ApplyMovieFilter()
+    // Grupo, búsqueda y filtro de adultos en el momento del cambio: el
+    // cálculo fuera del hilo de UI trabaja sobre esta copia y no lee
+    // propiedades que pueden cambiar mientras calcula.
+    private sealed record MovieFilterSnapshot(string? Group, string SearchText, bool HideAdultContent);
+
+    // Spinner con contador, como en ChannelsViewModel: la entrada en
+    // la vista y un refiltro pueden solaparse y el overlay solo se
+    // baja cuando termina el último.
+    private void BeginBusy()
     {
-        string? group = SelectedMovieGroupName == ChannelsViewModel.AllGroupsLabel
-            ? null
-            : SelectedMovieGroupName;
-        IEnumerable<ChannelItemViewModel> query = _channelsViewModel.GetMoviesSorted(group);
-        if (!string.IsNullOrWhiteSpace(SearchText))
-        {
-            query = query.Where(item => item.Title.Contains(SearchText, StringComparison.OrdinalIgnoreCase));
-        }
+        _busyCount++;
+        IsBusy = true;
+    }
 
-        // Con el filtro de adultos activado, las películas de grupos de
-        // adultos no aparecen en la lista (pauta 40).
-        if (_channelsViewModel.HideAdultContent)
-        {
-            query = query.Where(item => !AdultContentFilter.IsAdultGroup(item.Group));
-        }
-
-        _filteredMovies = query.ToList();
-        _visibleMovieCount = Math.Min(ChannelsViewModel.VisiblePageSize, _filteredMovies.Count);
-        VisibleMovies.Clear();
-        foreach (ChannelItemViewModel item in _filteredMovies.Take(_visibleMovieCount))
-        {
-            VisibleMovies.Add(item);
-        }
-
-        HasNoMovies = _filteredMovies.Count == 0;
+    private void EndBusy()
+    {
+        _busyCount = Math.Max(0, _busyCount - 1);
+        IsBusy = _busyCount > 0;
     }
 
     partial void OnSelectedMovieGroupNameChanged(string value) =>

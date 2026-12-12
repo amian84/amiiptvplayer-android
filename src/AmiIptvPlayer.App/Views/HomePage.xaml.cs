@@ -26,6 +26,12 @@ public sealed partial class HomePage : ContentPage
         // mismo mensaje en español y la misma limpieza al abrir bien.
         InlinePlayer.MediaFailed += OnInlineMediaFailed;
         InlinePlayer.MediaOpened += OnInlineMediaOpened;
+        // Pauta 55: los botones play/pausa de los controles nativos
+        // actúan sobre el ExoPlayer sin pasar por el coordinador; este
+        // evento sincroniza el estado único con el reproductor real,
+        // para que la pausa pare el audio y el play no duplique la
+        // reproducción.
+        InlinePlayer.PlayWhenReadyChanged += OnInlinePlayWhenReadyChanged;
     }
 
     // El stream en línea no se pudo cargar o decodificar: mismo mensaje
@@ -41,12 +47,18 @@ public sealed partial class HomePage : ContentPage
     // para que no se quede fijo en pantalla (pauta 37).
     private void OnInlineMediaOpened(object? sender, EventArgs e) => _viewModel.ErrorMessage = null;
 
+    private void OnInlinePlayWhenReadyChanged(object? sender, ExoPlayerPlayWhenReadyChangedEventArgs e) =>
+        _viewModel.ReportInlineNativePlaybackState(e.PlayWhenReady);
+
     protected override void OnAppearing()
     {
         base.OnAppearing();
         // Al volver a Inicio se reanuda el canal que estaba sonando (si lo
         // había); la pausa al salir está en OnDisappearing.
-        if (_viewModel.ResumeInline())
+        // ResumeInline reanuda si estaba en pausa; si el coordinador ya
+        // decía que sonaba pero el nativo estaba parado (desincronía),
+        // InlineIsPlaying lo reafirma con Play() igualmente (pauta 55).
+        if (_viewModel.ResumeInline() || _viewModel.InlineIsPlaying)
         {
             InlinePlayer.Play();
         }

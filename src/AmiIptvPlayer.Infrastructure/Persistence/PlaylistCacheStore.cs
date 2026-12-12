@@ -13,7 +13,11 @@ namespace AmiIptvPlayer.Infrastructure.Persistence;
 // Las opciones son compactas (sin indentar) porque la lista puede tener
 // cientos de miles de canales; el conversor de enums es el mismo que el
 // de JsonFileStore para que el formato sea coherente con el resto de
-// ficheros locales.
+// ficheros locales. Pauta 58: con 165.954 canales el fichero pesa
+// decenas de MB; leerlo como string (UTF-16, el doble de memoria) y
+// deserializarlo en el hilo que llama (el de UI al arrancar) bloqueaba
+// la splash. Ahora se leen los bytes y la (de)serialización, que es
+// CPU puro, corre fuera del hilo de UI con Task.Run.
 public sealed class PlaylistCacheStore : IPlaylistCacheStore
 {
     private static readonly JsonSerializerOptions Options = new()
@@ -39,8 +43,10 @@ public sealed class PlaylistCacheStore : IPlaylistCacheStore
 
         try
         {
-            string json = await File.ReadAllTextAsync(_filePath, cancellationToken);
-            return JsonSerializer.Deserialize<CachedPlaylist>(json, Options);
+            byte[] json = await File.ReadAllBytesAsync(_filePath, cancellationToken);
+            return await Task.Run(
+                () => JsonSerializer.Deserialize<CachedPlaylist>(json, Options),
+                cancellationToken);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -60,8 +66,10 @@ public sealed class PlaylistCacheStore : IPlaylistCacheStore
                 Directory.CreateDirectory(folder);
             }
 
-            string json = JsonSerializer.Serialize(cached, Options);
-            await File.WriteAllTextAsync(_filePath, json, cancellationToken);
+            byte[] json = await Task.Run(
+                () => JsonSerializer.SerializeToUtf8Bytes(cached, Options),
+                cancellationToken);
+            await File.WriteAllBytesAsync(_filePath, json, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

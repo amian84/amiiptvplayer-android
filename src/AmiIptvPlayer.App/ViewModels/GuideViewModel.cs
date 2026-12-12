@@ -32,6 +32,13 @@ public sealed partial class GuideViewModel : ObservableObject
     // MediaElement sonando a la vez. Se libera en finally.
     private bool _navigatingToPlayer;
 
+    // Reconstrucción de la parrilla (pauta 59): secuencia y contador
+    // del spinner, como en ChannelsViewModel. Sin secuencia, dos
+    // cambios de grupo seguidos reconstruían a la vez fuera del hilo
+    // de UI y aplicaban las filas en cualquier orden sobre Rows.
+    private int _buildSequence;
+    private int _busyCount;
+
     public GuideViewModel(
         ChannelsViewModel channelsViewModel,
         IEpgService epgService,
@@ -110,7 +117,7 @@ public sealed partial class GuideViewModel : ObservableObject
     [RelayCommand]
     private async Task LoadAsync(CancellationToken cancellationToken)
     {
-        IsBusy = true;
+        BeginBusy();
         StatusMessage = "Cargando guía…";
         try
         {
@@ -148,7 +155,7 @@ public sealed partial class GuideViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            EndBusy();
         }
     }
 
@@ -175,14 +182,20 @@ public sealed partial class GuideViewModel : ObservableObject
 
     private async Task BuildRowsAsync(CancellationToken cancellationToken)
     {
+        int sequence = ++_buildSequence;
         EpgGuide? guide = await _epgService.GetCachedGuideAsync(cancellationToken);
+        if (sequence != _buildSequence)
+        {
+            return;
+        }
+
         HasEpg = guide is not null;
-        Rows.Clear();
         HasSelection = false;
         SelectedProgramme = null;
         SelectedProgrammeInfo = null;
         if (guide is null)
         {
+            Rows.Clear();
             StatusMessage = "Sin EPG — configúrala en Ajustes.";
             return;
         }
@@ -193,11 +206,59 @@ public sealed partial class GuideViewModel : ObservableObject
         DateTimeOffset windowEnd = now.AddHours(4);
         bool groupChannels = await GetGroupChannelsAsync(cancellationToken);
         bool hideAdultContent = await GetHideAdultContentAsync(cancellationToken);
-        IEnumerable<ChannelItemViewModel> channels = _channelsViewModel.AllChannels
-            .Where(item => item.Channel.Kind is ContentKind.Live);
-        if (SelectedGroupName != ChannelsViewModel.AllGroupsLabel)
+
+        // Pauta 59: construir la parrilla recorre todos los canales en
+        // directo y sus programas; antes bloqueaba el hilo de UI al
+        // entrar en la Guía o cambiar de grupo y el spinner no se
+        // pintaba. El cálculo corre fuera del hilo de UI (Task.Run solo
+        // para el cálculo CPU puro, sobre una copia de la lista) y las
+        // filas se aplican a la colección observable al volver. Quien
+        // llama ya activó IsBusy y cedió el hilo (LoadAsync /
+        // RebuildRowsWithSpinnerAsync).
+        var snapshot = _channelsViewModel.AllChannels.ToList();
+        string selectedGroupName = SelectedGroupName;
+        List<GuideRow> rows = await Task.Run(() => BuildRows(
+            snapshot,
+            guide,
+            selectedGroupName,
+            groupChannels,
+            hideAdultContent,
+            windowStart,
+            windowEnd,
+            now));
+
+        if (sequence != _buildSequence)
         {
-            channels = channels.Where(item => item.Group == SelectedGroupName);
+            return;
+        }
+
+        Rows.Clear();
+        foreach (GuideRow row in rows)
+        {
+            Rows.Add(row);
+        }
+
+        if (Rows.Count == 0)
+        {
+            StatusMessage = "EPG no disponible para estos canales.";
+        }
+    }
+
+    private List<GuideRow> BuildRows(
+        List<ChannelItemViewModel> allChannels,
+        EpgGuide guide,
+        string selectedGroupName,
+        bool groupChannels,
+        bool hideAdultContent,
+        DateTimeOffset windowStart,
+        DateTimeOffset windowEnd,
+        DateTimeOffset now)
+    {
+        IEnumerable<ChannelItemViewModel> channels = allChannels
+            .Where(item => item.Channel.Kind is ContentKind.Live);
+        if (selectedGroupName != ChannelsViewModel.AllGroupsLabel)
+        {
+            channels = channels.Where(item => item.Group == selectedGroupName);
         }
 
         // Con el ajuste activado, los canales de grupos de adultos no
@@ -214,6 +275,7 @@ public sealed partial class GuideViewModel : ObservableObject
             ? GroupItems(channels.ToList())
             : UngroupItems(channels.ToList());
 
+        var rows = new List<GuideRow>();
         foreach (ChannelItemViewModel channel in display)
         {
             var programmes = _channelsViewModel.FindProgrammesFor(guide, channel.Channel)
@@ -231,13 +293,10 @@ public sealed partial class GuideViewModel : ObservableObject
                 Math.Max(60, programme.End.Subtract(programme.Start).TotalMinutes * 3),
                 programme.IsLiveAt(now),
                 SelectProgrammeCommand)).ToList();
-            Rows.Add(new GuideRow(channel, items));
+            rows.Add(new GuideRow(channel, items));
         }
 
-        if (Rows.Count == 0)
-        {
-            StatusMessage = "EPG no disponible para estos canales.";
-        }
+        return rows;
     }
 
     // Agrupar los canales repetidos (Ajustes, por defecto true). Sin
@@ -397,7 +456,7 @@ public sealed partial class GuideViewModel : ObservableObject
     // se filtraban los canales y sus programas.
     private async Task RebuildRowsWithSpinnerAsync(CancellationToken cancellationToken)
     {
-        IsBusy = true;
+        BeginBusy();
         try
         {
             // Cede una vez para que el spinner se pinte antes del trabajo
@@ -407,8 +466,22 @@ public sealed partial class GuideViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            EndBusy();
         }
+    }
+
+    // Spinner con contador, como en ChannelsViewModel: la carga y una
+    // reconstrucción por cambio de grupo pueden solaparse.
+    private void BeginBusy()
+    {
+        _busyCount++;
+        IsBusy = true;
+    }
+
+    private void EndBusy()
+    {
+        _busyCount = Math.Max(0, _busyCount - 1);
+        IsBusy = _busyCount > 0;
     }
 
     partial void OnSelectedGroupNameChanged(string value)

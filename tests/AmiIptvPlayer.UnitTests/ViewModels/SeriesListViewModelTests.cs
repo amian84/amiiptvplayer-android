@@ -90,13 +90,13 @@ public sealed class SeriesListViewModelTests
         await viewModel.EnterAsync(TestContext.Current.CancellationToken);
 
         viewModel.SelectedSeriesGroupName = "Series";
-        await viewModel.ApplyFilterAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenSeriesFilterAppliedAsync();
 
         viewModel.FilteredSeriesGroups.Select(series => series.Title)
             .Should().ContainInOrder("Beta", "Zeta");
 
         viewModel.SelectedSeriesGroupName = "Comedia";
-        await viewModel.ApplyFilterAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenSeriesFilterAppliedAsync();
 
         viewModel.FilteredSeriesGroups.Select(series => series.Title)
             .Should().ContainSingle(title => title == "Alfa");
@@ -109,7 +109,7 @@ public sealed class SeriesListViewModelTests
         await viewModel.EnterAsync(TestContext.Current.CancellationToken);
 
         viewModel.SearchText = "ta";
-        await viewModel.ApplyFilterAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenSeriesFilterAppliedAsync();
 
         // "ta" casa con Beta y Zeta, no con Alfa.
         viewModel.FilteredSeriesGroups.Select(series => series.Title)
@@ -124,14 +124,14 @@ public sealed class SeriesListViewModelTests
 
         viewModel.SelectedSeriesGroupName = "Series";
         viewModel.SearchText = "alfa";
-        await viewModel.ApplyFilterAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenSeriesFilterAppliedAsync();
 
         // "Alfa" es del grupo "Comedia": dentro de "Series" no hay nada.
         viewModel.FilteredSeriesGroups.Should().BeEmpty();
         viewModel.HasNoSeriesGroups.Should().BeTrue();
 
         viewModel.SearchText = "beta";
-        await viewModel.ApplyFilterAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenSeriesFilterAppliedAsync();
 
         viewModel.FilteredSeriesGroups.Select(series => series.Title)
             .Should().ContainSingle(title => title == "Beta");
@@ -141,11 +141,21 @@ public sealed class SeriesListViewModelTests
     public async Task Should_ShowSpinner_When_EnteringSeries()
     {
         SeriesListViewModel viewModel = CreateViewModel();
+        // Se registran las transiciones del spinner: afirmar IsBusy
+        // justo tras lanzar EnterAsync es una carrera contra su
+        // continuación en otro hilo (puede terminar antes de mirar).
+        var busyStates = new List<bool>();
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(viewModel.IsBusy))
+            {
+                busyStates.Add(viewModel.IsBusy);
+            }
+        };
 
-        Task entering = viewModel.EnterAsync(TestContext.Current.CancellationToken);
+        await viewModel.EnterAsync(TestContext.Current.CancellationToken);
 
-        viewModel.IsBusy.Should().BeTrue();
-        await entering;
+        busyStates.Should().Contain(true);
         viewModel.IsBusy.Should().BeFalse();
         viewModel.FilteredSeriesGroups.Should().HaveCount(3);
     }

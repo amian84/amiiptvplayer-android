@@ -37,6 +37,10 @@ public sealed partial class PlayerPage : ContentPage
         // (pauta 26: canales M+ con códec sin decodificador).
         PlayerElement.MediaFailed += OnMediaFailed;
         PlayerElement.MediaOpened += OnMediaOpened;
+        // Pauta 55: los botones play/pausa de los controles nativos
+        // actúan sobre el ExoPlayer sin pasar por el coordinador; este
+        // evento sincroniza el estado único con el reproductor real.
+        PlayerElement.PlayWhenReadyChanged += OnPlayWhenReadyChanged;
     }
 
     // El stream no se pudo cargar o decodificar: el ViewModel muestra el
@@ -47,6 +51,9 @@ public sealed partial class PlayerPage : ContentPage
     // El stream abrió: se apaga el spinner y se limpia cualquier error
     // anterior.
     private void OnMediaOpened(object? sender, EventArgs e) => _viewModel.ReportPlaybackOpened();
+
+    private void OnPlayWhenReadyChanged(object? sender, ExoPlayerPlayWhenReadyChangedEventArgs e) =>
+        _viewModel.ReportFullscreenNativePlaybackState(e.PlayWhenReady);
 
     protected override void OnAppearing()
     {
@@ -67,7 +74,9 @@ public sealed partial class PlayerPage : ContentPage
 
         HookFullscreenButton();
 #endif
-        if (_viewModel.ResumeFullscreen())
+        // Igual que en Inicio (pauta 55): si el coordinador ya decía
+        // que sonaba pero el nativo estaba parado, Play() lo reafirma.
+        if (_viewModel.ResumeFullscreen() || _viewModel.FullscreenIsPlaying)
         {
             PlayerElement.Play();
         }

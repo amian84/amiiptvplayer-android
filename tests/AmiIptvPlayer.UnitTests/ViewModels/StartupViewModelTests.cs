@@ -14,7 +14,8 @@ using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
 namespace AmiIptvPlayer.UnitTests.ViewModels;
 
 // Pantalla de arranque (pauta 39): pasos visibles, carga real de la
-// lista + EPG y salida a la app con o sin error.
+// lista (la EPG va en segundo plano, pauta 58) y salida a la app con
+// o sin error.
 public sealed class StartupViewModelTests
 {
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
@@ -71,7 +72,6 @@ public sealed class StartupViewModelTests
         return new StartupViewModel(
             channels,
             _playlistStore,
-            _epgService,
             NullLogger<StartupViewModel>.Instance,
             "1.0.0",
             NullLogService.Instance);
@@ -92,8 +92,6 @@ public sealed class StartupViewModelTests
         viewModel.IsInitializingDone.Should().BeTrue();
         viewModel.IsPlaylistDone.Should().BeTrue();
         viewModel.IsEpgDone.Should().BeTrue();
-        viewModel.HasEpg.Should().BeTrue();
-        viewModel.ShowNoEpgNote.Should().BeFalse();
         viewModel.IsBusy.Should().BeFalse();
         viewModel.HasError.Should().BeFalse();
         viewModel.CanContinue.Should().BeFalse();
@@ -110,11 +108,9 @@ public sealed class StartupViewModelTests
 
         await viewModel.StartAsync(TestContext.Current.CancellationToken);
 
-        // Sin EPG la app abre igual: se marca el paso y se indica que
-        // no hay guía, sin error y sin bloquear el arranque.
+        // Sin EPG la app abre igual: se marca el paso (la EPG va en
+        // segundo plano) sin error y sin bloquear el arranque.
         viewModel.IsEpgDone.Should().BeTrue();
-        viewModel.HasEpg.Should().BeFalse();
-        viewModel.ShowNoEpgNote.Should().BeTrue();
         viewModel.HasError.Should().BeFalse();
         viewModel.IsBusy.Should().BeFalse();
         completed.Should().BeTrue();
@@ -163,23 +159,28 @@ public sealed class StartupViewModelTests
         completed.Should().BeTrue();
     }
 
+    // Pauta 58: la splash no espera a la EPG. Aunque obtener la guía
+    // se quede bloqueado (descarga o deserialización lenta), el
+    // arranque termina y se entra a la app; la EPG se aplica detrás.
     [Fact]
-    public async Task Should_CompleteWithoutEpg_When_EpgCheckFails()
+    public async Task Should_CompleteStartup_When_EpgLoadIsBlocked()
     {
         StartupViewModel viewModel = CreateViewModel();
-        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>())
-            .Throws(new InvalidOperationException("store broken"));
+        var guideGate = new TaskCompletionSource<EpgGuide?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guideGate.Task);
         bool completed = false;
         viewModel.LoadCompleted += (_, _) => completed = true;
 
         await viewModel.StartAsync(TestContext.Current.CancellationToken);
 
-        // La EPG nunca bloquea el arranque: la comprobación falla, se
-        // sigue sin guía y la app abre igual.
-        viewModel.HasEpg.Should().BeFalse();
+        viewModel.IsEpgDone.Should().BeTrue();
         viewModel.HasError.Should().BeFalse();
         viewModel.IsBusy.Should().BeFalse();
         completed.Should().BeTrue();
+
+        // Se libera la guía para que el enriquecimiento en segundo
+        // plano termine y no quede colgando tras el test.
+        guideGate.SetResult(null);
     }
 
     [Fact]

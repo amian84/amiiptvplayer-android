@@ -27,4 +27,14 @@ public interface IPlaybackCoordinator
     void ResumePlayback(PlaybackTarget target);
 
     void StopAll();
+
+    // Sincroniza el estado con el reproductor nativo (pauta 55): los
+    // botones play/pausa de los controles del PlayerView actúan
+    // directamente sobre el ExoPlayer, sin pasar por el coordinador, y
+    // sin este aviso el estado se desincroniza (el coordinador cree que
+    // suena mientras el nativo está en pausa, o al revés, y al darle al
+    // play se crean dos reproducciones). playWhenReady es la intención
+    // de reproducir del ExoPlayer, no IsPlaying: durante el buffering
+    // IsPlaying es false aunque nadie haya pausado.
+    void ReportNativePlaybackState(PlaybackTarget target, bool playWhenReady);
 }
