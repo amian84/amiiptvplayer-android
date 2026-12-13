@@ -4,8 +4,11 @@ namespace AmiIptvPlayer.Application.Ports;
 
 public interface IAppSettingsStore
 {
-    // Fuente de la EPG (pauta 60): por defecto, la guía del servidor
-    // de la lista activa; custom, la URL escrita por el usuario.
+    // Modo de EPG por defecto de una lista nueva (pautas 60 y 69): la
+    // guía del servidor de la lista. La configuración de EPG ya no es
+    // global: vive en cada lista guardada (SavedPlaylist.EpgMode /
+    // EpgCustomUrl). Get/SaveEpgSourceModeAsync quedan solo para leer
+    // el modo global anterior a la pauta 69 en la migración.
     const EpgSourceMode DefaultEpgSourceMode = EpgSourceMode.Default;
 
     // Periodicidad de actualización de la EPG, en horas.

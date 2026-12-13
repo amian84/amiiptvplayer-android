@@ -39,8 +39,16 @@ public sealed partial class ChannelItemViewModel : ObservableObject
     // Variantes del mismo canal cuando la agrupación está activada y
     // este elemento es el representante del grupo (la primera variante).
     // Null cuando no hay agrupación o el grupo tiene una sola variante.
-    // El favorito y la EPG del grupo son los del representante.
+    // El favorito y la EPG del grupo son los del representante. Solo se
+    // crean los items de la ventana visible (pauta 70): las variantes
+    // de un elemento son las que casaron con la consulta de esa ventana.
     public IReadOnlyList<ChannelItemViewModel>? Variants { get; set; }
+
+    // Etiquetas únicas de las variantes para el popup de elección, en
+    // el mismo orden que Variants (las genera AmiIptvParser:
+    // ChannelGrouping.VariantLabels). La elección se resuelve por
+    // índice, no por título.
+    public IReadOnlyList<string>? VariantLabels { get; set; }
 
     public bool HasMultipleVariants => Variants is { Count: > 1 };
 

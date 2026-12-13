@@ -144,7 +144,7 @@ public sealed partial class MovieDetailViewModel : ObservableObject
             return;
         }
 
-        ChannelItemViewModel? movie = _channelsViewModel.AllChannels.FirstOrDefault(item => item.Channel.StreamUrl == streamUrl);
+        ChannelItemViewModel? movie = _channelsViewModel.FindItemByStreamUrl(streamUrl);
         if (movie is null)
         {
             LogMovieNotFound(movieKey);
@@ -225,10 +225,12 @@ public sealed partial class MovieDetailViewModel : ObservableObject
             return movie;
         }
 
-        Domain.Models.Channel? chosen = await _variantPicker.PickVariantAsync(
-            variants.Select(item => item.Channel).ToList(),
-            cancellationToken);
-        return chosen is null ? null : variants.First(item => item.Channel == chosen);
+        IReadOnlyList<string> labels = movie.VariantLabels
+            ?? variants.Select(item => item.Title).ToList();
+        int? chosen = await _variantPicker.PickVariantAsync(labels, cancellationToken);
+        return chosen is { } index && index >= 0 && index < variants.Count
+            ? variants[index]
+            : null;
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the movie detail.")]

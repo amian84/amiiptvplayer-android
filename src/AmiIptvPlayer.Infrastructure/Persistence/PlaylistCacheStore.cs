@@ -1,40 +1,35 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AmiIptvParser;
 using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Domain.Models;
 
 namespace AmiIptvPlayer.Infrastructure.Persistence;
 
-// Caché local de las listas guardadas (pautas 53 y 67): un fichero
-// JSON por lista (playlist-cache-<hash de la URL>.json) con el hash de
-// la URL de origen, la fecha de carga y la lista parseada. Antes había
-// una sola copia (playlist-cache.json, la de la lista activa) y al
-// cambiar de lista había que descargar la otra entera, con el servidor
-// respondiendo incluso HTTP 429 por exceso de peticiones; ahora cada
-// lista guardada conserva su copia y cambiar de lista es instantáneo.
-// La copia única antigua se migra sola: la primera vez que se pide la
-// copia de su lista, el fichero se renombra al nombre por lista, sin
-// perderla; si es de otra lista se deja donde está hasta que se pida
-// la suya. Nunca lanza: un fichero corrupto, ilegible o que no se
-// puede escribir solo significa que hay que descargar la lista de
-// nuevo; la caché nunca puede reventar el arranque ni la carga. Las
-// opciones son compactas (sin indentar) porque la lista puede tener
-// cientos de miles de canales; el conversor de enums es el mismo que
-// el de JsonFileStore para que el formato sea coherente con el resto
-// de ficheros locales. Pauta 58: con 165.954 canales el fichero pesa
-// decenas de MB; leerlo como string (UTF-16, el doble de memoria) y
-// deserializarlo en el hilo que llama (el de UI al arrancar) bloqueaba
-// la splash. Ahora se leen los bytes y la (de)serialización, que es
-// CPU puro, corre fuera del hilo de UI con Task.Run. El nombre del
-// fichero lleva solo el hash de la URL, nunca la URL, que puede llevar
-// credenciales.
+// Copia local de las listas guardadas (pautas 53, 67 y 70): un fichero
+// por lista (playlist-cache-<hash de la URL>.json) con el JSON que
+// exporta el catálogo de AmiIptvParser 1.1.0 —la librería produce y
+// consume su JSON; la app decide dónde vive y cuándo se refresca— y un
+// fichero pequeño de metadatos (playlist-cache-<hash>.meta.json) con
+// el nº de entradas y la fecha, para contar sin cargar el catálogo
+// entero. La copia antigua en el formato propio de la app (antes del
+// motor común, también la copia única playlist-cache.json anterior a
+// la pauta 67) se migra sola al formato de la librería la primera vez
+// que se pide la de su lista: se lee, se construye el catálogo con su
+// fecha original y se guarda ya en el formato nuevo, sin perder la
+// copia ni redescargar la lista (el servidor ya respondió HTTP 429
+// alguna vez por descargar de más). Nunca lanza: un fichero corrupto,
+// ilegible o que no se puede escribir solo significa que hay que
+// descargar la lista de nuevo; la copia nunca puede reventar el
+// arranque ni la carga. El nombre del fichero lleva solo el hash de la
+// URL, nunca la URL, que puede llevar credenciales.
 public sealed class PlaylistCacheStore : IPlaylistCacheStore
 {
-    private const string LegacyFileName = "playlist-cache.json";
+    private const string LegacySingleFileName = "playlist-cache.json";
 
-    private static readonly JsonSerializerOptions Options = new()
+    private static readonly JsonSerializerOptions LegacyOptions = new()
     {
-        WriteIndented = false,
         Converters = { new JsonStringEnumConverter() },
     };
 
@@ -46,91 +41,165 @@ public sealed class PlaylistCacheStore : IPlaylistCacheStore
         _folderPath = folderPath;
     }
 
-    public async Task<CachedPlaylist?> GetAsync(Uri sourceUrl, CancellationToken cancellationToken)
+    public async Task<PlaylistCatalog?> GetAsync(Uri sourceUrl, PlaylistCatalogOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sourceUrl);
-        string path = PathForHash(CachedPlaylist.ComputeSourceUrlHash(sourceUrl));
-        CachedPlaylist? cached = await ReadAsync(path, cancellationToken);
-        if (cached is not null && cached.Matches(sourceUrl))
+        ArgumentNullException.ThrowIfNull(options);
+        string hash = SourceUrlHash.Compute(sourceUrl);
+        PlaylistCatalog? catalog = await ReadCatalogAsync(PathForHash(hash), options, cancellationToken);
+        if (catalog is not null)
         {
-            return cached;
+            return catalog;
         }
 
-        // Migración de la copia única anterior a la pauta 67: si el
-        // fichero antiguo es de esta lista, se renombra al nombre por
-        // lista y se devuelve tal cual, sin descargar nada. Si es de
-        // otra lista, se deja para cuando se pida la suya.
-        string legacyPath = Path.Combine(_folderPath, LegacyFileName);
-        CachedPlaylist? legacy = await ReadAsync(legacyPath, cancellationToken);
-        if (legacy is null || !legacy.Matches(sourceUrl))
+        // Migración del formato propio anterior al motor común: si el
+        // fichero por lista está en el formato antiguo, o si la copia
+        // única antigua es de esta lista, se convierte y se guarda ya
+        // en el formato de la librería, con su fecha original.
+        LegacyCachedPlaylist? legacy = await ReadLegacyAsync(PathForHash(hash), cancellationToken);
+        string legacySinglePath = Path.Combine(_folderPath, LegacySingleFileName);
+        if (legacy is null || !Matches(legacy, hash))
         {
-            return null;
+            LegacyCachedPlaylist? single = await ReadLegacyAsync(legacySinglePath, cancellationToken);
+            if (single is null || !Matches(single, hash))
+            {
+                return null;
+            }
+
+            legacy = single;
+            DeleteQuietly(legacySinglePath);
         }
 
-        try
-        {
-            File.Move(legacyPath, path, overwrite: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Si no se puede renombrar, la copia sigue valiendo esta
-            // vez y se volverá a intentar en la próxima carga.
-            _ = ex;
-        }
-
-        return legacy;
+        PlaylistCatalog migrated = ToCatalog(legacy, options);
+        await SaveAsync(sourceUrl, migrated, cancellationToken);
+        return migrated;
     }
 
-    public async Task SaveAsync(CachedPlaylist cached, CancellationToken cancellationToken)
+    public async Task SaveAsync(Uri sourceUrl, PlaylistCatalog catalog, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(cached);
-        if (!IsHashFileNameSafe(cached.SourceUrlHash))
-        {
-            // Un hash que no sea hexadecimal no puede nombrar un
-            // fichero: no se guarda nada, sin lanzar (la caché nunca
-            // puede reventar la carga).
-            return;
-        }
-
+        ArgumentNullException.ThrowIfNull(sourceUrl);
+        ArgumentNullException.ThrowIfNull(catalog);
+        string hash = SourceUrlHash.Compute(sourceUrl);
         try
         {
             Directory.CreateDirectory(_folderPath);
-            byte[] json = await Task.Run(
-                () => JsonSerializer.SerializeToUtf8Bytes(cached, Options),
+            string path = PathForHash(hash);
+            string temporaryPath = path + ".tmp";
+            await using (var stream = new FileStream(
+                temporaryPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 81920,
+                useAsync: true))
+            {
+                await catalog.ExportJsonAsync(stream, cancellationToken);
+            }
+
+            File.Move(temporaryPath, path, overwrite: true);
+            CacheMetadata metadata = new(catalog.EntryCount, catalog.LoadedAt);
+            await File.WriteAllBytesAsync(
+                MetadataPathForHash(hash),
+                JsonSerializer.SerializeToUtf8Bytes(metadata, LegacyOptions),
                 cancellationToken);
-            await File.WriteAllBytesAsync(PathForHash(cached.SourceUrlHash), json, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _ = ex;
         }
+    }
+
+    public async Task<int?> GetEntryCountAsync(Uri sourceUrl, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(sourceUrl);
+        string hash = SourceUrlHash.Compute(sourceUrl);
+        CacheMetadata? metadata = await ReadMetadataAsync(hash, cancellationToken);
+        if (metadata is not null)
+        {
+            return metadata.EntryCount;
+        }
+
+        // Sin metadatos (copia anterior a este fichero o migración
+        // pendiente): se carga la copia una vez —que de paso la migra
+        // y deja los metadatos escritos— y se cuenta de ahí.
+        PlaylistCatalog? catalog = await GetAsync(sourceUrl, PlaylistCatalogOptions.Default, cancellationToken);
+        return catalog?.EntryCount;
     }
 
     public async Task DeleteAsync(Uri sourceUrl, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sourceUrl);
-        DeleteQuietly(PathForHash(CachedPlaylist.ComputeSourceUrlHash(sourceUrl)));
+        string hash = SourceUrlHash.Compute(sourceUrl);
+        DeleteQuietly(PathForHash(hash));
+        DeleteQuietly(MetadataPathForHash(hash));
 
         // La copia única antigua también se borra si era de esta lista:
         // borrar la lista guardada no deja su copia huérfana en disco.
-        string legacyPath = Path.Combine(_folderPath, LegacyFileName);
-        CachedPlaylist? legacy = await ReadAsync(legacyPath, cancellationToken);
-        if (legacy is not null && legacy.Matches(sourceUrl))
+        string legacySinglePath = Path.Combine(_folderPath, LegacySingleFileName);
+        LegacyCachedPlaylist? legacy = await ReadLegacyAsync(legacySinglePath, cancellationToken);
+        if (legacy is not null && Matches(legacy, hash))
         {
-            DeleteQuietly(legacyPath);
+            DeleteQuietly(legacySinglePath);
         }
     }
 
     private string PathForHash(string sourceUrlHash) =>
         Path.Combine(_folderPath, $"playlist-cache-{sourceUrlHash.ToLowerInvariant()}.json");
 
-    // El hash que nombra el fichero es el SHA-256 en hexadecimal (64
-    // caracteres): cualquier otra cosa no se usa como nombre, para que
-    // un dato corrupto no pueda salir de la carpeta de la caché.
-    private static bool IsHashFileNameSafe(string sourceUrlHash) =>
-        sourceUrlHash.Length == 64 && sourceUrlHash.All(Uri.IsHexDigit);
+    private string MetadataPathForHash(string sourceUrlHash) =>
+        Path.Combine(_folderPath, $"playlist-cache-{sourceUrlHash.ToLowerInvariant()}.meta.json");
 
-    private static async Task<CachedPlaylist?> ReadAsync(string path, CancellationToken cancellationToken)
+    private static bool Matches(LegacyCachedPlaylist legacy, string hash) =>
+        string.Equals(legacy.SourceUrlHash, hash, StringComparison.OrdinalIgnoreCase);
+
+    // Lee el JSON de la librería con PlaylistLoader: el path del
+    // fichero local ya procesado, sin parsear M3U. Un fichero en el
+    // formato antiguo o corrupto devuelve null y lo trata la
+    // migración / la descarga.
+    private static async Task<PlaylistCatalog?> ReadCatalogAsync(
+        string path,
+        PlaylistCatalogOptions options,
+        CancellationToken cancellationToken)
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await PlaylistLoader.LoadJsonFileAsync(path, options, cancellationToken);
+        }
+        catch (Exception ex) when (ex is PlaylistFormatException or IOException or UnauthorizedAccessException)
+        {
+            _ = ex;
+            return null;
+        }
+    }
+
+    private async Task<CacheMetadata?> ReadMetadataAsync(string hash, CancellationToken cancellationToken)
+    {
+        string path = MetadataPathForHash(hash);
+        if (!File.Exists(path) || !File.Exists(PathForHash(hash)))
+        {
+            return null;
+        }
+
+        try
+        {
+            byte[] json = await File.ReadAllBytesAsync(path, cancellationToken);
+            return JsonSerializer.Deserialize<CacheMetadata>(json, LegacyOptions);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            _ = ex;
+            return null;
+        }
+    }
+
+    // Formato propio anterior al motor común: hash, fecha y la lista
+    // con sus canales. Solo se lee para migrar; ya no se escribe.
+    private static async Task<LegacyCachedPlaylist?> ReadLegacyAsync(string path, CancellationToken cancellationToken)
     {
         if (!File.Exists(path))
         {
@@ -140,9 +209,12 @@ public sealed class PlaylistCacheStore : IPlaylistCacheStore
         try
         {
             byte[] json = await File.ReadAllBytesAsync(path, cancellationToken);
-            return await Task.Run(
-                () => JsonSerializer.Deserialize<CachedPlaylist>(json, Options),
+            LegacyCachedPlaylist? legacy = await Task.Run(
+                () => JsonSerializer.Deserialize<LegacyCachedPlaylist>(json, LegacyOptions),
                 cancellationToken);
+            return legacy is { Playlist.Channels: not null } && SourceUrlHash.IsFileNameSafe(legacy.SourceUrlHash)
+                ? legacy
+                : null;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -150,6 +222,31 @@ public sealed class PlaylistCacheStore : IPlaylistCacheStore
             return null;
         }
     }
+
+    private static PlaylistCatalog ToCatalog(LegacyCachedPlaylist legacy, PlaylistCatalogOptions options)
+    {
+        var entries = legacy.Playlist!.Channels!
+            .Select(channel => new PlaylistEntry(
+                channel.Number,
+                channel.Title,
+                channel.StreamUrl,
+                channel.TvgId,
+                tvgName: null,
+                channel.LogoUrl,
+                channel.Group,
+                channel.Duration,
+                MapKind(channel.Kind)))
+            .ToImmutableArray();
+        return new PlaylistCatalog(new M3uPlaylist(entries, ImmutableDictionary<string, string>.Empty), options, legacy.LoadedAt);
+    }
+
+    private static AmiIptvParser.ContentKind MapKind(string? kind) =>
+        kind switch
+        {
+            nameof(AmiIptvParser.ContentKind.Movie) => AmiIptvParser.ContentKind.Movie,
+            nameof(AmiIptvParser.ContentKind.Episode) => AmiIptvParser.ContentKind.Episode,
+            _ => AmiIptvParser.ContentKind.Live,
+        };
 
     private static void DeleteQuietly(string path)
     {
@@ -162,4 +259,20 @@ public sealed class PlaylistCacheStore : IPlaylistCacheStore
             _ = ex;
         }
     }
+
+    private sealed record CacheMetadata(int EntryCount, DateTimeOffset? LoadedAt);
+
+    private sealed record LegacyCachedPlaylist(string SourceUrlHash, DateTimeOffset LoadedAt, LegacyPlaylist? Playlist);
+
+    private sealed record LegacyPlaylist(List<LegacyChannel>? Channels, List<string>? Groups, string? EpgUrl);
+
+    private sealed record LegacyChannel(
+        int Number,
+        string Title,
+        Uri StreamUrl,
+        string? LogoUrl,
+        string? Group,
+        string? Kind,
+        string? TvgId,
+        TimeSpan? Duration);
 }

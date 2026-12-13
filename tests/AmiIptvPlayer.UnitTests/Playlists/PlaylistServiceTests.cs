@@ -1,3 +1,4 @@
+using AmiIptvParser;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
@@ -7,7 +8,6 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
-using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
 
 namespace AmiIptvPlayer.UnitTests.Playlists;
 
@@ -15,59 +15,46 @@ public sealed class PlaylistServiceTests
 {
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
 
-    private static readonly ParsedPlaylist SampleParsed = new(
-        [
-            new ParsedPlaylistEntry(1, "News One", new Uri("news-one", UriKind.Relative), "https://example.test/news.png", "News", DomainContentKind.Live, "news.one", null),
-            new ParsedPlaylistEntry(2, "Sport One", new Uri("https://example.test/sport-one.m3u8"), null, "Sports", DomainContentKind.Live, "sport.one", null),
-        ],
-        ["News", "Sports"],
-        null);
+    private static readonly PlaylistCatalog SampleParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "News One", new Uri("news-one", UriKind.Relative), "https://example.test/news.png", "News", AmiIptvParser.ContentKind.Live, "news.one", null),
+            TestCatalog.Entry(2, "Sport One", new Uri("https://example.test/sport-one.m3u8"), null, "Sports", AmiIptvParser.ContentKind.Live, "sport.one", null));
 
     private static PlaylistService CreateService(IPlaylistLoader loader) =>
         new(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
 
-    private static IPlaylistLoader LoaderReturning(ParsedPlaylist parsed)
+    private static IPlaylistLoader LoaderReturning(PlaylistCatalog parsed)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(parsed);
-        loader.LoadFromTextAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(parsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(parsed);
+        loader.LoadFromTextAsync(Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(parsed);
         return loader;
     }
 
+    // El catálogo es el de AmiIptvParser tal cual: las URL relativas
+    // de las entradas se resuelven al crear el item de la fila contra
+    // la URL de la lista, no al cargar.
     [Fact]
-    public async Task Should_ResolveRelativeUrls_When_EntryUrlIsRelative()
+    public async Task Should_ReturnCatalog_When_LoaderSucceeds()
     {
         PlaylistService service = CreateService(LoaderReturning(SampleParsed));
 
-        Result<Playlist> result = await service.LoadAsync(PlaylistUri, CancellationToken.None);
+        Result<PlaylistCatalog> result = await service.LoadAsync(PlaylistUri, PlaylistCatalogOptions.Default, CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value!.Channels.Should().HaveCount(2);
-        result.Value.Channels[0].StreamUrl.Should().Be(new Uri("https://example.com/news-one"));
-        result.Value.Channels[1].StreamUrl.Should().Be(new Uri("https://example.test/sport-one.m3u8"));
-    }
-
-    [Fact]
-    public async Task Should_ReturnLiveChannels_When_EntriesAreLive()
-    {
-        PlaylistService service = CreateService(LoaderReturning(SampleParsed));
-
-        Result<Playlist> result = await service.LoadAsync(PlaylistUri, CancellationToken.None);
-
-        result.IsSuccess.Should().BeTrue();
-        result.Value!.Channels.Should().OnlyContain(channel => channel.Kind == DomainContentKind.Live);
-        result.Value.Groups.Should().BeEquivalentTo("News", "Sports");
+        result.Value!.EntryCount.Should().Be(2);
+        result.Value.Groups().Should().BeEquivalentTo("News", "Sports");
+        result.Value.Query(new PlaylistQuery { Kind = AmiIptvParser.ContentKind.Live }).Items
+            .Should().OnlyContain(item => item.Entry.Kind == AmiIptvParser.ContentKind.Live);
     }
 
     [Fact]
     public async Task Should_ReturnFailure_When_LoaderThrowsInvalidPlaylistFormat()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<ParsedPlaylist>(new InvalidPlaylistFormatException("Not a playlist")));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PlaylistCatalog>(new InvalidPlaylistFormatException("Not a playlist")));
         PlaylistService service = CreateService(loader);
 
-        Result<Playlist> result = await service.LoadAsync(PlaylistUri, CancellationToken.None);
+        Result<PlaylistCatalog> result = await service.LoadAsync(PlaylistUri, PlaylistCatalogOptions.Default, CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         result.DomainError!.Code.Should().Be("playlist.invalid_format");
@@ -77,11 +64,11 @@ public sealed class PlaylistServiceTests
     public async Task Should_ReturnDownloadFailure_When_LoaderThrowsHttpRequestException()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<ParsedPlaylist>(new HttpRequestException("No network")));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PlaylistCatalog>(new HttpRequestException("No network")));
         PlaylistService service = CreateService(loader);
 
-        Result<Playlist> result = await service.LoadAsync(PlaylistUri, CancellationToken.None);
+        Result<PlaylistCatalog> result = await service.LoadAsync(PlaylistUri, PlaylistCatalogOptions.Default, CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         result.DomainError!.Code.Should().Be("playlist.download_failed");
@@ -93,24 +80,24 @@ public sealed class PlaylistServiceTests
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
         PlaylistService service = CreateService(loader);
 
-        Result<Playlist> result = await service.LoadAsync(new Uri("/playlist.m3u", UriKind.Relative), CancellationToken.None);
+        Result<PlaylistCatalog> result = await service.LoadAsync(new Uri("/playlist.m3u", UriKind.Relative), PlaylistCatalogOptions.Default, CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         result.DomainError!.Code.Should().Be("playlist.invalid_url");
-        await loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Should_ReturnCancelledFailure_When_LoadIsCancelled()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<ParsedPlaylist>(new OperationCanceledException()));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PlaylistCatalog>(new OperationCanceledException()));
         PlaylistService service = CreateService(loader);
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
-        Result<Playlist> result = await service.LoadAsync(PlaylistUri, cancelled.Token);
+        Result<PlaylistCatalog> result = await service.LoadAsync(PlaylistUri, PlaylistCatalogOptions.Default, cancelled.Token);
 
         result.IsFailure.Should().BeTrue();
         result.DomainError!.Code.Should().Be("playlist.cancelled");
@@ -120,11 +107,11 @@ public sealed class PlaylistServiceTests
     public async Task Should_ReturnDownloadFailure_When_LoadTimesOut()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<ParsedPlaylist>(new OperationCanceledException()));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PlaylistCatalog>(new OperationCanceledException()));
         PlaylistService service = CreateService(loader);
 
-        Result<Playlist> result = await service.LoadAsync(PlaylistUri, CancellationToken.None);
+        Result<PlaylistCatalog> result = await service.LoadAsync(PlaylistUri, PlaylistCatalogOptions.Default, CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         result.DomainError!.Code.Should().Be("playlist.download_failed");
@@ -139,11 +126,11 @@ public sealed class PlaylistServiceTests
         // URL on its own is not malformed: it is resolved against the
         // playlist URL, so it cannot exercise this path.
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<ParsedPlaylist>(new UriFormatException("Bad entry URL.")));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PlaylistCatalog>(new UriFormatException("Bad entry URL.")));
         PlaylistService service = CreateService(loader);
 
-        Result<Playlist> result = await service.LoadAsync(PlaylistUri, CancellationToken.None);
+        Result<PlaylistCatalog> result = await service.LoadAsync(PlaylistUri, PlaylistCatalogOptions.Default, CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         result.DomainError!.Code.Should().Be("playlist.invalid_format");
@@ -154,22 +141,21 @@ public sealed class PlaylistServiceTests
     {
         PlaylistService service = CreateService(LoaderReturning(SampleParsed));
 
-        Result<Playlist> result = await service.LoadFromTextAsync("#EXTM3U", CancellationToken.None);
+        Result<PlaylistCatalog> result = await service.LoadFromTextAsync("#EXTM3U", PlaylistCatalogOptions.Default, CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value!.Channels.Should().HaveCount(2);
-        result.Value.Channels[0].StreamUrl.Should().Be(new Uri("news-one", UriKind.Relative));
+        result.Value!.EntryCount.Should().Be(2);
     }
 
     [Fact]
     public async Task Should_ReturnFailure_When_TextIsNotAPlaylist()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadFromTextAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<ParsedPlaylist>(new InvalidPlaylistFormatException("Not a playlist")));
+        loader.LoadFromTextAsync(Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PlaylistCatalog>(new InvalidPlaylistFormatException("Not a playlist")));
         PlaylistService service = CreateService(loader);
 
-        Result<Playlist> result = await service.LoadFromTextAsync("not a playlist", CancellationToken.None);
+        Result<PlaylistCatalog> result = await service.LoadFromTextAsync("not a playlist", PlaylistCatalogOptions.Default, CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         result.DomainError!.Code.Should().Be("playlist.invalid_format");
@@ -179,11 +165,11 @@ public sealed class PlaylistServiceTests
     public async Task Should_ReturnCancelledFailure_When_TextLoadIsCancelled()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadFromTextAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<ParsedPlaylist>(new OperationCanceledException()));
+        loader.LoadFromTextAsync(Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PlaylistCatalog>(new OperationCanceledException()));
         PlaylistService service = CreateService(loader);
 
-        Result<Playlist> result = await service.LoadFromTextAsync("#EXTM3U", CancellationToken.None);
+        Result<PlaylistCatalog> result = await service.LoadFromTextAsync("#EXTM3U", PlaylistCatalogOptions.Default, CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         result.DomainError!.Code.Should().Be("playlist.cancelled");

@@ -1,38 +1,35 @@
 using AmiIptvPlayer.Application.Ports;
-using AmiIptvPlayer.Domain.Channels;
-using AmiIptvPlayer.Domain.Models;
 
 namespace AmiIptvPlayer.App.Services;
 
 // Selector de variante con el ActionSheet del sistema: muestra una
-// etiqueta por variante y devuelve la elegida, o null si el usuario
-// cancela. Con una sola variante no pregunta: devuelve esa. Las
-// etiquetas las genera ChannelGrouping.VariantLabels (pauta 56) y son
-// únicas aunque los títulos se repitan (grupo entre paréntesis y, si
-// hace falta, numeración): antes se mostraba el título tal cual y la
-// elección se resolvía a la primera variante con ese título, así que
-// con "AXN HD" repetido siempre salía la misma, tocaras la que
-// tocaras.
+// etiqueta por variante y devuelve el índice de la elegida, o null si
+// el usuario cancela. Las etiquetas las genera AmiIptvParser
+// (ChannelGrouping.VariantLabels) y son únicas aunque los títulos se
+// repitan (grupo entre paréntesis y, si hace falta, numeración): la
+// elección se resuelve por índice, porque antes se mostraba el título
+// tal cual y con "AXN HD" repetido siempre salía la misma variante,
+// tocaras la que tocaras.
 public sealed class ShellChannelVariantPicker : IChannelVariantPicker
 {
     private const string Title = "Elige la variante";
     private const string CancelLabel = "Cancelar";
 
-    public async Task<Channel?> PickVariantAsync(IReadOnlyList<Channel> variants, CancellationToken cancellationToken)
+    public async Task<int?> PickVariantAsync(IReadOnlyList<string> variantLabels, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(variants);
+        ArgumentNullException.ThrowIfNull(variantLabels);
         cancellationToken.ThrowIfCancellationRequested();
-        if (variants.Count == 0)
+        if (variantLabels.Count == 0)
         {
             return null;
         }
 
-        if (variants.Count == 1)
+        if (variantLabels.Count == 1)
         {
-            return variants[0];
+            return 0;
         }
 
-        string[] labels = ChannelGrouping.VariantLabels(variants).ToArray();
+        string[] labels = variantLabels.ToArray();
         string? chosen = await Shell.Current.DisplayActionSheetAsync(Title, CancelLabel, null, labels);
         if (string.IsNullOrWhiteSpace(chosen) || chosen == CancelLabel)
         {
@@ -40,6 +37,6 @@ public sealed class ShellChannelVariantPicker : IChannelVariantPicker
         }
 
         int index = Array.IndexOf(labels, chosen);
-        return index < 0 ? null : variants[index];
+        return index < 0 ? null : index;
     }
 }

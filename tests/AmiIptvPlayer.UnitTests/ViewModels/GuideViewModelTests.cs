@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
@@ -62,8 +63,8 @@ public sealed class GuideViewModelTests
     private GuideViewModel CreateViewModel()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
-            new ParsedPlaylist([], [], null));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(
+            TestCatalog.Catalog());
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         var channels = new ChannelsViewModel(new ChannelsViewModelDependencies(
             service,

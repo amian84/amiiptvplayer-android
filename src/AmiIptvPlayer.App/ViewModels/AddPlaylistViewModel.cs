@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using AmiIptvParser;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
@@ -18,7 +19,8 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     private readonly ILogger<AddPlaylistViewModel> _logger;
     private readonly ILogService _logService;
     private readonly IPlaylistCacheStore _playlistCacheStore;
-    private readonly TimeProvider _timeProvider;
+    private readonly IEpgGuideStore? _epgGuideStore;
+    private readonly IEpgMatchStore? _epgMatchStore;
 
     public AddPlaylistViewModel(
         PlaylistService playlistService,
@@ -27,7 +29,8 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         ILogger<AddPlaylistViewModel> logger,
         ILogService? logService = null,
         IPlaylistCacheStore? playlistCacheStore = null,
-        TimeProvider? timeProvider = null)
+        IEpgGuideStore? epgGuideStore = null,
+        IEpgMatchStore? epgMatchStore = null)
     {
         ArgumentNullException.ThrowIfNull(playlistService);
         ArgumentNullException.ThrowIfNull(playlistStore);
@@ -39,7 +42,8 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         _logger = logger;
         _logService = logService ?? NullLogService.Instance;
         _playlistCacheStore = playlistCacheStore ?? NullPlaylistCacheStore.Instance;
-        _timeProvider = timeProvider ?? TimeProvider.System;
+        _epgGuideStore = epgGuideStore;
+        _epgMatchStore = epgMatchStore;
         UserAgent = PlaylistOptions.Default.DefaultUserAgent;
         TimeoutSeconds = PlaylistOptions.Default.DefaultTimeoutSeconds;
     }
@@ -166,17 +170,22 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         {
             await Task.Yield();
             bool editing = IsEditing;
+            // Una lista nueva nace con la EPG por defecto (pauta 69);
+            // al editar se conserva la configuración de EPG que la
+            // lista ya tenía (se copia más abajo desde la guardada).
             var saved = new SavedPlaylist(
                 EditingPlaylistId ?? Guid.NewGuid().ToString("N"),
                 string.IsNullOrWhiteSpace(PlaylistName) ? uri.Host : PlaylistName,
                 uri,
                 UserAgent,
                 TimeoutSeconds,
+                null,
+                EpgSourceMode.Default,
                 null);
 
             // Load first: a broken list is never saved nor activated,
             // and a broken edit never overwrites the saved list.
-            Result<Playlist> result = await _playlistService.LoadSavedAsync(saved, cancellationToken);
+            Result<PlaylistCatalog> result = await _playlistService.LoadSavedAsync(saved, PlaylistCatalogOptions.Default, cancellationToken);
             if (result.IsFailure)
             {
                 StatusMessage = result.DomainError?.Message ?? "No se pudo cargar la lista.";
@@ -186,8 +195,16 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
 
             SavedPlaylist? activeBefore = await _playlistStore.GetActiveAsync(cancellationToken);
             IReadOnlyList<SavedPlaylist> savedBefore = await _playlistStore.GetAllAsync(cancellationToken);
+            SavedPlaylist? previous = savedBefore.FirstOrDefault(other => other.Id == saved.Id);
+            if (previous is not null)
+            {
+                // Editar la lista no toca su configuración de EPG
+                // (pauta 69): se conserva la que tenía.
+                saved = saved with { EpgMode = previous.EpgMode, EpgCustomUrl = previous.EpgCustomUrl };
+            }
+
             await _playlistStore.SaveAsync(saved, cancellationToken);
-            int entries = result.Value?.Channels.Count ?? 0;
+            int entries = result.Value?.EntryCount ?? 0;
 
             // La lista recién descargada queda como copia local de esa
             // lista (pauta 67): al activarla o recargarla se entra con
@@ -195,15 +212,12 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
             // una lista la descargaba dos veces seguidas).
             if (result.Value is not null)
             {
-                await _playlistCacheStore.SaveAsync(
-                    CachedPlaylist.For(saved.Url, _timeProvider.GetUtcNow(), result.Value),
-                    cancellationToken);
+                await _playlistCacheStore.SaveAsync(saved.Url, result.Value, cancellationToken);
             }
 
             // Si la edición cambió la URL, la copia de la URL antigua
             // ya no es de ninguna lista guardada y se borra, salvo que
             // otra lista comparta esa URL y su copia (pauta 67).
-            SavedPlaylist? previous = savedBefore.FirstOrDefault(other => other.Id == saved.Id);
             if (previous is not null
                 && previous.Url != saved.Url
                 && !savedBefore.Any(other => other.Id != saved.Id && other.Url == previous.Url))
@@ -290,6 +304,18 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
             if (!remaining.Any(other => other.Url == playlist.Url))
             {
                 await _playlistCacheStore.DeleteAsync(playlist.Url, cancellationToken);
+            }
+
+            // Borrar la lista borra también su guía EPG y su matching
+            // guardados (pauta 69): no quedan copias huérfanas.
+            if (_epgGuideStore is not null)
+            {
+                await _epgGuideStore.DeleteAsync(playlist.Id, cancellationToken);
+            }
+
+            if (_epgMatchStore is not null)
+            {
+                await _epgMatchStore.DeleteAsync(playlist.Id, cancellationToken);
             }
 
             await LoadSavedPlaylistsCoreAsync(cancellationToken);

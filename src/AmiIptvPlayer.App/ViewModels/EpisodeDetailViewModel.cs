@@ -1,6 +1,6 @@
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Ports;
-using AmiIptvPlayer.Domain.Channels;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -152,7 +152,7 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
             return;
         }
 
-        ChannelItemViewModel? episode = _channelsViewModel.AllChannels.FirstOrDefault(item => item.Channel.StreamUrl == streamUrl);
+        ChannelItemViewModel? episode = _channelsViewModel.FindItemByStreamUrl(streamUrl);
         if (episode is null)
         {
             LogEpisodeNotFound(episodeKey);
@@ -234,10 +234,12 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
             return episode;
         }
 
-        Domain.Models.Channel? chosen = await _variantPicker.PickVariantAsync(
-            variants.Select(item => item.Channel).ToList(),
-            cancellationToken);
-        return chosen is null ? null : variants.First(item => item.Channel == chosen);
+        IReadOnlyList<string> labels = episode.VariantLabels
+            ?? variants.Select(item => item.Title).ToList();
+        int? chosen = await _variantPicker.PickVariantAsync(labels, cancellationToken);
+        return chosen is { } index && index >= 0 && index < variants.Count
+            ? variants[index]
+            : null;
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the episode detail.")]

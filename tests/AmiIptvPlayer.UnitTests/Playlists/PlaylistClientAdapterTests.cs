@@ -1,13 +1,11 @@
 using System.Net;
 using AmiIptvParser;
 using AmiIptvPlayer.Application.Playlists;
-using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Infrastructure.Playlists;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
-using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
 
 namespace AmiIptvPlayer.UnitTests.Playlists;
 
@@ -29,17 +27,18 @@ public sealed class PlaylistClientAdapterTests : IDisposable
     {
         PlaylistClientAdapter adapter = CreateAdapter(SampleM3U);
 
-        ParsedPlaylist playlist = await adapter.LoadAsync(
+        PlaylistCatalog catalog = await adapter.LoadAsync(
             new Uri("https://example.com/playlist.m3u"),
             "AmiIptvPlayer/1.0 (Android)",
+            PlaylistCatalogOptions.Default,
             CancellationToken.None);
 
-        playlist.Entries.Should().HaveCount(2);
-        playlist.Entries[0].Title.Should().Be("News One");
-        playlist.Entries[0].Kind.Should().Be(DomainContentKind.Live);
-        playlist.Entries[1].Group.Should().Be("Sports");
-        playlist.Groups.Should().BeEquivalentTo("News", "Sports");
-        playlist.EpgUrl.Should().BeNull();
+        catalog.EntryCount.Should().Be(2);
+        catalog.Playlist.Entries[0].Title.Should().Be("News One");
+        catalog.Playlist.Entries[0].Kind.Should().Be(AmiIptvParser.ContentKind.Live);
+        catalog.Playlist.Entries[1].Group.Should().Be("Sports");
+        catalog.Groups().Should().BeEquivalentTo("News", "Sports");
+        catalog.LoadedAt.Should().NotBeNull();
     }
 
     [Fact]
@@ -50,6 +49,7 @@ public sealed class PlaylistClientAdapterTests : IDisposable
         Func<Task> act = async () => await adapter.LoadAsync(
             new Uri("https://example.com/playlist.m3u"),
             "AmiIptvPlayer/1.0 (Android)",
+            PlaylistCatalogOptions.Default,
             CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidPlaylistFormatException>();
@@ -60,11 +60,14 @@ public sealed class PlaylistClientAdapterTests : IDisposable
     {
         PlaylistClientAdapter adapter = CreateAdapter(SampleM3U);
 
-        ParsedPlaylist playlist = await adapter.LoadFromTextAsync(SampleM3U, CancellationToken.None);
+        PlaylistCatalog catalog = await adapter.LoadFromTextAsync(
+            SampleM3U,
+            PlaylistCatalogOptions.Default,
+            CancellationToken.None);
 
-        playlist.Entries.Should().HaveCount(2);
-        playlist.Entries[0].Title.Should().Be("News One");
-        playlist.Entries[1].Group.Should().Be("Sports");
+        catalog.EntryCount.Should().Be(2);
+        catalog.Playlist.Entries[0].Title.Should().Be("News One");
+        catalog.Playlist.Entries[1].Group.Should().Be("Sports");
     }
 
     [Fact]
@@ -72,7 +75,7 @@ public sealed class PlaylistClientAdapterTests : IDisposable
     {
         PlaylistClientAdapter adapter = CreateAdapter(SampleM3U);
 
-        Func<Task> act = async () => await adapter.LoadFromTextAsync("<html>Not found</html>", CancellationToken.None);
+        Func<Task> act = async () => await adapter.LoadFromTextAsync("<html>Not found</html>", PlaylistCatalogOptions.Default, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidPlaylistFormatException>();
     }
@@ -83,7 +86,7 @@ public sealed class PlaylistClientAdapterTests : IDisposable
         services.AddHttpClient("Test").ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(body));
         _provider = services.BuildServiceProvider();
         HttpClient client = _provider.GetRequiredService<IHttpClientFactory>().CreateClient("Test");
-        return new PlaylistClientAdapter(client, NullLogger<PlaylistClient>.Instance);
+        return new PlaylistClientAdapter(client, NullLogger<PlaylistLoader>.Instance);
     }
 
     private sealed class FakeHandler : HttpMessageHandler

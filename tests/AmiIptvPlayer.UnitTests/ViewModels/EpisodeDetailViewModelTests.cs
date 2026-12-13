@@ -1,3 +1,4 @@
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
@@ -18,7 +19,7 @@ public sealed class EpisodeDetailViewModelTests
 {
     private static readonly Uri EpisodeUri = new("https://example.test/sausage-s1e1.m3u8");
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
-    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
     private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
     private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
@@ -32,13 +33,8 @@ public sealed class EpisodeDetailViewModelTests
     private EpisodeDetailViewModel CreateViewModel(string? tmdbApiKey = null)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
-            [
-                new ParsedPlaylistEntry(1, "Sausage Party: Foodtopia (2024) S01E01", EpisodeUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
-                new ParsedPlaylistEntry(2, "News One", new Uri("https://example.test/news.m3u8"), null, "News", DomainContentKind.Live, null, null),
-            ],
-            ["Series", "News"],
-            null));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Sausage Party: Foodtopia (2024) S01E01", EpisodeUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
+                TestCatalog.Entry(2, "News One", new Uri("https://example.test/news.m3u8"), null, "News", AmiIptvParser.ContentKind.Live, null, null)));
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
@@ -175,7 +171,7 @@ public sealed class SeriesDetailEpisodeNavigationTests
     private static readonly Uri EpisodeTwoUri = new("https://example.test/s1e2.m3u8");
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
 
-    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
     private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
     private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
@@ -189,13 +185,8 @@ public sealed class SeriesDetailEpisodeNavigationTests
     private async Task<ChannelsViewModel> CreateChannelsViewModelAsync()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
-            [
-                new ParsedPlaylistEntry(1, "Sausage Party: Foodtopia (2024) S01E01", EpisodeOneUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
-                new ParsedPlaylistEntry(2, "Sausage Party: Foodtopia (2024) S01E02", EpisodeTwoUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
-            ],
-            ["Series"],
-            null));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Sausage Party: Foodtopia (2024) S01E01", EpisodeOneUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
+                TestCatalog.Entry(2, "Sausage Party: Foodtopia (2024) S01E02", EpisodeTwoUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null)));
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
@@ -231,7 +222,7 @@ public sealed class SeriesDetailEpisodeNavigationTests
         ChannelsViewModel channels = await CreateChannelsViewModelAsync();
         var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
 
-        detail.LoadSeries(channels.SeriesGroups[0].Key);
+        detail.LoadSeries(channels.QuerySeriesWindow(null, null, 0, 40).Items[0].Key);
 
         ChannelItemViewModel episode = detail.Seasons[0].Episodes[0];
         episode.ShowInfoCommand.Should().BeSameAs(detail.ShowEpisodeDetailCommand);

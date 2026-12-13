@@ -1,3 +1,4 @@
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
@@ -16,7 +17,7 @@ public sealed class MovieDetailViewModelTests
 {
     private static readonly Uri MovieUri = new("https://example.test/zorro.mp4");
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
-    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
     private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
     private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
@@ -30,13 +31,8 @@ public sealed class MovieDetailViewModelTests
     private MovieDetailViewModel CreateViewModel(string? tmdbApiKey = null)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
-            [
-                new ParsedPlaylistEntry(1, "Zorro", MovieUri, "https://example.test/zorro.png", "Cine", DomainContentKind.Movie, null, null),
-                new ParsedPlaylistEntry(2, "News One", new Uri("https://example.test/news.m3u8"), null, "News", DomainContentKind.Live, null, null),
-            ],
-            ["Cine", "News"],
-            null));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Zorro", MovieUri, "https://example.test/zorro.png", "Cine", AmiIptvParser.ContentKind.Movie, null, null),
+                TestCatalog.Entry(2, "News One", new Uri("https://example.test/news.m3u8"), null, "News", AmiIptvParser.ContentKind.Live, null, null)));
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);

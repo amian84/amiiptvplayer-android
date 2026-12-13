@@ -1,37 +1,40 @@
 using AmiIptvParser;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
-using AmiIptvPlayer.Domain.Models;
 using Microsoft.Extensions.Logging;
-using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
 
 namespace AmiIptvPlayer.Infrastructure.Playlists;
 
-// Maps the AmiIptvParser model to domain types. Application only ever sees
-// ParsedPlaylist, so swapping the parser library only touches this adapter.
+// Carga de listas con el motor común de AmiIptvParser 1.1.0:
+// PlaylistLoader descarga y parsea la lista (o parsea el texto) y
+// devuelve el PlaylistCatalog ya procesado con las opciones de la
+// app. Cuándo refrescar lo decide la app; aquí solo se carga, con el
+// User-Agent configurado en la lista, y el fallo de formato de la
+// librería se traduce al de la aplicación.
 public sealed class PlaylistClientAdapter : IPlaylistLoader
 {
     private readonly HttpClient _httpClient;
-    private readonly ILogger<PlaylistClient> _logger;
+    private readonly ILogger<PlaylistLoader> _logger;
+    private readonly TimeProvider _timeProvider;
 
-    public PlaylistClientAdapter(HttpClient httpClient, ILogger<PlaylistClient> logger)
+    public PlaylistClientAdapter(HttpClient httpClient, ILogger<PlaylistLoader> logger, TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         ArgumentNullException.ThrowIfNull(logger);
         _httpClient = httpClient;
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    public async Task<ParsedPlaylist> LoadAsync(Uri playlistUri, string userAgent, CancellationToken cancellationToken)
+    public async Task<PlaylistCatalog> LoadAsync(Uri playlistUri, string userAgent, PlaylistCatalogOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(playlistUri);
         ArgumentException.ThrowIfNullOrWhiteSpace(userAgent);
-        var options = new PlaylistClientOptions(userAgent);
-        var client = new PlaylistClient(_httpClient, options, _logger);
+        ArgumentNullException.ThrowIfNull(options);
+        var loader = new PlaylistLoader(_httpClient, new PlaylistClientOptions(userAgent), _logger, _timeProvider);
         try
         {
-            M3uPlaylist parsed = await client.LoadAsync(playlistUri, cancellationToken);
-            return Map(parsed);
+            return await loader.LoadAsync(playlistUri, options, cancellationToken);
         }
         catch (PlaylistFormatException ex)
         {
@@ -39,54 +42,19 @@ public sealed class PlaylistClientAdapter : IPlaylistLoader
         }
     }
 
-    public Task<ParsedPlaylist> LoadFromTextAsync(string text, CancellationToken cancellationToken)
+    public Task<PlaylistCatalog> LoadFromTextAsync(string text, PlaylistCatalogOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(options);
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            return Task.FromResult(Map(M3uParser.Parse(text)));
+            M3uPlaylist playlist = M3uParser.Parse(text);
+            return Task.FromResult(new PlaylistCatalog(playlist, options, _timeProvider.GetUtcNow()));
         }
         catch (PlaylistFormatException ex)
         {
             throw new InvalidPlaylistFormatException(ex.Message, ex);
         }
     }
-
-    private static ParsedPlaylist Map(M3uPlaylist parsed)
-    {
-        var entries = parsed.Entries
-            .Select(MapEntry)
-            .ToList();
-
-        var groups = parsed.Entries
-            .Groups()
-            .ToList();
-
-        string? epgUrl = parsed.HeaderAttributes.TryGetValue("url-tvg", out string? value)
-            ? value
-            : null;
-
-        return new ParsedPlaylist(entries, groups, epgUrl);
-    }
-
-    private static ParsedPlaylistEntry MapEntry(PlaylistEntry entry) =>
-        new(
-            entry.Number,
-            entry.Title,
-            entry.Url,
-            entry.LogoUrl,
-            entry.Group,
-            MapKind(entry.Kind),
-            entry.TvgId,
-            entry.Duration);
-
-    private static DomainContentKind MapKind(AmiIptvParser.ContentKind kind) =>
-        kind switch
-        {
-            AmiIptvParser.ContentKind.Live => DomainContentKind.Live,
-            AmiIptvParser.ContentKind.Movie => DomainContentKind.Movie,
-            AmiIptvParser.ContentKind.Episode => DomainContentKind.Episode,
-            _ => DomainContentKind.Live,
-        };
 }

@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
@@ -22,21 +23,11 @@ public sealed class ChannelsViewModelTests
     private static readonly Uri SportUri = new("https://example.test/sport-one.m3u8");
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
 
-    private static readonly ParsedPlaylist SampleParsed = new(
-        [
-            new ParsedPlaylistEntry(1, "News One", NewsUri, null, "News", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "Movie One", MovieUri, null, "Movies", DomainContentKind.Movie, null, null),
-            new ParsedPlaylistEntry(3, "Sport One", SportUri, null, "Sports", DomainContentKind.Live, null, null),
-        ],
-        ["News", "Movies", "Sports"],
-        null);
+    private static readonly PlaylistCatalog SampleParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "Movie One", MovieUri, null, "Movies", AmiIptvParser.ContentKind.Movie, null, null),
+            TestCatalog.Entry(3, "Sport One", SportUri, null, "Sports", AmiIptvParser.ContentKind.Live, null, null));
 
-    private static readonly ParsedPlaylist ReloadedParsed = new(
-        [
-            new ParsedPlaylistEntry(1, "News One", NewsUri, null, "News", DomainContentKind.Live, null, null),
-        ],
-        ["News"],
-        null);
+    private static readonly PlaylistCatalog ReloadedParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null));
 
     private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
@@ -71,7 +62,7 @@ public sealed class ChannelsViewModelTests
         IPlaylistLoader effectiveLoader = loader ?? Substitute.For<IPlaylistLoader>();
         if (loader is null)
         {
-            effectiveLoader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+            effectiveLoader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
         }
 
         var service = new PlaylistService(effectiveLoader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
@@ -209,7 +200,7 @@ public sealed class ChannelsViewModelTests
     public async Task Should_ReturnToTodos_When_PlaylistIsReloaded()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
             .Returns(SampleParsed, ReloadedParsed);
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
@@ -298,15 +289,15 @@ public sealed class ChannelsViewModelTests
         // MediaElement a la vez. La primera selección se bloquea en el
         // picker de variantes; la segunda debe ignorarse.
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "News One HD", NewsUri, null, "News", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "News One HD 1080", new Uri("https://example.test/news-one-1080.m3u8"), null, "News", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(3, "Sport One", SportUri, null, "Sports", DomainContentKind.Live, null, null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "News One HD", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "News One HD 1080", new Uri("https://example.test/news-one-1080.m3u8"), null, "News", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(3, "Sport One", SportUri, null, "Sports", AmiIptvParser.ContentKind.Live, null, null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
-        var picked = new TaskCompletionSource<Channel?>();
+        var picked = new TaskCompletionSource<int?>();
         bool pickerCalled = false;
-        _variantPicker.PickVariantAsync(Arg.Any<IReadOnlyList<Channel>>(), Arg.Any<CancellationToken>())
+        _variantPicker.PickVariantAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
                 pickerCalled = true;
@@ -328,7 +319,7 @@ public sealed class ChannelsViewModelTests
             await Task.Yield();
         }
 
-        picked.SetResult(grouped.Variants![0].Channel);
+        picked.SetResult(0);
         await WaitUntilAsync(() => _player.CurrentChannel is not null);
 
         _player.CurrentChannel.Should().Be(grouped.Variants[0]);
@@ -411,33 +402,33 @@ public sealed class ChannelsViewModelTests
 
         viewModel.MovieSections.Should().ContainSingle(section => section.Title == "Top 10");
         viewModel.MovieSections.First(section => section.Title == "Top 10").Items.Should().ContainSingle(item => item.Title == "Movie One");
-        viewModel.HasNoSeriesGroups.Should().BeTrue();
+        viewModel.QuerySeriesWindow(null, null, 0, 40).Total.Should().Be(0);
     }
 
     [Fact]
     public async Task Should_BuildSeriesGroups_When_PlaylistHasEpisodes()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "Sausage Party: Foodtopia (2024) S01E01", NewsUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
-            new ParsedPlaylistEntry(2, "Sausage Party: Foodtopia (2024) S01E02", MovieUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
-            new ParsedPlaylistEntry(3, "Sausage Party: Foodtopia (2024) S02E01", SportUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
-            new ParsedPlaylistEntry(4, "Queen of the South (2016) - English S04E02", PlaylistUri, null, "Series", DomainContentKind.Episode, null, null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "Sausage Party: Foodtopia (2024) S01E01", NewsUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
+            TestCatalog.Entry(2, "Sausage Party: Foodtopia (2024) S01E02", MovieUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
+            TestCatalog.Entry(3, "Sausage Party: Foodtopia (2024) S02E01", SportUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
+            TestCatalog.Entry(4, "Queen of the South (2016) - English S04E02", PlaylistUri, null, "Series", AmiIptvParser.ContentKind.Episode, null, null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
-        viewModel.SeriesGroups.Should().HaveCount(2);
-        viewModel.HasNoSeriesGroups.Should().BeFalse();
+        (IReadOnlyList<SeriesItem> items, int total) = viewModel.QuerySeriesWindow(null, null, 0, 40);
+        total.Should().Be(2);
         // Las series salen ordenadas alfabéticamente por título.
-        viewModel.SeriesGroups[0].Title.Should().Be("Queen of the South");
-        viewModel.SeriesGroups[0].EpisodeCount.Should().Be(1);
-        viewModel.SeriesGroups[0].Seasons.Should().ContainSingle(season => season.Label == "Temporada 4");
-        viewModel.SeriesGroups[1].Title.Should().Be("Sausage Party: Foodtopia");
-        viewModel.SeriesGroups[1].EpisodeCount.Should().Be(3);
-        viewModel.SeriesGroups[1].SeasonCount.Should().Be(2);
-        viewModel.SeriesGroups[1].LogoUrl.Should().Be("https://example.test/sausage.png");
-        viewModel.SeriesGroups[1].Seasons.Select(season => season.Label).Should().ContainInOrder("Temporada 1", "Temporada 2");
+        items[0].Title.Should().Be("Queen of the South");
+        items[0].EpisodeCount.Should().Be(1);
+        items[0].Seasons.Should().ContainSingle(season => season.Number == 4);
+        items[1].Title.Should().Be("Sausage Party: Foodtopia");
+        items[1].EpisodeCount.Should().Be(3);
+        items[1].Seasons.Length.Should().Be(2);
+        items[1].LogoUrl.Should().Be("https://example.test/sausage.png");
+        items[1].Seasons.Select(season => season.Number).Should().ContainInOrder(1, 2);
     }
 
     [Fact]
@@ -505,8 +496,8 @@ public sealed class ChannelsViewModelTests
     public async Task Should_SetErrorMessage_When_PlaylistLoadThrows()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<ParsedPlaylist>(new InvalidOperationException("boom")));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PlaylistCatalog>(new InvalidOperationException("boom")));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -748,14 +739,9 @@ public sealed class ChannelsViewModelTests
                 ],
             },
             FixedNow);
-        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guide);
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
-            [
-                new ParsedPlaylistEntry(1, "Movistar Estrenos FHD ES", NewsUri, null, "Spain", DomainContentKind.Live, "Movistar Deportes 1 ES", null),
-            ],
-            ["Spain"],
-            null));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Movistar Estrenos FHD ES", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, "Movistar Deportes 1 ES", null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -830,22 +816,17 @@ public sealed class ChannelsViewModelTests
                 ],
             },
             FixedNow);
-        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guide);
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
-            [
-                new ParsedPlaylistEntry(1, "La 1 ES", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
-                new ParsedPlaylistEntry(2, "Canal Sin EPG", SportUri, null, "Spain", DomainContentKind.Live, null, null),
-            ],
-            ["Spain"],
-            null));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "La 1 ES", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+                TestCatalog.Entry(2, "Canal Sin EPG", SportUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
         await viewModel.WhenEpgEnrichedAsync();
 
         await _epgDiagnosticsStore.Received(1).SaveAsync(
-            Arg.Is<string>(report => report.Contains("Canales de la lista: 2")
+            Arg.Is<string>(report => report.Contains("Canales en directo de la lista: 2")
                 && report.Contains("Canales con EPG: 1")
                 && report.Contains("Con match: 1")
                 && report.Contains("Sin match: 1")
@@ -883,8 +864,8 @@ public sealed class ChannelsViewModelTests
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow);
-        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guide);
-        _epgMatchStore.GetAsync(Arg.Any<CancellationToken>()).Returns(
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
+        _epgMatchStore.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
             new EpgMatchSet("id", FixedNow, [new EpgChannelMatch(NewsUri.AbsoluteUri, "news.one")]));
         ChannelsViewModel viewModel = CreateViewModel();
 
@@ -903,8 +884,8 @@ public sealed class ChannelsViewModelTests
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow);
-        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guide);
-        _epgMatchStore.GetAsync(Arg.Any<CancellationToken>()).Returns(
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
+        _epgMatchStore.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
             new EpgMatchSet("id", FixedNow.AddDays(-1), [new EpgChannelMatch(NewsUri.AbsoluteUri, "news.one")]));
         ChannelsViewModel viewModel = CreateViewModel();
 
@@ -927,14 +908,14 @@ public sealed class ChannelsViewModelTests
         _timeProvider = new FixedTimeProvider(FixedNow);
         EpgGuide oldGuide = CreateLiveGuide(FixedNow.AddHours(-25));
         EpgGuide freshGuide = CreateLiveGuide(FixedNow);
-        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(oldGuide);
-        _epgService.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(freshGuide));
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(oldGuide);
+        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(Result.Success(freshGuide));
         ChannelsViewModel viewModel = CreateViewModel();
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
         await viewModel.WhenEpgEnrichedAsync();
 
-        await _epgService.Received(1).RefreshAsync(Arg.Any<CancellationToken>());
+        await _epgService.Received(1).RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
         ChannelItemViewModel channel = viewModel.VisibleChannels[0];
         channel.HasEpgProgramme.Should().BeTrue();
         channel.CurrentProgrammeTitle.Should().Be("Evening News");
@@ -945,13 +926,13 @@ public sealed class ChannelsViewModelTests
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow.AddHours(-1));
-        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guide);
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
         ChannelsViewModel viewModel = CreateViewModel();
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
         await viewModel.WhenEpgEnrichedAsync();
 
-        await _epgService.DidNotReceive().RefreshAsync(Arg.Any<CancellationToken>());
+        await _epgService.DidNotReceive().RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
         viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
     }
 
@@ -963,14 +944,14 @@ public sealed class ChannelsViewModelTests
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow);
-        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns((EpgGuide?)null);
-        _epgService.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(guide));
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns((EpgGuide?)null);
+        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(Result.Success(guide));
         ChannelsViewModel viewModel = CreateViewModel();
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
         await viewModel.WhenEpgEnrichedAsync();
 
-        await _epgService.Received(1).RefreshAsync(Arg.Any<CancellationToken>());
+        await _epgService.Received(1).RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
         viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
         viewModel.VisibleChannels[0].CurrentProgrammeTitle.Should().Be("Evening News");
     }
@@ -982,8 +963,8 @@ public sealed class ChannelsViewModelTests
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow) with { SourceHash = "fuente-nueva" };
-        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guide);
-        _epgMatchStore.GetAsync(Arg.Any<CancellationToken>()).Returns(
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
+        _epgMatchStore.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
             new EpgMatchSet(
                 "id",
                 FixedNow,
@@ -1008,9 +989,9 @@ public sealed class ChannelsViewModelTests
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow);
-        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>())
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>())
             .Returns(guide, (EpgGuide?)null);
-        _epgService.RefreshAsync(Arg.Any<CancellationToken>())
+        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>())
             .Returns(Result.Failure<EpgGuide>(EpgErrors.DefaultNotAvailable));
         ChannelsViewModel viewModel = CreateViewModel();
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -1034,7 +1015,7 @@ public sealed class ChannelsViewModelTests
         _timeProvider = new FixedTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow);
         var guideGate = new TaskCompletionSource<EpgGuide?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guideGate.Task);
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guideGate.Task);
         ChannelsViewModel viewModel = CreateViewModel();
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -1056,11 +1037,11 @@ public sealed class ChannelsViewModelTests
     public async Task Should_GroupMovistarPlusVariants_When_TvgIdsDifferByVariant()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "M+ HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, "M+ HD 1080", null),
-            new ParsedPlaylistEntry(2, "M+ HD", MovieUri, null, "Spain", DomainContentKind.Live, "M+ HD", null),
-            new ParsedPlaylistEntry(3, "M+ SD", SportUri, null, "Spain", DomainContentKind.Live, "M+ SD", null),
-            new ParsedPlaylistEntry(4, "M. Originales", new Uri("https://example.test/m-originales.m3u8"), null, "Spain", DomainContentKind.Live, null, null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "M+ HD 1080", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, "M+ HD 1080", null),
+            TestCatalog.Entry(2, "M+ HD", MovieUri, null, "Spain", AmiIptvParser.ContentKind.Live, "M+ HD", null),
+            TestCatalog.Entry(3, "M+ SD", SportUri, null, "Spain", AmiIptvParser.ContentKind.Live, "M+ SD", null),
+            TestCatalog.Entry(4, "M. Originales", new Uri("https://example.test/m-originales.m3u8"), null, "Spain", AmiIptvParser.ContentKind.Live, null, null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -1075,10 +1056,10 @@ public sealed class ChannelsViewModelTests
     public async Task Should_HideSeparators_When_HideSeparatorsIsEnabled()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "#1 ########## Spain", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "News One", MovieUri, null, "News", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(3, "#0 ES", SportUri, null, "Spain", DomainContentKind.Live, null, null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "#1 ########## Spain", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "News One", MovieUri, null, "News", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(3, "#0 ES", SportUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -1091,9 +1072,9 @@ public sealed class ChannelsViewModelTests
     public async Task Should_ShowSeparators_When_HideSeparatorsIsDisabled()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "#1 ########## Spain", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "News One", MovieUri, null, "News", DomainContentKind.Live, null, null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "#1 ########## Spain", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "News One", MovieUri, null, "News", AmiIptvParser.ContentKind.Live, null, null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
         _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(false);
 
@@ -1107,9 +1088,9 @@ public sealed class ChannelsViewModelTests
     public async Task Should_HideSeparatorsFromMovieSections_When_HideSeparatorsIsEnabled()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "=========== MOVIES", NewsUri, null, "Movies", DomainContentKind.Movie, null, null),
-            new ParsedPlaylistEntry(2, "Movie One", MovieUri, null, "Movies", DomainContentKind.Movie, null, null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "=========== MOVIES", NewsUri, null, "Movies", AmiIptvParser.ContentKind.Movie, null, null),
+            TestCatalog.Entry(2, "Movie One", MovieUri, null, "Movies", AmiIptvParser.ContentKind.Movie, null, null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -1122,9 +1103,9 @@ public sealed class ChannelsViewModelTests
     public async Task Should_HideSeparatorsFromHomeCarousels_When_HideSeparatorsIsEnabled()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "#1 ########## Spain", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "News One", MovieUri, null, "News", DomainContentKind.Live, null, null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "#1 ########## Spain", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "News One", MovieUri, null, "News", AmiIptvParser.ContentKind.Live, null, null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -1136,11 +1117,11 @@ public sealed class ChannelsViewModelTests
     public async Task Should_GroupDuplicateChannels_When_GroupChannelsIsEnabled()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "La 1 HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "La 1 HD", MovieUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(3, "Antena 3 HD", SportUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(4, "Antena 3 FHD", PlaylistUri, null, "Spain", DomainContentKind.Live, null, null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "La 1 HD 1080", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "La 1 HD", MovieUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(3, "Antena 3 HD", SportUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(4, "Antena 3 FHD", PlaylistUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -1160,11 +1141,11 @@ public sealed class ChannelsViewModelTests
     public async Task Should_NotGroupSameChannelAcrossGroups_When_GroupChannelsIsEnabled()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "AXN HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "AXN HD", MovieUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(3, "AXN HD", SportUri, null, "Regionales", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(4, "AXN", PlaylistUri, null, "Regionales", DomainContentKind.Live, null, null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "AXN HD 1080", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "AXN HD", MovieUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(3, "AXN HD", SportUri, null, "Regionales", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(4, "AXN", PlaylistUri, null, "Regionales", AmiIptvParser.ContentKind.Live, null, null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -1182,10 +1163,10 @@ public sealed class ChannelsViewModelTests
     public async Task Should_GroupByTvgId_When_TvgIdIsPresent()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "La 1 HD", NewsUri, null, "Spain", DomainContentKind.Live, "LA 1 ES", null),
-            new ParsedPlaylistEntry(2, "La 1 FHD", MovieUri, null, "Spain", DomainContentKind.Live, "LA 1 ES", null),
-            new ParsedPlaylistEntry(3, "La 2 HD", SportUri, null, "Spain", DomainContentKind.Live, "LA 2 ES", null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "La 1 HD", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, "LA 1 ES", null),
+            TestCatalog.Entry(2, "La 1 FHD", MovieUri, null, "Spain", AmiIptvParser.ContentKind.Live, "LA 1 ES", null),
+            TestCatalog.Entry(3, "La 2 HD", SportUri, null, "Spain", AmiIptvParser.ContentKind.Live, "LA 2 ES", null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -1199,9 +1180,9 @@ public sealed class ChannelsViewModelTests
     public async Task Should_ShowAllVariants_When_GroupChannelsIsDisabled()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "La 1 HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "La 1 HD", MovieUri, null, "Spain", DomainContentKind.Live, null, null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "La 1 HD 1080", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "La 1 HD", MovieUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
         _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(false);
 
@@ -1216,11 +1197,11 @@ public sealed class ChannelsViewModelTests
     {
         var secondUri = new Uri("https://example.test/la1-hd.m3u8");
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "La 1 HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "La 1 HD", secondUri, null, "Spain", DomainContentKind.Live, null, null)));
-        _variantPicker.PickVariantAsync(Arg.Any<IReadOnlyList<Channel>>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => callInfo.ArgAt<IReadOnlyList<Channel>>(0)[1]);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "La 1 HD 1080", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "La 1 HD", secondUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null)));
+        _variantPicker.PickVariantAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns(1);
         ChannelsViewModel viewModel = CreateViewModel(loader);
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
         ChannelItemViewModel representative = viewModel.VisibleChannels[0];
@@ -1228,10 +1209,10 @@ public sealed class ChannelsViewModelTests
         viewModel.SelectedChannel = representative;
         await WaitUntilAsync(() => _player.CurrentChannel is not null);
 
-        _player.CurrentChannel.Should().Be(viewModel.AllChannels[1]);
+        _player.CurrentChannel.Should().Be(representative.Variants![1]);
         await _historyStore.Received(1).AddAsync(secondUri, Arg.Any<CancellationToken>());
         await _variantPicker.Received(1).PickVariantAsync(
-            Arg.Is<IReadOnlyList<Channel>>(variants => variants.Count == 2),
+            Arg.Is<IReadOnlyList<string>>(labels => labels.Count == 2),
             Arg.Any<CancellationToken>());
     }
 
@@ -1239,11 +1220,11 @@ public sealed class ChannelsViewModelTests
     public async Task Should_NotPlay_When_VariantPickIsCancelled()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "La 1 HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "La 1 HD", MovieUri, null, "Spain", DomainContentKind.Live, null, null)));
-        _variantPicker.PickVariantAsync(Arg.Any<IReadOnlyList<Channel>>(), Arg.Any<CancellationToken>())
-            .Returns((Channel?)null);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "La 1 HD 1080", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "La 1 HD", MovieUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null)));
+        _variantPicker.PickVariantAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns((int?)null);
         ChannelsViewModel viewModel = CreateViewModel(loader);
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
@@ -1266,7 +1247,7 @@ public sealed class ChannelsViewModelTests
 
         _player.CurrentChannel.Should().Be(channel);
         await _variantPicker.DidNotReceive().PickVariantAsync(
-            Arg.Any<IReadOnlyList<Channel>>(),
+            Arg.Any<IReadOnlyList<string>>(),
             Arg.Any<CancellationToken>());
     }
 
@@ -1274,10 +1255,10 @@ public sealed class ChannelsViewModelTests
     public async Task Should_GroupNowPlaying_When_GroupChannelsIsEnabled()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "La 1 HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "La 1 HD", MovieUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(3, "Antena 3 HD", SportUri, null, "Spain", DomainContentKind.Live, null, null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "La 1 HD 1080", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "La 1 HD", MovieUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(3, "Antena 3 HD", SportUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -1294,9 +1275,9 @@ public sealed class ChannelsViewModelTests
     public async Task Should_NotGroupNowPlaying_When_GroupChannelsIsDisabled()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "La 1 HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "La 1 HD", MovieUri, null, "Spain", DomainContentKind.Live, null, null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "La 1 HD 1080", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "La 1 HD", MovieUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
         _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(false);
 
@@ -1311,44 +1292,44 @@ public sealed class ChannelsViewModelTests
     {
         var secondUri = new Uri("https://example.test/la1-hd.m3u8");
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "La 1 HD 1080", NewsUri, null, "Spain", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "La 1 HD", secondUri, null, "Spain", DomainContentKind.Live, null, null)));
-        _variantPicker.PickVariantAsync(Arg.Any<IReadOnlyList<Channel>>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => callInfo.ArgAt<IReadOnlyList<Channel>>(0)[1]);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "La 1 HD 1080", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "La 1 HD", secondUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null)));
+        _variantPicker.PickVariantAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns(1);
         ChannelsViewModel viewModel = CreateViewModel(loader);
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
         ChannelItemViewModel representative = viewModel.NowPlayingItems.Should().ContainSingle().Subject;
 
         viewModel.PlayInlineCommand.Execute(representative);
 
-        viewModel.InlineChannel.Should().Be(viewModel.AllChannels[1]);
+        viewModel.InlineChannel.Should().Be(representative.Variants![1]);
         await _variantPicker.Received(1).PickVariantAsync(
-            Arg.Is<IReadOnlyList<Channel>>(variants => variants.Count == 2),
+            Arg.Is<IReadOnlyList<string>>(labels => labels.Count == 2),
             Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Should_SortMoviesAlphabetically_When_GetMoviesSortedIsCalled()
+    public async Task Should_SortMoviesAlphabetically_When_MoviesWindowIsQueried()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
-            new ParsedPlaylistEntry(1, "Zorro", NewsUri, null, "Cine", DomainContentKind.Movie, null, null),
-            new ParsedPlaylistEntry(2, "Águila", MovieUri, null, "Cine", DomainContentKind.Movie, null, null),
-            new ParsedPlaylistEntry(3, "banana", SportUri, null, "Comedia", DomainContentKind.Movie, null, null),
-            new ParsedPlaylistEntry(4, "Casa", PlaylistUri, null, "Comedia", DomainContentKind.Movie, null, null),
-            new ParsedPlaylistEntry(5, "News One", new Uri("https://example.test/news.m3u8"), null, "News", DomainContentKind.Live, null, null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "Zorro", NewsUri, null, "Cine", AmiIptvParser.ContentKind.Movie, null, null),
+            TestCatalog.Entry(2, "Águila", MovieUri, null, "Cine", AmiIptvParser.ContentKind.Movie, null, null),
+            TestCatalog.Entry(3, "banana", SportUri, null, "Comedia", AmiIptvParser.ContentKind.Movie, null, null),
+            TestCatalog.Entry(4, "Casa", PlaylistUri, null, "Comedia", AmiIptvParser.ContentKind.Movie, null, null),
+            TestCatalog.Entry(5, "News One", new Uri("https://example.test/news.m3u8"), null, "News", AmiIptvParser.ContentKind.Live, null, null)));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
         // Todas: orden alfabético sin distinguir mayúsculas ni tildes.
-        viewModel.GetMoviesSorted(null).Select(item => item.Title)
+        viewModel.QueryMoviesWindow(null, null, 0, 40).Items.Select(item => item.Title)
             .Should().ContainInOrder("Águila", "banana", "Casa", "Zorro");
-        viewModel.GetMoviesSorted("Todos").Select(item => item.Title)
+        viewModel.QueryMoviesWindow("Todos", null, 0, 40).Items.Select(item => item.Title)
             .Should().ContainInOrder("Águila", "banana", "Casa", "Zorro");
         // Dentro de cada grupo: también alfabético.
-        viewModel.GetMoviesSorted("Comedia").Select(item => item.Title)
+        viewModel.QueryMoviesWindow("Comedia", null, 0, 40).Items.Select(item => item.Title)
             .Should().ContainInOrder("banana", "Casa");
         viewModel.MovieGroupNames().Should().ContainInOrder("Cine", "Comedia");
     }
@@ -1392,50 +1373,54 @@ public sealed class ChannelsViewModelTests
         viewModel.IsBusy.Should().BeFalse();
     }
 
+    // Pauta 70: solo se crean los objetos de la ventana visible más la
+    // siguiente (20+20); el resto de la lista no se materializa.
     [Fact]
-    public async Task Should_ShowFirstPage_When_ListHasMoreThanOnePage()
+    public async Task Should_CreateOnlyFirstWindow_When_ListHasMoreThanOneWindow()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ManyChannels(45));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ManyChannels(5000));
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
-        viewModel.VisibleChannels.Should().HaveCount(ChannelsViewModel.VisiblePageSize);
+        viewModel.ChannelCount.Should().Be(5000);
+        viewModel.VisibleChannels.Should().HaveCount(ChannelsViewModel.WindowSize);
         viewModel.VisibleChannels[0].Title.Should().Be("Canal 01");
-        viewModel.VisibleChannels[19].Title.Should().Be("Canal 20");
+        viewModel.VisibleChannels[39].Title.Should().Be("Canal 40");
+        viewModel.NowPlayingItems.Should().HaveCountLessThanOrEqualTo(20);
     }
 
     [Fact]
-    public async Task Should_LoadNextPages_When_LoadMoreIsInvoked()
+    public async Task Should_LoadNextWindows_When_LoadMoreIsInvoked()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ManyChannels(45));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ManyChannels(85));
         ChannelsViewModel viewModel = CreateViewModel(loader);
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
-        viewModel.LoadMoreCommand.Execute(null);
+        await viewModel.LoadMoreCommand.ExecuteAsync(null);
 
-        viewModel.VisibleChannels.Should().HaveCount(40);
-        viewModel.VisibleChannels[39].Title.Should().Be("Canal 40");
+        viewModel.VisibleChannels.Should().HaveCount(80);
+        viewModel.VisibleChannels[79].Title.Should().Be("Canal 80");
 
-        viewModel.LoadMoreCommand.Execute(null);
+        await viewModel.LoadMoreCommand.ExecuteAsync(null);
 
-        viewModel.VisibleChannels.Should().HaveCount(45);
+        viewModel.VisibleChannels.Should().HaveCount(85);
 
-        viewModel.LoadMoreCommand.Execute(null);
+        await viewModel.LoadMoreCommand.ExecuteAsync(null);
 
-        viewModel.VisibleChannels.Should().HaveCount(45);
+        viewModel.VisibleChannels.Should().HaveCount(85);
     }
 
     [Fact]
     public async Task Should_ResetToFirstPage_When_FilterChangesAfterLoadingMore()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ManyChannels(45));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ManyChannels(45));
         ChannelsViewModel viewModel = CreateViewModel(loader);
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
-        viewModel.LoadMoreCommand.Execute(null);
+        await viewModel.LoadMoreCommand.ExecuteAsync(null);
 
         viewModel.SearchText = "Canal 01";
         await viewModel.WhenFilterAppliedAsync();
@@ -1486,7 +1471,7 @@ public sealed class ChannelsViewModelTests
     public async Task Should_NotReloadPlaylist_When_ChangingTabs()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -1494,7 +1479,7 @@ public sealed class ChannelsViewModelTests
         await viewModel.EnterHomeTabAsync(TestContext.Current.CancellationToken);
         await viewModel.EnterMoviesTabAsync(TestContext.Current.CancellationToken);
 
-        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
     }
 
     // Pauta 46: si la primera carga falla (p. ej. un fallo transitorio
@@ -1506,7 +1491,7 @@ public sealed class ChannelsViewModelTests
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
         int attempts = 0;
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(_ =>
         {
             attempts++;
             return attempts == 1
@@ -1518,13 +1503,13 @@ public sealed class ChannelsViewModelTests
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
         viewModel.ErrorMessage.Should().NotBeNullOrWhiteSpace();
-        viewModel.AllChannels.Should().BeEmpty();
+        viewModel.ChannelCount.Should().Be(0);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
         viewModel.ErrorMessage.Should().BeNull();
-        viewModel.AllChannels.Should().HaveCount(3);
-        await loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        viewModel.ChannelCount.Should().Be(3);
+        await loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
     }
 
     // Pauta 46: lo mismo cuando la excepción escapa del servicio de
@@ -1535,7 +1520,7 @@ public sealed class ChannelsViewModelTests
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
         int attempts = 0;
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(_ =>
         {
             attempts++;
             return attempts == 1
@@ -1547,13 +1532,13 @@ public sealed class ChannelsViewModelTests
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
         viewModel.ErrorMessage.Should().NotBeNullOrWhiteSpace();
-        viewModel.AllChannels.Should().BeEmpty();
+        viewModel.ChannelCount.Should().Be(0);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
         viewModel.ErrorMessage.Should().BeNull();
-        viewModel.AllChannels.Should().HaveCount(3);
-        await loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        viewModel.ChannelCount.Should().Be(3);
+        await loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
     }
 
     // Pauta 53: con la caché vigente (menos de 5 h) no se descarga la
@@ -1562,17 +1547,17 @@ public sealed class ChannelsViewModelTests
     public async Task Should_UseCachedPlaylist_When_CacheIsFresh()
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
-        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow, CachedPlaylistValue));
+        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedCatalog(FixedNow));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
-        _ = loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
-        await cacheStore.DidNotReceive().SaveAsync(Arg.Any<CachedPlaylist>(), Arg.Any<CancellationToken>());
+        _ = loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
+        await cacheStore.DidNotReceive().SaveAsync(Arg.Any<Uri>(), Arg.Any<PlaylistCatalog>(), Arg.Any<CancellationToken>());
         viewModel.ErrorMessage.Should().BeNull();
-        viewModel.AllChannels.Should().HaveCount(3);
-        viewModel.AllChannels[0].Title.Should().Be("News One");
+        viewModel.ChannelCount.Should().Be(3);
+        viewModel.VisibleChannels[0].Title.Should().Be("News One");
     }
 
     // Pautas 53 y 61: con la caché caducada (más de 5 h) el arranque
@@ -1583,10 +1568,10 @@ public sealed class ChannelsViewModelTests
     public async Task Should_DownloadPlaylistInBackground_When_CacheIsStale()
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
-        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow.AddHours(-6), CachedPlaylistValue));
+        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedCatalog(FixedNow.AddHours(-6)));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        var download = new TaskCompletionSource<ParsedPlaylist>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(download.Task);
+        var download = new TaskCompletionSource<PlaylistCatalog>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(download.Task);
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
 
         // La inicialización termina con la copia local aunque la
@@ -1594,18 +1579,22 @@ public sealed class ChannelsViewModelTests
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
         viewModel.ErrorMessage.Should().BeNull();
-        viewModel.AllChannels.Should().HaveCount(3);
-        viewModel.AllChannels[0].Title.Should().Be("News One");
+        viewModel.ChannelCount.Should().Be(3);
+        viewModel.VisibleChannels[0].Title.Should().Be("News One");
 
-        download.SetResult(ReloadedParsed);
+        download.SetResult(TestCatalog.Catalog(
+            PlaylistCatalogOptions.Default,
+            FixedNow,
+            TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null)));
         await viewModel.WhenPlaylistRefreshedAsync();
 
-        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
         await cacheStore.Received(1).SaveAsync(
-            Arg.Is<CachedPlaylist>(cached => cached.LoadedAt == FixedNow && cached.Matches(PlaylistUri)),
+            PlaylistUri,
+            Arg.Is<PlaylistCatalog>(catalog => catalog.LoadedAt == FixedNow),
             Arg.Any<CancellationToken>());
         viewModel.ErrorMessage.Should().BeNull();
-        viewModel.AllChannels.Should().ContainSingle().Which.Title.Should().Be("News One");
+        viewModel.VisibleChannels.Should().ContainSingle().Which.Title.Should().Be("News One");
     }
 
     // Pautas 53 y 61: con «refrescar al arrancar» activado se entra
@@ -1615,37 +1604,35 @@ public sealed class ChannelsViewModelTests
     public async Task Should_DownloadPlaylistInBackground_When_RefreshOnStartupIsEnabled()
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
-        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow, CachedPlaylistValue));
+        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedCatalog(FixedNow));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ReloadedParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ReloadedParsed);
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore, refreshPlaylistOnStartup: true);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
         await viewModel.WhenPlaylistRefreshedAsync();
 
-        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
         viewModel.ErrorMessage.Should().BeNull();
-        viewModel.AllChannels.Should().ContainSingle();
+        viewModel.VisibleChannels.Should().ContainSingle();
     }
 
-    // Pauta 53: si la caché es de otra lista, no vale y se descarga.
+    // Pauta 53: sin copia local de la lista activa se descarga (la
+    // copia es por lista: la de otra lista no vale, pauta 67).
     [Fact]
-    public async Task Should_DownloadPlaylist_When_CacheIsForAnotherList()
+    public async Task Should_DownloadPlaylist_When_ThereIsNoCacheForTheActiveList()
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
-        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(
-            new Uri("https://example.com/other.m3u"),
-            FixedNow,
-            CachedPlaylistValue));
+        IPlaylistCacheStore cacheStore = CacheStoreReturning(null);
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
-        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
         viewModel.ErrorMessage.Should().BeNull();
-        viewModel.AllChannels.Should().HaveCount(3);
+        viewModel.ChannelCount.Should().Be(3);
     }
 
     // Pauta 67: cada lista guardada tiene su copia local; al cambiar
@@ -1658,30 +1645,30 @@ public sealed class ChannelsViewModelTests
         _timeProvider = new FixedTimeProvider(FixedNow);
         var otherUri = new Uri("https://example.com/other.m3u");
         var other = new SavedPlaylist("other-id", "Other", otherUri, "Agent", 30, null);
-        var otherCached = new Playlist(
-            [new Channel(1, "Other One", NewsUri, null, "Other", DomainContentKind.Live, null, null)],
-            ["Other"],
-            null);
+        PlaylistCatalog otherCached = TestCatalog.Catalog(
+            PlaylistCatalogOptions.Default,
+            FixedNow,
+            TestCatalog.Entry(1, "Other One", NewsUri, null, "Other", AmiIptvParser.ContentKind.Live, null, null));
         IPlaylistCacheStore cacheStore = Substitute.For<IPlaylistCacheStore>();
-        cacheStore.GetAsync(PlaylistUri, Arg.Any<CancellationToken>())
-            .Returns(CachedPlaylist.For(PlaylistUri, FixedNow, CachedPlaylistValue));
-        cacheStore.GetAsync(otherUri, Arg.Any<CancellationToken>())
-            .Returns(CachedPlaylist.For(otherUri, FixedNow, otherCached));
+        cacheStore.GetAsync(PlaylistUri, Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(CachedCatalog(FixedNow));
+        cacheStore.GetAsync(otherUri, Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(otherCached);
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
-        viewModel.AllChannels.Should().HaveCount(3);
+        viewModel.ChannelCount.Should().Be(3);
         viewModel.ActivePlaylistId.Should().Be(Saved.Id);
         viewModel.ChannelCount.Should().Be(3);
 
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(other);
         await viewModel.ReloadAsync(TestContext.Current.CancellationToken);
 
-        _ = loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        _ = loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
         viewModel.ErrorMessage.Should().BeNull();
-        viewModel.AllChannels.Should().ContainSingle().Which.Title.Should().Be("Other One");
+        viewModel.VisibleChannels.Should().ContainSingle().Which.Title.Should().Be("Other One");
         viewModel.ActivePlaylistId.Should().Be(other.Id);
         viewModel.ChannelCount.Should().Be(1);
     }
@@ -1695,24 +1682,24 @@ public sealed class ChannelsViewModelTests
     public async Task Should_KeepCachedPlaylistWithoutError_When_BackgroundRefreshFails()
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
-        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow.AddHours(-6), CachedPlaylistValue));
+        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedCatalog(FixedNow.AddHours(-6)));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns<ParsedPlaylist>(_ => throw new HttpRequestException("boom"));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns<PlaylistCatalog>(_ => throw new HttpRequestException("boom"));
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
         await viewModel.WhenPlaylistRefreshedAsync();
 
         viewModel.ErrorMessage.Should().BeNull();
-        viewModel.AllChannels.Should().HaveCount(3);
+        viewModel.ChannelCount.Should().Be(3);
 
         // Entrar en otra sección no vuelve a descargar lo mismo.
         await viewModel.EnterChannelsTabAsync(TestContext.Current.CancellationToken);
 
         viewModel.ErrorMessage.Should().BeNull();
-        viewModel.AllChannels.Should().HaveCount(3);
-        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        viewModel.ChannelCount.Should().Be(3);
+        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
     }
 
     // Pauta 61: el refresco forzado («Refrescar lista ahora») sí
@@ -1723,21 +1710,21 @@ public sealed class ChannelsViewModelTests
     public async Task Should_KeepCachedPlaylist_When_ForcedRefreshFails()
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
-        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow, CachedPlaylistValue));
+        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedCatalog(FixedNow));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns<ParsedPlaylist>(_ => throw new HttpRequestException("boom"));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns<PlaylistCatalog>(_ => throw new HttpRequestException("boom"));
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
         await viewModel.RefreshPlaylistAsync(TestContext.Current.CancellationToken);
 
         viewModel.ErrorMessage.Should().NotBeNullOrWhiteSpace();
-        viewModel.AllChannels.Should().HaveCount(3);
+        viewModel.ChannelCount.Should().Be(3);
 
         await viewModel.EnterChannelsTabAsync(TestContext.Current.CancellationToken);
 
-        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
     }
 
     // Pauta 53: el refresco forzado descarga aunque la caché esté vigente.
@@ -1745,62 +1732,156 @@ public sealed class ChannelsViewModelTests
     public async Task Should_DownloadPlaylist_When_RefreshIsForced()
     {
         _timeProvider = new FixedTimeProvider(FixedNow);
-        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedPlaylist.For(PlaylistUri, FixedNow, CachedPlaylistValue));
+        IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedCatalog(FixedNow));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
 
-        _ = loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
-        viewModel.AllChannels.Should().HaveCount(3);
+        _ = loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
+        viewModel.ChannelCount.Should().Be(3);
 
         await viewModel.RefreshPlaylistAsync(TestContext.Current.CancellationToken);
 
-        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
         viewModel.ErrorMessage.Should().BeNull();
-        viewModel.AllChannels.Should().HaveCount(3);
+        viewModel.ChannelCount.Should().Be(3);
     }
 
-    private static IPlaylistCacheStore CacheStoreReturning(CachedPlaylist cached)
+    // Pauta 69: cada lista usa su copia de la guía; al cambiar de
+    // lista activa se enriquece con la EPG de esa lista y, si la copia
+    // está vigente, no se descarga nada.
+    [Fact]
+    public async Task Should_UseEachPlaylistGuideWithoutDownloading_When_ActivePlaylistChanges()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        var otherUri = new Uri("https://example.com/other.m3u");
+        var other = new SavedPlaylist("other-id", "Other", otherUri, "Agent", 30, null);
+        EpgGuide GuideFor(string channelId, string title) => new(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                [channelId] =
+                [
+                    new EpgProgramme(
+                        channelId,
+                        title,
+                        FixedNow.AddHours(-1),
+                        FixedNow.AddHours(1),
+                        null,
+                        null,
+                        null),
+                ],
+            },
+            FixedNow);
+        _epgService.GetCachedGuideAsync(
+                Arg.Is<SavedPlaylist>(playlist => playlist.Id == Saved.Id),
+                Arg.Any<CancellationToken>())
+            .Returns(GuideFor("news.one", "Telediario"));
+        _epgService.GetCachedGuideAsync(
+                Arg.Is<SavedPlaylist>(playlist => playlist.Id == other.Id),
+                Arg.Any<CancellationToken>())
+            .Returns(GuideFor("other.one", "Noticias de la otra"));
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<Uri>() == otherUri
+                ? ParsedWith(TestCatalog.Entry(1, "Other One", NewsUri, null, "Other", AmiIptvParser.ContentKind.Live, "other.one", null))
+                : ParsedWith(TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, "news.one", null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
+
+        viewModel.VisibleChannels.Should().ContainSingle()
+            .Which.CurrentProgrammeTitle.Should().Be("Telediario");
+
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(other);
+        await viewModel.ReloadAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
+
+        viewModel.VisibleChannels.Should().ContainSingle()
+            .Which.CurrentProgrammeTitle.Should().Be("Noticias de la otra");
+        await _epgService.DidNotReceive().RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 70: en Favoritos también solo se crea la primera ventana.
+    [Fact]
+    public async Task Should_CreateOnlyFirstWindow_When_ThereAreManyFavourites()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(ManyChannels(5000));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+        _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns(
+            Enumerable.Range(1, 5000)
+                .Select(i => new Uri($"https://example.test/canal-{i:00}.m3u8"))
+                .ToList());
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        await viewModel.EnterFavouritesTabAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenFilterAppliedAsync();
+
+        viewModel.VisibleChannels.Should().HaveCount(ChannelsViewModel.WindowSize);
+
+        await viewModel.LoadMoreCommand.ExecuteAsync(null);
+
+        viewModel.VisibleChannels.Should().HaveCount(80);
+    }
+
+    // La librería no resuelve las URL relativas de las entradas: el
+    // item de la fila las resuelve contra la URL de la lista, para que
+    // favoritos, historial y reproducción sigan con URL absoluta.
+    [Fact]
+    public async Task Should_ResolveRelativeEntryUrl_When_CreatingTheRowItem()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(ParsedWith(TestCatalog.Entry(
+                1,
+                "News One",
+                new Uri("news-one.m3u8", UriKind.Relative),
+                null,
+                "News",
+                AmiIptvParser.ContentKind.Live,
+                null,
+                null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleChannels.Should().ContainSingle()
+            .Which.Channel.StreamUrl.Should().Be(new Uri("https://example.com/news-one.m3u8"));
+    }
+
+    private static IPlaylistCacheStore CacheStoreReturning(PlaylistCatalog? cached)
     {
         IPlaylistCacheStore store = Substitute.For<IPlaylistCacheStore>();
-        store.GetAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>()).Returns(cached);
+        store.GetAsync(Arg.Any<Uri>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(cached);
         return store;
     }
 
-    private static readonly Playlist CachedPlaylistValue = new(
-        [
-            new Channel(1, "News One", NewsUri, null, "News", DomainContentKind.Live, null, null),
-            new Channel(2, "Movie One", MovieUri, null, "Movies", DomainContentKind.Movie, null, null),
-            new Channel(3, "Sport One", SportUri, null, "Sports", DomainContentKind.Live, null, null),
-        ],
-        ["News", "Movies", "Sports"],
-        null);
+    // Copia local de la lista activa tal como la devuelve el almacén:
+    // el catálogo de la librería con su fecha de carga.
+    private static PlaylistCatalog CachedCatalog(DateTimeOffset loadedAt) =>
+        TestCatalog.Catalog(
+            PlaylistCatalogOptions.Default,
+            loadedAt,
+            TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "Movie One", MovieUri, null, "Movies", AmiIptvParser.ContentKind.Movie, null, null),
+            TestCatalog.Entry(3, "Sport One", SportUri, null, "Sports", AmiIptvParser.ContentKind.Live, null, null));
 
-    private static ParsedPlaylist ParsedWith(params ParsedPlaylistEntry[] entries) =>
-        new(
-            entries.ToList(),
-            entries.Select(entry => entry.Group).OfType<string>().Distinct().ToList(),
-            null);
+    private static PlaylistCatalog ParsedWith(params PlaylistEntry[] entries) =>
+        TestCatalog.Catalog(entries);
 
-    private static ParsedPlaylist ManyChannels(int count)
+    private static PlaylistCatalog ManyChannels(int count)
     {
-        var entries = new List<ParsedPlaylistEntry>(count);
+        var entries = new List<PlaylistEntry>(count);
         for (int i = 1; i <= count; i++)
         {
-            entries.Add(new ParsedPlaylistEntry(
-                i,
-                $"Canal {i:00}",
-                new Uri($"https://example.test/canal-{i:00}.m3u8"),
-                null,
-                "Spain",
-                DomainContentKind.Live,
-                null,
-                null));
+            entries.Add(TestCatalog.Entry(i, $"Canal {i:00}", new Uri($"https://example.test/canal-{i:00}.m3u8"), null, "Spain", AmiIptvParser.ContentKind.Live, null, null));
         }
 
-        return new ParsedPlaylist(entries, ["Spain"], null);
+        return TestCatalog.Catalog(entries.ToArray());
     }
 
     private static EpgGuide CreateLiveGuide(DateTimeOffset loadedAt) =>

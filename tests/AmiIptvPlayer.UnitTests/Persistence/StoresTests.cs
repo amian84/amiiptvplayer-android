@@ -1,6 +1,8 @@
+using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Infrastructure.Persistence;
 using AwesomeAssertions;
+using NSubstitute;
 using Xunit;
 
 namespace AmiIptvPlayer.UnitTests.Persistence;
@@ -127,6 +129,93 @@ public sealed class StoresTests : IDisposable
 
         all.Should().ContainSingle().Which.Name.Should().Be("Test");
         (await store.GetActiveAsync(CancellationToken.None))?.Id.Should().Be("id");
+    }
+
+    // Pauta 69: la configuración EPG global anterior (modo en
+    // preferencias y URL custom en epg-url.json) pasa a ser la de la
+    // lista activa sin perderla; el resto quedan en «por defecto» y la
+    // migración se persiste en playlists.json.
+    [Fact]
+    public async Task Should_MigrateGlobalEpgConfigToActivePlaylist_When_PlaylistsHaveNoEpgConfig()
+    {
+        string path = PathFor("playlists.json");
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(
+            path,
+            """{"Playlists":[{"Id":"una","Name":"Una","Url":"https://example.com/una.m3u","UserAgent":"Agent","TimeoutSeconds":30,"LastUpdatedUtc":null},{"Id":"otra","Name":"Otra","Url":"https://example.com/otra.m3u","UserAgent":"Agent","TimeoutSeconds":30,"LastUpdatedUtc":null}],"ActiveId":"otra"}""",
+            TestContext.Current.CancellationToken);
+        IAppSettingsStore legacySettings = Substitute.For<IAppSettingsStore>();
+        legacySettings.GetEpgSourceModeAsync(Arg.Any<CancellationToken>()).Returns(EpgSourceMode.Custom);
+        var legacyUrlStore = new JsonFileStore<string>(PathFor("epg-url.json"));
+        await legacyUrlStore.WriteAsync("https://example.test/epg.xml", CancellationToken.None);
+        var store = new SavedPlaylistStore(
+            TimeProvider.System,
+            new JsonFileStore<SavedPlaylistsFile>(path),
+            legacySettings,
+            legacyUrlStore);
+
+        IReadOnlyList<SavedPlaylist> all = await store.GetAllAsync(CancellationToken.None);
+
+        SavedPlaylist active = all.Single(playlist => playlist.Id == "otra");
+        active.EpgMode.Should().Be(EpgSourceMode.Custom);
+        active.EpgCustomUrl.Should().Be("https://example.test/epg.xml");
+        SavedPlaylist other = all.Single(playlist => playlist.Id == "una");
+        other.EpgMode.Should().Be(EpgSourceMode.Default);
+        other.EpgCustomUrl.Should().BeNull();
+
+        // Persistida: una lectura nueva ya trae la configuración sin
+        // volver a migrar.
+        var reread = new SavedPlaylistStore(
+            TimeProvider.System,
+            new JsonFileStore<SavedPlaylistsFile>(path));
+        (await reread.GetActiveAsync(CancellationToken.None))!.EpgMode.Should().Be(EpgSourceMode.Custom);
+    }
+
+    // Sin lista activa, la configuración global pasa a la primera.
+    [Fact]
+    public async Task Should_MigrateGlobalEpgConfigToFirstPlaylist_When_NoPlaylistIsActive()
+    {
+        string path = PathFor("playlists.json");
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(
+            path,
+            """{"Playlists":[{"Id":"una","Name":"Una","Url":"https://example.com/una.m3u","UserAgent":"Agent","TimeoutSeconds":30,"LastUpdatedUtc":null}],"ActiveId":null}""",
+            TestContext.Current.CancellationToken);
+        IAppSettingsStore legacySettings = Substitute.For<IAppSettingsStore>();
+        legacySettings.GetEpgSourceModeAsync(Arg.Any<CancellationToken>()).Returns(EpgSourceMode.Custom);
+        var store = new SavedPlaylistStore(
+            TimeProvider.System,
+            new JsonFileStore<SavedPlaylistsFile>(path),
+            legacySettings,
+            new JsonFileStore<string>(PathFor("epg-url.json")));
+
+        IReadOnlyList<SavedPlaylist> all = await store.GetAllAsync(CancellationToken.None);
+
+        all.Should().ContainSingle().Which.EpgMode.Should().Be(EpgSourceMode.Custom);
+    }
+
+    // Las listas que ya traen su configuración de EPG no se tocan.
+    [Fact]
+    public async Task Should_NotTouchEpgConfig_When_PlaylistsAlreadyHaveIt()
+    {
+        string path = PathFor("playlists.json");
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(
+            path,
+            """{"Playlists":[{"Id":"una","Name":"Una","Url":"https://example.com/una.m3u","UserAgent":"Agent","TimeoutSeconds":30,"LastUpdatedUtc":null,"EpgMode":"Custom","EpgCustomUrl":"https://example.test/suya.xml"}],"ActiveId":"una"}""",
+            TestContext.Current.CancellationToken);
+        IAppSettingsStore legacySettings = Substitute.For<IAppSettingsStore>();
+        legacySettings.GetEpgSourceModeAsync(Arg.Any<CancellationToken>()).Returns(EpgSourceMode.Default);
+        var store = new SavedPlaylistStore(
+            TimeProvider.System,
+            new JsonFileStore<SavedPlaylistsFile>(path),
+            legacySettings,
+            new JsonFileStore<string>(PathFor("epg-url.json")));
+
+        SavedPlaylist? active = await store.GetActiveAsync(CancellationToken.None);
+
+        active!.EpgMode.Should().Be(EpgSourceMode.Custom);
+        active.EpgCustomUrl.Should().Be("https://example.test/suya.xml");
     }
 
     private sealed class FixedTimeProvider : TimeProvider

@@ -1,3 +1,4 @@
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
@@ -19,7 +20,7 @@ namespace AmiIptvPlayer.UnitTests.ViewModels;
 public sealed class StartupViewModelTests
 {
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
-    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
     private static readonly DateTimeOffset GuideLoadedAt = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
 
     private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
@@ -34,13 +35,8 @@ public sealed class StartupViewModelTests
 
     private StartupViewModel CreateViewModel(EpgGuide? cachedGuide = null)
     {
-        _loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
-            [
-                new ParsedPlaylistEntry(1, "La 1", new Uri("https://example.test/la1.m3u8"), null, "General", DomainContentKind.Live, null, null),
-                new ParsedPlaylistEntry(2, "Zorro", new Uri("https://example.test/zorro.mp4"), null, "Cine", DomainContentKind.Movie, null, null),
-            ],
-            ["General", "Cine"],
-            null));
+        _loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "La 1", new Uri("https://example.test/la1.m3u8"), null, "General", AmiIptvParser.ContentKind.Live, null, null),
+                TestCatalog.Entry(2, "Zorro", new Uri("https://example.test/zorro.mp4"), null, "Cine", AmiIptvParser.ContentKind.Movie, null, null)));
         var service = new PlaylistService(_loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
@@ -51,7 +47,7 @@ public sealed class StartupViewModelTests
         _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(8760);
         _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
         _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
-        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(cachedGuide);
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(cachedGuide);
         var playbackCoordinator = new PlaybackCoordinator();
         var player = new PlayerViewModel(playbackCoordinator, NullLogger<PlayerViewModel>.Instance);
         var channels = new ChannelsViewModel(new ChannelsViewModelDependencies(
@@ -130,7 +126,7 @@ public sealed class StartupViewModelTests
         viewModel.CanContinue.Should().BeTrue();
         viewModel.IsBusy.Should().BeFalse();
         completed.Should().BeFalse();
-        await _loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
 
         viewModel.ContinueCommand.Execute(null);
 
@@ -141,7 +137,7 @@ public sealed class StartupViewModelTests
     public async Task Should_ShowErrorAndAllowContinue_When_PlaylistLoadFails()
     {
         StartupViewModel viewModel = CreateViewModel();
-        _loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        _loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
             .Throws(new HttpRequestException("boom"));
         bool completed = false;
         viewModel.LoadCompleted += (_, _) => completed = true;
@@ -167,7 +163,7 @@ public sealed class StartupViewModelTests
     {
         StartupViewModel viewModel = CreateViewModel();
         var guideGate = new TaskCompletionSource<EpgGuide?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _epgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(guideGate.Task);
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guideGate.Task);
         bool completed = false;
         viewModel.LoadCompleted += (_, _) => completed = true;
 
@@ -193,7 +189,7 @@ public sealed class StartupViewModelTests
         await viewModel.StartAsync(TestContext.Current.CancellationToken);
         await viewModel.StartAsync(TestContext.Current.CancellationToken);
 
-        await _loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _loader.Received(1).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
         completions.Should().BeTrue();
     }
 

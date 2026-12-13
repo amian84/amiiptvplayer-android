@@ -1,5 +1,5 @@
 using System.Collections.ObjectModel;
-using AmiIptvPlayer.Domain.Models;
+using AmiIptvParser;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -8,9 +8,9 @@ namespace AmiIptvPlayer.App.ViewModels;
 
 // Detalle de una serie: título, carátula, temporadas y, dentro de cada
 // una, sus episodios en orden, cada uno reproducible desde su ficha.
-// Sin TMDB: solo datos del M3U. La serie llega por su clave (el título
-// base normalizado) y se busca en los grupos que ChannelsViewModel ya
-// construyó al cargar la lista.
+// Sin TMDB: solo datos del M3U. La serie llega por su clave y se busca
+// en el catálogo de AmiIptvParser; solo se crean los items de sus
+// episodios (pauta 70).
 public sealed partial class SeriesDetailViewModel : ObservableObject
 {
     private readonly ChannelsViewModel _channelsViewModel;
@@ -84,7 +84,7 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
             return;
         }
 
-        SeriesGroup? group = _channelsViewModel.SeriesGroups.FirstOrDefault(candidate => candidate.Key == seriesKey);
+        SeriesItem? group = _channelsViewModel.FindSeries(seriesKey);
         if (group is null)
         {
             LogSeriesNotFound(seriesKey);
@@ -95,54 +95,47 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
         Title = group.Title;
         LogoUrl = group.LogoUrl;
         EpisodeCount = group.EpisodeCount;
-        SeasonCount = group.SeasonCount;
-        Summary = BuildSummary(group.EpisodeCount, group.SeasonCount);
-        var itemsByUrl = _channelsViewModel.AllChannels.ToDictionary(item => item.Channel.StreamUrl);
-        foreach (SeriesSeason season in group.Seasons)
+        SeasonCount = group.Seasons.Length;
+        Summary = BuildSummary(group.EpisodeCount, group.Seasons.Length);
+        foreach (SeriesSeasonItem season in group.Seasons)
         {
-            Seasons.Add(new SeriesSeasonViewModel(season.Label, ResolveEpisodes(season, itemsByUrl)));
+            string label = season.Number is { } number ? $"Temporada {number}" : "Sin temporada";
+            Seasons.Add(new SeriesSeasonViewModel(label, ResolveEpisodes(season)));
         }
 
         OnPropertyChanged(nameof(HasNoSeasons));
     }
 
-    // Cada episodio del M3U a su item, para que la vista tenga los
-    // comandos de ficha y reproducción. Si un episodio no está en la
-    // lista cargada, se omite. El toque en un episodio abre su ficha
-    // (EpisodeDetailPage, pauta 41), no el popup de EPG: cada item se
-    // envuelve con ShowEpisodeDetailCommand como comando de ficha, en
-    // vez del ShowChannelInfoCommand compartido que muestra el popup.
-    // La envoltura copia el estado del item original (favorito, EPG y
-    // variantes) para que nada de lo que muestra la ficha se pierda.
-    private List<ChannelItemViewModel> ResolveEpisodes(
-        SeriesSeason season,
-        Dictionary<Uri, ChannelItemViewModel> itemsByUrl)
+    // Cada episodio de la serie a su item, creado al abrir el detalle
+    // (pauta 70), con favorito y EPG aplicados. El toque en un episodio
+    // abre su ficha (EpisodeDetailPage, pauta 41), no el popup de EPG:
+    // cada item se envuelve con ShowEpisodeDetailCommand como comando
+    // de ficha, copiando el estado del item creado.
+    private List<ChannelItemViewModel> ResolveEpisodes(SeriesSeasonItem season)
     {
-        var items = new List<ChannelItemViewModel>(season.Episodes.Count);
-        foreach (Channel episode in season.Episodes)
+        var items = new List<ChannelItemViewModel>(season.Episodes.Length);
+        foreach (PlaylistEntry episode in season.Episodes)
         {
-            if (itemsByUrl.TryGetValue(episode.StreamUrl, out ChannelItemViewModel? item))
+            ChannelItemViewModel item = _channelsViewModel.CreateItem(episode);
+            items.Add(new ChannelItemViewModel(
+                item.Channel,
+                item.ToggleFavouriteCommand,
+                ShowEpisodeDetailCommand,
+                item.PlayInlineCommand)
             {
-                var detailItem = new ChannelItemViewModel(
-                    item.Channel,
-                    item.ToggleFavouriteCommand,
-                    ShowEpisodeDetailCommand,
-                    item.PlayInlineCommand)
-                {
-                    Variants = item.Variants,
-                    IsFavourite = item.IsFavourite,
-                    CurrentProgrammeTitle = item.CurrentProgrammeTitle,
-                    EpgProgress = item.EpgProgress,
-                    HasEpgProgramme = item.HasEpgProgramme,
-                    EpgIconUrl = item.EpgIconUrl,
-                    EpgStatusText = item.EpgStatusText,
-                    ShowEpgStatus = item.ShowEpgStatus,
-                    CurrentProgrammeStart = item.CurrentProgrammeStart,
-                    CurrentProgrammeEnd = item.CurrentProgrammeEnd,
-                    CurrentProgrammeDescription = item.CurrentProgrammeDescription,
-                };
-                items.Add(detailItem);
-            }
+                Variants = item.Variants,
+                VariantLabels = item.VariantLabels,
+                IsFavourite = item.IsFavourite,
+                CurrentProgrammeTitle = item.CurrentProgrammeTitle,
+                EpgProgress = item.EpgProgress,
+                HasEpgProgramme = item.HasEpgProgramme,
+                EpgIconUrl = item.EpgIconUrl,
+                EpgStatusText = item.EpgStatusText,
+                ShowEpgStatus = item.ShowEpgStatus,
+                CurrentProgrammeStart = item.CurrentProgrammeStart,
+                CurrentProgrammeEnd = item.CurrentProgrammeEnd,
+                CurrentProgrammeDescription = item.CurrentProgrammeDescription,
+            });
         }
 
         return items;

@@ -1,3 +1,4 @@
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
@@ -21,13 +22,8 @@ public sealed class PlayerPlaybackTests
     private static readonly Uri SportUri = new("https://example.test/sport-one.m3u8");
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
 
-    private static readonly ParsedPlaylist SampleParsed = new(
-        [
-            new ParsedPlaylistEntry(1, "News One", NewsUri, null, "News", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "Sport One", SportUri, null, "Sports", DomainContentKind.Live, null, null),
-        ],
-        ["News", "Sports"],
-        null);
+    private static readonly PlaylistCatalog SampleParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "Sport One", SportUri, null, "Sports", AmiIptvParser.ContentKind.Live, null, null));
 
     private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
@@ -42,7 +38,7 @@ public sealed class PlayerPlaybackTests
         IEpgDiagnosticsStore epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
         IChannelVariantPicker variantPicker = Substitute.For<IChannelVariantPicker>();
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);

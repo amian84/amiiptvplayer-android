@@ -4,10 +4,18 @@ namespace AmiIptvPlayer.Domain.Models;
 // iniciar» propio (pauta 62): el único es el de Ajustes («Refrescar la
 // lista al arrancar»); el campo RefreshOnStart que guardaban las
 // versiones anteriores en playlists.json simplemente se ignora al leer.
+// Cada lista lleva su propia configuración de EPG (pauta 69): modo
+// (por defecto o custom) y, si es custom, su URL. En las listas
+// guardadas antes de la pauta 69 los dos campos llegan a null y la
+// migración del almacén los rellena con la configuración global
+// anterior (la de la lista activa) o con «por defecto» en el resto,
+// sin perder la configuración que hubiera.
 public sealed record SavedPlaylist(
     string Id,
     string Name,
     Uri Url,
     string UserAgent,
     int TimeoutSeconds,
-    DateTimeOffset? LastUpdatedUtc);
+    DateTimeOffset? LastUpdatedUtc,
+    EpgSourceMode? EpgMode = null,
+    string? EpgCustomUrl = null);

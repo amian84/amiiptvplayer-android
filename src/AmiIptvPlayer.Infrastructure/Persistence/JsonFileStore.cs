@@ -25,6 +25,8 @@ public sealed class JsonFileStore<T>
         _filePath = filePath;
     }
 
+    public string FilePath => _filePath;
+
     public async Task<T?> ReadAsync(CancellationToken cancellationToken)
     {
         if (!File.Exists(_filePath))

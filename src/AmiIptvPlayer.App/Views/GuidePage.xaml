@@ -21,7 +21,9 @@
     </VerticalStackLayout>
     <CollectionView x:Name="RowsView"
                     Grid.Row="2"
-                    ItemsSource="{Binding Rows}">
+                    ItemsSource="{Binding Rows}"
+                    RemainingItemsThreshold="5"
+                    RemainingItemsThresholdReachedCommand="{Binding LoadMoreRowsCommand}">
       <CollectionView.EmptyView>
         <Label Text="{Binding StatusMessage}"
                HorizontalOptions="Center"

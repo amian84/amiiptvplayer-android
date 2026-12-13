@@ -25,10 +25,16 @@ public static class InfrastructureExtensions
             {
                 handler.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(PlaylistOptions.Default.DefaultTimeoutSeconds);
             });
+        // Las listas guardadas llevan su configuración de EPG (pauta
+        // 69); el almacén recibe la configuración global anterior
+        // (modo en preferencias y URL en epg-url.json) solo para
+        // migrarla a la lista activa la primera vez que se leen.
         services.AddSingleton<IPlaylistStore>(provider =>
             new SavedPlaylistStore(
                 provider.GetRequiredService<TimeProvider>(),
-                new JsonFileStore<SavedPlaylistsFile>(LocalFilePath("playlists.json"))));
+                new JsonFileStore<SavedPlaylistsFile>(LocalFilePath("playlists.json")),
+                provider.GetRequiredService<IAppSettingsStore>(),
+                new JsonFileStore<string>(LocalFilePath("epg-url.json"))));
         services.AddSingleton<IFavouriteStore>(_ =>
             new FavouriteStore(new JsonFileStore<List<string>>(LocalFilePath("favourites.json"))));
         services.AddSingleton<IThemeStore>(_ =>
@@ -40,17 +46,25 @@ public static class InfrastructureExtensions
             handler.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(30);
         });
         services.AddSingleton<IXmlTvParser, XmlTvParser>();
+        // Copia local de la guía y del matching por lista (pauta 69):
+        // un fichero por lista en la carpeta local; los ficheros
+        // únicos anteriores (epg.json / epg-matches.json) quedan como
+        // legacy y se migran a la lista que los calculó.
         services.AddSingleton<IEpgGuideStore>(_ =>
-            new EpgGuideStore(new JsonFileStore<EpgGuideFile>(LocalFilePath("epg.json"))));
+            new EpgGuideStore(
+                LocalFolderPath(),
+                new JsonFileStore<EpgGuideFile>(LocalFilePath("epg.json"))));
         services.AddSingleton<IEpgMatchStore>(_ =>
-            new EpgMatchStore(new JsonFileStore<EpgMatchFile>(LocalFilePath("epg-matches.json"))));
+            new EpgMatchStore(
+                LocalFolderPath(),
+                new JsonFileStore<EpgMatchFile>(LocalFilePath("epg-matches.json"))));
         services.AddSingleton<IEpgDiagnosticsStore>(_ =>
             new EpgDiagnosticsFileStore(LocalFilePath("epg-diagnostics.txt")));
-        // Caché local de las listas guardadas con su fecha de carga
-        // (pautas 53 y 67): un fichero por lista en la carpeta local
-        // (playlist-cache-<hash>.json; la copia única antigua
-        // playlist-cache.json se migra sola); la política de refresco
-        // vive en ChannelsViewModel, que decide cuándo descargar.
+        // Copia local de las listas guardadas (pautas 53, 67 y 70): un
+        // fichero por lista en la carpeta local con el JSON que
+        // exporta el catálogo de AmiIptvParser (la copia en el formato
+        // propio anterior se migra sola); la política de refresco vive
+        // en ChannelsViewModel, que decide cuándo descargar.
         services.AddSingleton<IPlaylistCacheStore>(_ =>
             new PlaylistCacheStore(LocalFolderPath()));
         // Registro de depuración (pauta 47): un solo fichero
@@ -60,17 +74,13 @@ public static class InfrastructureExtensions
             new AppLogService(
                 LocalFilePath("app-debug.log"),
                 provider.GetRequiredService<TimeProvider>()));
-        // EpgService resuelve la fuente efectiva (pauta 60): necesita el
-        // modo elegido en Ajustes y la lista activa para derivar la URL
-        // por defecto. IAppSettingsStore lo registra la capa App.
+        // EpgService resuelve la fuente efectiva de cada lista desde
+        // su propia configuración (pauta 69).
         services.AddSingleton<IEpgService>(provider =>
             new EpgService(
                 provider.GetRequiredService<IHttpClientFactory>(),
                 provider.GetRequiredService<IXmlTvParser>(),
                 provider.GetRequiredService<IEpgGuideStore>(),
-                new JsonFileStore<string>(LocalFilePath("epg-url.json")),
-                provider.GetRequiredService<IAppSettingsStore>(),
-                provider.GetRequiredService<IPlaylistStore>(),
                 provider.GetRequiredService<ILogger<EpgService>>(),
                 provider.GetRequiredService<ILogService>()));
         return services;

@@ -3,31 +3,84 @@ using AmiIptvPlayer.Domain.Models;
 
 namespace AmiIptvPlayer.Infrastructure.Persistence;
 
+// Matching canal -> canal EPG guardado en local, por lista (pauta 69):
+// un fichero por lista guardada (epg-matches-<hash del id>.json),
+// igual que la copia de la guía. El matching único anterior
+// (epg-matches.json) se migra solo a la lista que lo calculó —lleva su
+// PlaylistId dentro— la primera vez que se pide el de esa lista.
 public sealed class EpgMatchStore : IEpgMatchStore
 {
-    private readonly JsonFileStore<EpgMatchFile> _store;
+    private readonly string _folderPath;
+    private readonly JsonFileStore<EpgMatchFile> _legacyStore;
 
-    public EpgMatchStore(JsonFileStore<EpgMatchFile> store)
+    public EpgMatchStore(string folderPath, JsonFileStore<EpgMatchFile> legacyStore)
     {
-        ArgumentNullException.ThrowIfNull(store);
-        _store = store;
+        ArgumentException.ThrowIfNullOrWhiteSpace(folderPath);
+        ArgumentNullException.ThrowIfNull(legacyStore);
+        _folderPath = folderPath;
+        _legacyStore = legacyStore;
     }
 
-    public async Task<EpgMatchSet?> GetAsync(CancellationToken cancellationToken)
+    // Constructor anterior a la pauta 69 (tests y servicios creados a
+    // mano): un solo fichero hace de copia de cualquier lista y de
+    // legacy a la vez.
+    public EpgMatchStore(JsonFileStore<EpgMatchFile> store)
+        : this(Path.GetDirectoryName(store.FilePath) ?? ".", store)
     {
-        EpgMatchFile? file = await _store.ReadAsync(cancellationToken);
-        if (file is null || string.IsNullOrWhiteSpace(file.PlaylistId) || file.Matches.Count == 0)
+    }
+
+    public async Task<EpgMatchSet?> GetAsync(string playlistId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(playlistId);
+        EpgMatchSet? matches = ToMatchSet(await StoreFor(playlistId).ReadAsync(cancellationToken));
+        if (matches is not null && matches.PlaylistId == playlistId)
+        {
+            return matches;
+        }
+
+        // Migración del matching único anterior: solo vale para la
+        // lista que lo calculó; al migrarlo se guarda ya en el fichero
+        // de esa lista y el único se vacía para no mezclar listas.
+        EpgMatchSet? legacy = ToMatchSet(await _legacyStore.ReadAsync(cancellationToken));
+        if (legacy is null || legacy.PlaylistId != playlistId)
         {
             return null;
         }
 
-        return new EpgMatchSet(file.PlaylistId, file.EpgLoadedAt, file.Matches, file.SourceHash);
+        await SaveAsync(legacy, cancellationToken);
+        await _legacyStore.WriteAsync(new EpgMatchFile(string.Empty, DateTimeOffset.MinValue, []), cancellationToken);
+        return legacy;
     }
 
     public Task SaveAsync(EpgMatchSet matches, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(matches);
         var file = new EpgMatchFile(matches.PlaylistId, matches.EpgLoadedAt, matches.Matches.ToList(), matches.SourceHash);
-        return _store.WriteAsync(file, cancellationToken);
+        return StoreFor(matches.PlaylistId).WriteAsync(file, cancellationToken);
     }
+
+    public Task DeleteAsync(string playlistId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(playlistId);
+        try
+        {
+            File.Delete(PathFor(playlistId));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _ = ex;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private JsonFileStore<EpgMatchFile> StoreFor(string playlistId) => new(PathFor(playlistId));
+
+    private string PathFor(string playlistId) =>
+        Path.Combine(_folderPath, $"epg-matches-{EpgGuideStore.HashOf(playlistId)}.json");
+
+    private static EpgMatchSet? ToMatchSet(EpgMatchFile? file) =>
+        file is null || string.IsNullOrWhiteSpace(file.PlaylistId) || file.Matches.Count == 0
+            ? null
+            : new EpgMatchSet(file.PlaylistId, file.EpgLoadedAt, file.Matches, file.SourceHash);
 }

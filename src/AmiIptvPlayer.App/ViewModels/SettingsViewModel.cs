@@ -1,8 +1,10 @@
 using System.ComponentModel;
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Domain.Epg;
+using AmiIptvPlayer.Domain.Errors;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Domain.Results;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -42,11 +44,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     // última operación.
     private int _busyCount;
 
-    // Fuente EPG actual (pauta 60) y URL de la lista activa, para
-    // saber si la EPG por defecto está disponible sin mostrar nunca la
-    // URL derivada, que lleva credenciales.
+    // Lista activa y su configuración de EPG (pauta 69): la sección
+    // de EPG de Ajustes edita la de la lista activa, y lo dice con su
+    // nombre. Nunca se muestra la URL derivada, que lleva credenciales.
     private EpgSourceMode _epgSourceMode = IAppSettingsStore.DefaultEpgSourceMode;
-    private Uri? _activePlaylistUrl;
+    private SavedPlaylist? _activePlaylist;
     private bool _epgDefaultUnavailableShown;
     private Task _pendingEpgSourceModeTask = Task.CompletedTask;
 
@@ -134,7 +136,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
-        _activePlaylistUrl = active?.Url;
+        await LoadEpgConfigAsync(active, CancellationToken.None);
         ChannelCount = channelCount;
         SavedPlaylistCount = savedPlaylistCount;
         FavouriteCount = favouriteCount;
@@ -161,12 +163,12 @@ public sealed partial class SettingsViewModel : ObservableObject
                 return _channelsViewModel.ChannelCount;
             }
 
-            CachedPlaylist? cached = await _playlistCacheStore.GetAsync(active.Url, cancellationToken);
-            return cached?.Playlist.Channels.Count ?? 0;
+            int? cachedCount = await _playlistCacheStore.GetEntryCountAsync(active.Url, cancellationToken);
+            return cachedCount ?? 0;
         }
 
-        Result<Playlist> result = await _playlistService.LoadSavedAsync(active, cancellationToken);
-        return result is { IsSuccess: true, Value: not null } ? result.Value.Channels.Count : 0;
+        Result<PlaylistCatalog> result = await _playlistService.LoadSavedAsync(active, PlaylistCatalogOptions.Default, cancellationToken);
+        return result is { IsSuccess: true, Value: not null } ? result.Value.EntryCount : 0;
     }
 
     [ObservableProperty]
@@ -232,8 +234,17 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public bool IsDefaultEpgSource => !IsCustomEpgSource;
 
-    // URL custom de la EPG (XMLTV). Al guardarla se carga la guía;
-    // también se puede refrescar desde aquí en los dos modos.
+    // Nombre de la lista cuya EPG se está editando (pauta 69): la
+    // activa. Sin lista activa, la sección lo dice y no se puede editar.
+    [ObservableProperty]
+    private string _epgPlaylistName = "Sin lista activa";
+
+    [ObservableProperty]
+    private bool _hasActivePlaylist;
+
+    // URL custom de la EPG de la lista activa (XMLTV). Al guardarla se
+    // carga la guía de esa lista; también se puede refrescar desde
+    // aquí en los dos modos.
     [ObservableProperty]
     private string _epgUrl = string.Empty;
 
@@ -293,7 +304,6 @@ public sealed partial class SettingsViewModel : ObservableObject
             int playlistRefreshIntervalHours = await _appSettingsStore.GetPlaylistRefreshIntervalHoursAsync(cancellationToken);
             bool refreshPlaylistOnStartup = await _appSettingsStore.GetRefreshPlaylistOnStartupAsync(cancellationToken);
             bool debugLoggingEnabled = await _appSettingsStore.GetDebugLoggingEnabledAsync(cancellationToken);
-            EpgSourceMode epgSourceMode = await _appSettingsStore.GetEpgSourceModeAsync(cancellationToken);
             _loadingSettings = true;
             try
             {
@@ -305,11 +315,6 @@ public sealed partial class SettingsViewModel : ObservableObject
                 PlaylistRefreshIntervalHours = playlistRefreshIntervalHours;
                 RefreshPlaylistOnStartup = refreshPlaylistOnStartup;
                 DebugLoggingEnabled = debugLoggingEnabled;
-                _epgSourceMode = epgSourceMode;
-                SelectedEpgSourceMode = epgSourceMode == EpgSourceMode.Custom
-                    ? CustomEpgSourceLabel
-                    : DefaultEpgSourceLabel;
-                IsCustomEpgSource = epgSourceMode == EpgSourceMode.Custom;
             }
             finally
             {
@@ -324,7 +329,6 @@ public sealed partial class SettingsViewModel : ObservableObject
             IReadOnlyList<SavedPlaylist> saved = await _playlistStore.GetAllAsync(cancellationToken);
             SavedPlaylistCount = saved.Count;
             SavedPlaylist? active = await _playlistStore.GetActiveAsync(cancellationToken);
-            _activePlaylistUrl = active?.Url;
 
             // Con la política de refresco (pauta 53), abrir Ajustes no
             // debe descargar la lista solo para contar canales, y el
@@ -335,10 +339,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             FavouriteCount = (await _favouriteStore.GetAllAsync(cancellationToken)).Count;
             HistoryCount = (await _historyStore.GetRecentAsync(cancellationToken)).Count;
 
-            EpgUrl = await _epgService.GetEpgUrlAsync(cancellationToken) ?? string.Empty;
-            DateTimeOffset? lastUpdated = await _epgService.GetLastUpdatedAsync(cancellationToken);
-            EpgLastUpdated = lastUpdated is null ? "EPG no cargada." : $"EPG actualizada: {lastUpdated:dd/MM/yyyy HH:mm}.";
-            UpdateEpgAvailabilityStatus();
+            await LoadEpgConfigAsync(active, cancellationToken);
             TmdbApiKey = await _appSettingsStore.GetTmdbApiKeyAsync(cancellationToken) ?? string.Empty;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -361,18 +362,27 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             await Task.Yield();
-            Result saved = await _epgService.SaveEpgUrlAsync(string.IsNullOrWhiteSpace(EpgUrl) ? null : EpgUrl.Trim(), cancellationToken);
-            if (saved.IsFailure)
+            if (_activePlaylist is null)
             {
-                EpgStatusMessage = saved.DomainError?.Message ?? "No se pudo guardar la URL de la EPG.";
+                EpgStatusMessage = "EPG no disponible: no hay lista activa. Elige una lista en «Mis listas».";
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(EpgUrl))
+            string? customUrl = string.IsNullOrWhiteSpace(EpgUrl) ? null : EpgUrl.Trim();
+            if (customUrl is not null && !IsValidEpgUrl(customUrl))
+            {
+                EpgStatusMessage = EpgErrors.InvalidUrl.Message;
+                return;
+            }
+
+            _activePlaylist = _activePlaylist with { EpgCustomUrl = customUrl };
+            await _playlistStore.SaveAsync(_activePlaylist, cancellationToken);
+
+            if (customUrl is null)
             {
                 EpgStatusMessage = "URL de EPG borrada.";
                 EpgLastUpdated = "EPG no cargada.";
-                _logService.LogInfo("EPG", "URL de EPG borrada.");
+                _logService.LogInfo("EPG", $"URL de EPG borrada para la lista {_activePlaylist.Name}.");
                 _channelsViewModel?.ScheduleEpgRefresh();
                 return;
             }
@@ -400,7 +410,14 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             await Task.Yield();
-            Result<EpgGuide> result = await _epgService.RefreshAsync(cancellationToken);
+            if (_activePlaylist is null)
+            {
+                EpgStatusMessage = "EPG no disponible: no hay lista activa. Elige una lista en «Mis listas».";
+                EpgLastUpdated = "EPG no cargada.";
+                return;
+            }
+
+            Result<EpgGuide> result = await _epgService.RefreshAsync(_activePlaylist, cancellationToken);
             if (result is { IsSuccess: true, Value: not null })
             {
                 EpgStatusMessage = "EPG actualizada.";
@@ -412,7 +429,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             {
                 EpgStatusMessage = result.DomainError?.Message ?? "No se pudo refrescar la guía.";
                 _epgDefaultUnavailableShown = result.DomainError?.Code == "epg.default_not_available";
-                DateTimeOffset? lastUpdated = await _epgService.GetLastUpdatedAsync(cancellationToken);
+                DateTimeOffset? lastUpdated = await _epgService.GetLastUpdatedAsync(_activePlaylist, cancellationToken);
                 EpgLastUpdated = lastUpdated is null ? "EPG no cargada." : $"EPG actualizada: {lastUpdated:dd/MM/yyyy HH:mm}.";
                 _logService.LogWarning("EPG", $"No se pudo refrescar la EPG: {result.DomainError?.Message ?? "sin detalle"}.");
             }
@@ -669,14 +686,20 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             await Task.Yield();
-            await _appSettingsStore.SaveEpgSourceModeAsync(mode, CancellationToken.None);
+            if (_activePlaylist is null)
+            {
+                EpgStatusMessage = "EPG no disponible: no hay lista activa. Elige una lista en «Mis listas».";
+                return;
+            }
+
+            _activePlaylist = _activePlaylist with { EpgMode = mode };
+            await _playlistStore.SaveAsync(_activePlaylist, CancellationToken.None);
             _logService.LogInfo(
                 "EPG",
                 mode == EpgSourceMode.Custom
-                    ? "Fuente de la EPG: custom."
-                    : "Fuente de la EPG: por defecto.");
+                    ? $"Fuente de la EPG de la lista {_activePlaylist.Name}: custom."
+                    : $"Fuente de la EPG de la lista {_activePlaylist.Name}: por defecto.");
             await RefreshEpgAsync(CancellationToken.None);
-            _activePlaylistUrl = (await _playlistStore.GetActiveAsync(CancellationToken.None))?.Url;
             UpdateEpgAvailabilityStatus();
         }
         catch (Exception ex)
@@ -690,6 +713,41 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    // Configuración de EPG de la lista activa (pauta 69) en la
+    // sección de Ajustes: su nombre, su modo, su URL custom y cuándo
+    // se actualizó su guía. Al cambiar de lista activa con Ajustes en
+    // pantalla, la sección pasa a editar la EPG de la nueva.
+    private async Task LoadEpgConfigAsync(SavedPlaylist? active, CancellationToken cancellationToken)
+    {
+        _activePlaylist = active;
+        HasActivePlaylist = active is not null;
+        EpgPlaylistName = active is null ? "Sin lista activa" : $"Lista activa: {active.Name}";
+        _epgSourceMode = active is null ? EpgSourceMode.Default : EpgSource.ModeFor(active);
+        _loadingSettings = true;
+        try
+        {
+            SelectedEpgSourceMode = _epgSourceMode == EpgSourceMode.Custom
+                ? CustomEpgSourceLabel
+                : DefaultEpgSourceLabel;
+            IsCustomEpgSource = _epgSourceMode == EpgSourceMode.Custom;
+            EpgUrl = active is null ? string.Empty : EpgSource.CustomUrlFor(active) ?? string.Empty;
+        }
+        finally
+        {
+            _loadingSettings = false;
+        }
+
+        DateTimeOffset? lastUpdated = active is null
+            ? null
+            : await _epgService.GetLastUpdatedAsync(active, cancellationToken);
+        EpgLastUpdated = lastUpdated is null ? "EPG no cargada." : $"EPG actualizada: {lastUpdated:dd/MM/yyyy HH:mm}.";
+        UpdateEpgAvailabilityStatus();
+    }
+
+    private static bool IsValidEpgUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
     // Aviso en español cuando la EPG por defecto no está disponible:
     // sin lista activa o con una lista sin datos de acceso Xtream no
     // hay guía que descargar hasta que haya lista válida o se pase a
@@ -697,7 +755,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private void UpdateEpgAvailabilityStatus()
     {
         if (_epgSourceMode == EpgSourceMode.Custom
-            || EpgSource.DeriveDefaultUrl(_activePlaylistUrl) is not null)
+            || EpgSource.DeriveDefaultUrl(_activePlaylist?.Url) is not null)
         {
             if (_epgDefaultUnavailableShown)
             {
@@ -708,7 +766,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
-        EpgStatusMessage = _activePlaylistUrl is null
+        EpgStatusMessage = _activePlaylist is null
             ? "EPG por defecto no disponible: no hay lista activa. Elige una lista o usa EPG custom."
             : "EPG por defecto no disponible: la lista activa no trae usuario y contraseña de Xtream. Usa EPG custom.";
         _epgDefaultUnavailableShown = true;

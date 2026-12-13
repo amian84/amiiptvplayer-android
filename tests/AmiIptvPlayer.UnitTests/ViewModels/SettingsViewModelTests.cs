@@ -1,3 +1,4 @@
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
@@ -19,13 +20,8 @@ public sealed class SettingsViewModelTests
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
     private static readonly Uri ChannelUri = new("https://example.test/news-one.m3u8");
 
-    private static readonly ParsedPlaylist SampleParsed = new(
-        [
-            new ParsedPlaylistEntry(1, "News One", ChannelUri, null, "News", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "Sport One", new Uri("https://example.test/sport-one.m3u8"), null, "Sports", DomainContentKind.Live, null, null),
-        ],
-        ["News", "Sports"],
-        null);
+    private static readonly PlaylistCatalog SampleParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "News One", ChannelUri, null, "News", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "Sport One", new Uri("https://example.test/sport-one.m3u8"), null, "Sports", AmiIptvParser.ContentKind.Live, null, null));
 
     private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
@@ -33,14 +29,9 @@ public sealed class SettingsViewModelTests
 
     private static readonly SavedPlaylist OtherSaved = new("other-id", "Other", OtherPlaylistUri, "Agent", 30, null);
 
-    private static readonly ParsedPlaylist OtherParsed = new(
-        [
-            new ParsedPlaylistEntry(1, "Other One", new Uri("https://example.test/other-one.m3u8"), null, "Other", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "Other Two", new Uri("https://example.test/other-two.m3u8"), null, "Other", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(3, "Other Three", new Uri("https://example.test/other-three.m3u8"), null, "Other", DomainContentKind.Live, null, null),
-        ],
-        ["Other"],
-        null);
+    private static readonly PlaylistCatalog OtherParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "Other One", new Uri("https://example.test/other-one.m3u8"), null, "Other", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "Other Two", new Uri("https://example.test/other-two.m3u8"), null, "Other", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(3, "Other Three", new Uri("https://example.test/other-three.m3u8"), null, "Other", AmiIptvParser.ContentKind.Live, null, null));
 
     private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
     private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
@@ -53,7 +44,7 @@ public sealed class SettingsViewModelTests
     private SettingsViewModel CreateViewModel(ChannelsViewModel? channelsViewModel = null, IPlaylistCacheStore? cacheStore = null)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
@@ -68,8 +59,7 @@ public sealed class SettingsViewModelTests
         _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
         _appSettingsStore.GetTmdbApiKeyAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
         _appSettingsStore.GetDebugLoggingEnabledAsync(Arg.Any<CancellationToken>()).Returns(false);
-        _epgService.GetEpgUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
-        _epgService.GetLastUpdatedAsync(Arg.Any<CancellationToken>()).Returns((DateTimeOffset?)null);
+        _epgService.GetLastUpdatedAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns((DateTimeOffset?)null);
         return new SettingsViewModel(new SettingsViewModelDependencies(
             service,
             _playlistStore,
@@ -90,7 +80,7 @@ public sealed class SettingsViewModelTests
         IPlaylistLoader loader = playlistLoader ?? Substitute.For<IPlaylistLoader>();
         if (playlistLoader is null)
         {
-            loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+            loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
         }
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
@@ -266,7 +256,7 @@ public sealed class SettingsViewModelTests
     public async Task Should_RefreshChannelCount_When_ActivePlaylistChanges()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<Uri>() == OtherPlaylistUri ? OtherParsed : SampleParsed);
         ChannelsViewModel channels = CreateChannelsViewModel(loader);
         await channels.InitializeAsync(TestContext.Current.CancellationToken);
@@ -298,15 +288,8 @@ public sealed class SettingsViewModelTests
     {
         ChannelsViewModel channels = CreateChannelsViewModel();
         await channels.InitializeAsync(TestContext.Current.CancellationToken);
-        var cachedOther = new Playlist(
-            Enumerable.Range(1, 5)
-                .Select(i => new Channel(i, $"Other {i}", new Uri($"https://example.test/other-{i}.m3u8"), null, "Other", DomainContentKind.Live, null, null))
-                .ToList(),
-            ["Other"],
-            null);
         IPlaylistCacheStore cacheStore = Substitute.For<IPlaylistCacheStore>();
-        cacheStore.GetAsync(OtherPlaylistUri, Arg.Any<CancellationToken>())
-            .Returns(CachedPlaylist.For(OtherPlaylistUri, DateTimeOffset.UnixEpoch, cachedOther));
+        cacheStore.GetEntryCountAsync(OtherPlaylistUri, Arg.Any<CancellationToken>()).Returns(5);
         SettingsViewModel viewModel = CreateViewModel(channels, cacheStore);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(OtherSaved);
 
@@ -322,7 +305,7 @@ public sealed class SettingsViewModelTests
     public async Task Should_NotRefreshCounts_When_DetachedFromChannels()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<Uri>() == OtherPlaylistUri ? OtherParsed : SampleParsed);
         ChannelsViewModel channels = CreateChannelsViewModel(loader);
         await channels.InitializeAsync(TestContext.Current.CancellationToken);
@@ -418,8 +401,9 @@ public sealed class SettingsViewModelTests
         viewModel.StatusMessage.Should().Contain("https://github.com/amian84/amiiptvplayer-android");
     }
 
-    // Pauta 60: por defecto viene «Por defecto», sin campo de URL, y
-    // con una lista sin datos Xtream se indica en español.
+    // Pautas 60 y 69: la sección de EPG edita la de la lista activa
+    // (se ve su nombre); por defecto viene «Por defecto», sin campo de
+    // URL, y con una lista sin datos Xtream se indica en español.
     [Fact]
     public async Task Should_SelectDefaultEpgSource_When_SettingsAreLoaded()
     {
@@ -427,6 +411,8 @@ public sealed class SettingsViewModelTests
 
         await viewModel.LoadCommand.ExecuteAsync(null);
 
+        viewModel.HasActivePlaylist.Should().BeTrue();
+        viewModel.EpgPlaylistName.Should().Be("Lista activa: Test");
         viewModel.SelectedEpgSourceMode.Should().Be("Por defecto");
         viewModel.IsDefaultEpgSource.Should().BeTrue();
         viewModel.IsCustomEpgSource.Should().BeFalse();
@@ -454,11 +440,11 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
-    public async Task Should_ShowEpgUrlField_When_ModeIsCustom()
+    public async Task Should_ShowEpgUrlField_When_ActivePlaylistModeIsCustom()
     {
         SettingsViewModel viewModel = CreateViewModel();
-        _appSettingsStore.GetEpgSourceModeAsync(Arg.Any<CancellationToken>()).Returns(EpgSourceMode.Custom);
-        _epgService.GetEpgUrlAsync(Arg.Any<CancellationToken>()).Returns("https://example.test/epg.xml");
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(
+            Saved with { EpgMode = EpgSourceMode.Custom, EpgCustomUrl = "https://example.test/epg.xml" });
 
         await viewModel.LoadCommand.ExecuteAsync(null);
 
@@ -473,15 +459,19 @@ public sealed class SettingsViewModelTests
     {
         SettingsViewModel viewModel = CreateViewModel();
         var guide = new EpgGuide(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
-        _epgService.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Result.Success<EpgGuide>(guide));
+        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(Result.Success<EpgGuide>(guide));
         await viewModel.LoadCommand.ExecuteAsync(null);
 
         viewModel.SelectedEpgSourceMode = "Custom";
         await viewModel.WhenEpgSourceModeChangedAsync();
 
         viewModel.IsCustomEpgSource.Should().BeTrue();
-        await _appSettingsStore.Received(1).SaveEpgSourceModeAsync(EpgSourceMode.Custom, Arg.Any<CancellationToken>());
-        await _epgService.Received(1).RefreshAsync(Arg.Any<CancellationToken>());
+        await _playlistStore.Received(1).SaveAsync(
+            Arg.Is<SavedPlaylist>(playlist => playlist.Id == Saved.Id && playlist.EpgMode == EpgSourceMode.Custom),
+            Arg.Any<CancellationToken>());
+        await _epgService.Received(1).RefreshAsync(
+            Arg.Is<SavedPlaylist>(playlist => playlist.EpgMode == EpgSourceMode.Custom),
+            Arg.Any<CancellationToken>());
         viewModel.EpgStatusMessage.Should().Be("EPG actualizada.");
         viewModel.IsBusy.Should().BeFalse();
     }
@@ -490,8 +480,9 @@ public sealed class SettingsViewModelTests
     public async Task Should_WarnInSpanish_When_ModeChangesToDefaultWithoutXtreamPlaylist()
     {
         SettingsViewModel viewModel = CreateViewModel();
-        _appSettingsStore.GetEpgSourceModeAsync(Arg.Any<CancellationToken>()).Returns(EpgSourceMode.Custom);
-        _epgService.RefreshAsync(Arg.Any<CancellationToken>())
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(
+            Saved with { EpgMode = EpgSourceMode.Custom, EpgCustomUrl = "https://example.test/epg.xml" });
+        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>())
             .Returns(Result.Failure<EpgGuide>(new DomainError(
                 "epg.default_not_available",
                 "EPG por defecto no disponible: la lista activa no trae usuario y contraseña de Xtream o no hay lista activa. Usa EPG custom.")));
@@ -502,7 +493,9 @@ public sealed class SettingsViewModelTests
 
         viewModel.IsDefaultEpgSource.Should().BeTrue();
         viewModel.IsCustomEpgSource.Should().BeFalse();
-        await _appSettingsStore.Received(1).SaveEpgSourceModeAsync(EpgSourceMode.Default, Arg.Any<CancellationToken>());
+        await _playlistStore.Received(1).SaveAsync(
+            Arg.Is<SavedPlaylist>(playlist => playlist.Id == Saved.Id && playlist.EpgMode == EpgSourceMode.Default),
+            Arg.Any<CancellationToken>());
         viewModel.EpgStatusMessage.Should().Contain("EPG por defecto no disponible");
         viewModel.EpgStatusMessage.Should().Contain("no trae usuario y contraseña de Xtream");
         viewModel.EpgLastUpdated.Should().Be("EPG no cargada.");
@@ -513,42 +506,72 @@ public sealed class SettingsViewModelTests
     {
         SettingsViewModel viewModel = CreateViewModel();
         var guide = new EpgGuide(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
-        _epgService.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Result.Success<EpgGuide>(guide));
+        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(Result.Success<EpgGuide>(guide));
         await viewModel.LoadCommand.ExecuteAsync(null);
 
         await viewModel.RefreshEpgCommand.ExecuteAsync(null);
 
         viewModel.IsDefaultEpgSource.Should().BeTrue();
-        await _epgService.Received(1).RefreshAsync(Arg.Any<CancellationToken>());
+        await _epgService.Received(1).RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
         viewModel.EpgStatusMessage.Should().Be("EPG actualizada.");
     }
 
+    // Pauta 69: la URL custom se guarda en la lista activa y se
+    // refresca su guía.
     [Fact]
-    public async Task Should_SaveAndRefreshEpg_When_SaveEpgUrlIsInvoked()
+    public async Task Should_SaveUrlOnActivePlaylistAndRefreshEpg_When_SaveEpgUrlIsInvoked()
     {
         SettingsViewModel viewModel = CreateViewModel();
         var guide = new EpgGuide(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
-        _epgService.SaveEpgUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
-        _epgService.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Result.Success<EpgGuide>(guide));
+        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(Result.Success<EpgGuide>(guide));
+        await viewModel.LoadCommand.ExecuteAsync(null);
         viewModel.EpgUrl = "https://example.test/epg.xml";
 
         await viewModel.SaveEpgUrlCommand.ExecuteAsync(null);
 
-        await _epgService.Received(1).SaveEpgUrlAsync("https://example.test/epg.xml", Arg.Any<CancellationToken>());
+        await _playlistStore.Received(1).SaveAsync(
+            Arg.Is<SavedPlaylist>(playlist =>
+                playlist.Id == Saved.Id && playlist.EpgCustomUrl == "https://example.test/epg.xml"),
+            Arg.Any<CancellationToken>());
+        await _epgService.Received(1).RefreshAsync(
+            Arg.Is<SavedPlaylist>(playlist => playlist.EpgCustomUrl == "https://example.test/epg.xml"),
+            Arg.Any<CancellationToken>());
         viewModel.EpgStatusMessage.Should().Be("EPG actualizada.");
     }
 
     [Fact]
-    public async Task Should_ShowError_When_SaveEpgUrlFails()
+    public async Task Should_ShowSpanishError_When_SaveEpgUrlIsInvalid()
     {
         SettingsViewModel viewModel = CreateViewModel();
-        _epgService.SaveEpgUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Failure(new DomainError("epg.invalid_url", "The EPG URL is not valid.")));
+        await viewModel.LoadCommand.ExecuteAsync(null);
         viewModel.EpgUrl = "not-a-url";
 
         await viewModel.SaveEpgUrlCommand.ExecuteAsync(null);
 
-        viewModel.EpgStatusMessage.Should().Be("The EPG URL is not valid.");
+        viewModel.EpgStatusMessage.Should().Be("La URL de la EPG no es una URL válida.");
+        await _playlistStore.DidNotReceive().SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 69: sin lista activa la sección de EPG lo dice y no guarda
+    // nada en ninguna lista.
+    [Fact]
+    public async Task Should_ShowNoActivePlaylist_When_ThereIsNoActivePlaylist()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns((SavedPlaylist?)null);
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.HasActivePlaylist.Should().BeFalse();
+        viewModel.EpgPlaylistName.Should().Be("Sin lista activa");
+        viewModel.EpgStatusMessage.Should().Contain("no hay lista activa");
+
+        viewModel.EpgUrl = "https://example.test/epg.xml";
+        await viewModel.SaveEpgUrlCommand.ExecuteAsync(null);
+
+        viewModel.EpgStatusMessage.Should().Contain("no hay lista activa");
+        await _playlistStore.DidNotReceive().SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -684,11 +707,12 @@ public sealed class SettingsViewModelTests
     {
         SettingsViewModel viewModel = CreateViewModel();
         var guide = new EpgGuide(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
-        // El guardado se retiene hasta que el test lo libera, para que
-        // la comprobación del spinner no dependa de una carrera.
-        var saveTcs = new TaskCompletionSource<Result>();
-        _epgService.SaveEpgUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(saveTcs.Task);
-        _epgService.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Result.Success<EpgGuide>(guide));
+        // La descarga de la guía se retiene hasta que el test la
+        // libera, para que la comprobación del spinner no dependa de
+        // una carrera.
+        var refreshTcs = new TaskCompletionSource<Result<EpgGuide>>();
+        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(refreshTcs.Task);
+        await viewModel.LoadCommand.ExecuteAsync(null);
         viewModel.EpgUrl = "https://example.test/epg.xml";
 
         Task saving = viewModel.SaveEpgUrlCommand.ExecuteAsync(null);
@@ -696,7 +720,7 @@ public sealed class SettingsViewModelTests
         // Guardar la URL y cargar la guía es trabajo pesado: el spinner
         // está activo durante la descarga y se baja al terminar.
         viewModel.IsBusy.Should().BeTrue();
-        saveTcs.SetResult(Result.Success());
+        refreshTcs.SetResult(Result.Success<EpgGuide>(guide));
         await saving;
         viewModel.IsBusy.Should().BeFalse();
         viewModel.EpgStatusMessage.Should().Be("EPG actualizada.");
@@ -710,7 +734,8 @@ public sealed class SettingsViewModelTests
         // El refresco se retiene hasta que el test lo libera, para que
         // la comprobación del spinner no dependa de una carrera.
         var refreshTcs = new TaskCompletionSource<Result<EpgGuide>>();
-        _epgService.RefreshAsync(Arg.Any<CancellationToken>()).Returns(refreshTcs.Task);
+        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(refreshTcs.Task);
+        await viewModel.LoadCommand.ExecuteAsync(null);
 
         Task refreshing = viewModel.RefreshEpgCommand.ExecuteAsync(null);
 

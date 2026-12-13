@@ -1,3 +1,4 @@
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
@@ -26,18 +27,13 @@ public sealed class GuidePlaybackTests
     private static readonly Uri XxxUri = new("https://example.test/cine-xxx.m3u8");
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
 
-    private static readonly ParsedPlaylist SampleParsed = new(
-        [
-            new ParsedPlaylistEntry(1, "La 1 HD 1080", La1Hd1080Uri, null, "General", DomainContentKind.Live, "la1.es", null),
-            new ParsedPlaylistEntry(2, "La 1 HD", La1HdUri, null, "General", DomainContentKind.Live, "la1.es", null),
-            new ParsedPlaylistEntry(3, "Antena 3 HD", Antena3HdUri, null, "General", DomainContentKind.Live, "antena3.es", null),
-            new ParsedPlaylistEntry(4, "Antena 3", Antena3Uri, null, "General", DomainContentKind.Live, "antena3.es", null),
-            new ParsedPlaylistEntry(5, "Cine XXX", XxxUri, null, "CINE PELÍCULAS XXX", DomainContentKind.Live, "xxx.es", null),
-        ],
-        ["General", "CINE PELÍCULAS XXX"],
-        null);
+    private static readonly PlaylistCatalog SampleParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "La 1 HD 1080", La1Hd1080Uri, null, "General", AmiIptvParser.ContentKind.Live, "la1.es", null),
+            TestCatalog.Entry(2, "La 1 HD", La1HdUri, null, "General", AmiIptvParser.ContentKind.Live, "la1.es", null),
+            TestCatalog.Entry(3, "Antena 3 HD", Antena3HdUri, null, "General", AmiIptvParser.ContentKind.Live, "antena3.es", null),
+            TestCatalog.Entry(4, "Antena 3", Antena3Uri, null, "General", AmiIptvParser.ContentKind.Live, "antena3.es", null),
+            TestCatalog.Entry(5, "Cine XXX", XxxUri, null, "CINE PELÍCULAS XXX", AmiIptvParser.ContentKind.Live, "xxx.es", null));
 
-    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
     private static EpgGuide LiveGuide()
     {
@@ -62,7 +58,7 @@ public sealed class GuidePlaybackTests
         IAppSettingsStore Settings,
         IChannelVariantPicker VariantPicker);
 
-    private static Setup CreateSetup(bool groupChannels, bool hideAdultContent)
+    private static Setup CreateSetup(bool groupChannels, bool hideAdultContent, PlaylistCatalog? catalog = null, EpgGuide? cachedGuide = null)
     {
         IPlaylistStore playlistStore = Substitute.For<IPlaylistStore>();
         IFavouriteStore favouriteStore = Substitute.For<IFavouriteStore>();
@@ -74,7 +70,7 @@ public sealed class GuidePlaybackTests
         IEpgDiagnosticsStore epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
         IChannelVariantPicker variantPicker = Substitute.For<IChannelVariantPicker>();
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(catalog ?? SampleParsed);
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
@@ -84,7 +80,7 @@ public sealed class GuidePlaybackTests
         appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
         appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(groupChannels);
         appSettingsStore.GetHideAdultContentAsync(Arg.Any<CancellationToken>()).Returns(hideAdultContent);
-        guideEpgService.GetCachedGuideAsync(Arg.Any<CancellationToken>()).Returns(LiveGuide());
+        guideEpgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(cachedGuide ?? LiveGuide());
 
         var coordinator = new PlaybackCoordinator();
         var player = new PlayerViewModel(coordinator, NullLogger<PlayerViewModel>.Instance);
@@ -109,14 +105,17 @@ public sealed class GuidePlaybackTests
             player,
             TimeProvider.System,
             NullLogger<GuideViewModel>.Instance,
-            appSettingsStore,
             variantPicker);
         return new Setup(channels, guide, player, coordinator, appSettingsStore, variantPicker);
     }
 
-    private static async Task<Setup> CreateLoadedSetupAsync(bool groupChannels, bool hideAdultContent)
+    private static async Task<Setup> CreateLoadedSetupAsync(
+        bool groupChannels,
+        bool hideAdultContent,
+        PlaylistCatalog? catalog = null,
+        EpgGuide? cachedGuide = null)
     {
-        Setup setup = CreateSetup(groupChannels, hideAdultContent);
+        Setup setup = CreateSetup(groupChannels, hideAdultContent, catalog, cachedGuide);
         await setup.Guide.InitializeAsync(TestContext.Current.CancellationToken);
         return setup;
     }
@@ -174,10 +173,10 @@ public sealed class GuidePlaybackTests
     public async Task Should_PlayChosenVariant_When_GroupedChannelHasMultipleVariants()
     {
         Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
-        ChannelItemViewModel chosenVariant = setup.Channels.AllChannels[1];
+        ChannelItemViewModel chosenVariant = setup.Guide.Rows[0].Channel.Variants![1];
         setup.VariantPicker
-            .PickVariantAsync(Arg.Any<IReadOnlyList<Channel>>(), Arg.Any<CancellationToken>())
-            .Returns(chosenVariant.Channel);
+            .PickVariantAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns(1);
         setup.Guide.SelectedProgramme = setup.Guide.Rows[0].Programmes[0];
 
         // La navegación a PlayerPage falla en tests (sin Shell) y queda
@@ -185,7 +184,7 @@ public sealed class GuidePlaybackTests
         await setup.Guide.PlaySelectedCommand.ExecuteAsync(null);
 
         await setup.VariantPicker.Received(1).PickVariantAsync(
-            Arg.Is<IReadOnlyList<Channel>>(variants => variants.Count == 2),
+            Arg.Is<IReadOnlyList<string>>(labels => labels.Count == 2),
             Arg.Any<CancellationToken>());
         setup.Player.CurrentChannel.Should().Be(chosenVariant);
         setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
@@ -197,8 +196,8 @@ public sealed class GuidePlaybackTests
     {
         Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
         setup.VariantPicker
-            .PickVariantAsync(Arg.Any<IReadOnlyList<Channel>>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<Channel?>(null));
+            .PickVariantAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<int?>(null));
         setup.Guide.SelectedProgramme = setup.Guide.Rows[0].Programmes[0];
 
         await setup.Guide.PlaySelectedCommand.ExecuteAsync(null);
@@ -212,7 +211,7 @@ public sealed class GuidePlaybackTests
     public async Task Should_StopFullscreenAndResumeInlineWithSingleSound_When_LeavingGuidePlayerForHome()
     {
         Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
-        ChannelItemViewModel played = setup.Channels.AllChannels[4];
+        ChannelItemViewModel played = setup.Guide.Rows[2].Channel;
         setup.Guide.SelectedProgramme = setup.Guide.Rows[2].Programmes[0];
 
         await setup.Guide.PlaySelectedCommand.ExecuteAsync(null);
@@ -246,7 +245,7 @@ public sealed class GuidePlaybackTests
     public async Task Should_ResumeFullscreen_When_StopFullscreenWasCalled()
     {
         Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
-        ChannelItemViewModel played = setup.Channels.AllChannels[4];
+        ChannelItemViewModel played = setup.Guide.Rows[2].Channel;
         setup.Guide.SelectedProgramme = setup.Guide.Rows[2].Programmes[0];
         await setup.Guide.PlaySelectedCommand.ExecuteAsync(null);
         setup.Player.StopFullscreen();
@@ -258,5 +257,50 @@ public sealed class GuidePlaybackTests
         setup.Player.CurrentSource.Should().Be(XxxUri.AbsoluteUri);
         setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
         setup.Coordinator.IsPlaying.Should().BeTrue();
+    }
+
+    // Pauta 70: la parrilla solo crea las filas de la primera ventana
+    // (20+20) y al hacer scroll pide las siguientes, sin construir las
+    // 85 filas de golpe.
+    [Fact]
+    public async Task Should_CreateOnlyFirstRowWindow_When_GuideHasManyChannels()
+    {
+        DateTimeOffset now = TimeProvider.System.GetUtcNow();
+        var entries = new List<PlaylistEntry>(85);
+        var programmes = new Dictionary<string, IReadOnlyList<EpgProgramme>>();
+        for (int i = 1; i <= 85; i++)
+        {
+            string channelId = $"canal{i}.es";
+            entries.Add(TestCatalog.Entry(
+                i,
+                $"Canal {i:00}",
+                new Uri($"https://example.test/canal-{i:00}.m3u8"),
+                null,
+                "General",
+                AmiIptvParser.ContentKind.Live,
+                channelId,
+                null));
+            programmes[channelId] =
+            [
+                new EpgProgramme(channelId, $"Programa {i:00}", now.AddHours(-1), now.AddHours(1), null, null, null),
+            ];
+        }
+
+        Setup setup = await CreateLoadedSetupAsync(
+            groupChannels: true,
+            hideAdultContent: false,
+            TestCatalog.Catalog(entries.ToArray()),
+            new EpgGuide(programmes, now));
+
+        setup.Guide.Rows.Should().HaveCount(GuideViewModel.RowWindowSize);
+        setup.Guide.Rows[0].Channel.Title.Should().Be("Canal 01");
+
+        await setup.Guide.LoadMoreRowsCommand.ExecuteAsync(null);
+
+        setup.Guide.Rows.Should().HaveCount(80);
+
+        await setup.Guide.LoadMoreRowsCommand.ExecuteAsync(null);
+
+        setup.Guide.Rows.Should().HaveCount(85);
     }
 }

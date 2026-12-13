@@ -33,6 +33,7 @@
     <ProjectReference Include="..\AmiIptvPlayer.Media3.Ffmpeg\AmiIptvPlayer.Media3.Ffmpeg.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="AmiIptvParser" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Microsoft.Maui.Controls" />
     <!-- Media3 para el ExoPlayerView propio (pauta 50): el reproductor

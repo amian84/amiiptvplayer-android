@@ -7,6 +7,7 @@
     <ProjectReference Include="..\AmiIptvPlayer.Domain\AmiIptvPlayer.Domain.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="AmiIptvParser" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
 </Project>

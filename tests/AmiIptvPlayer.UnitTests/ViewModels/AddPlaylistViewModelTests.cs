@@ -1,3 +1,4 @@
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
@@ -19,15 +20,9 @@ public sealed class AddPlaylistViewModelTests
     private static readonly Uri FirstChannelUri = new("https://example.test/first-one.m3u8");
     private static readonly Uri SecondChannelUri = new("https://example.test/second-one.m3u8");
 
-    private static readonly ParsedPlaylist FirstParsed = new(
-        [new ParsedPlaylistEntry(1, "First One", FirstChannelUri, null, "News", DomainContentKind.Live, null, null)],
-        ["News"],
-        null);
+    private static readonly PlaylistCatalog FirstParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "First One", FirstChannelUri, null, "News", AmiIptvParser.ContentKind.Live, null, null));
 
-    private static readonly ParsedPlaylist SecondParsed = new(
-        [new ParsedPlaylistEntry(1, "Second One", SecondChannelUri, null, "Sports", DomainContentKind.Live, null, null)],
-        ["Sports"],
-        null);
+    private static readonly PlaylistCatalog SecondParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "Second One", SecondChannelUri, null, "Sports", AmiIptvParser.ContentKind.Live, null, null));
 
     private static readonly SavedPlaylist First = new("first-id", "First", FirstUri, "Agent", 30, null);
     private static readonly SavedPlaylist Second = new("second-id", "Second", SecondUri, "Agent", 30, null);
@@ -41,6 +36,7 @@ public sealed class AddPlaylistViewModelTests
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
     private readonly IChannelVariantPicker _variantPicker = Substitute.For<IChannelVariantPicker>();
     private readonly IPlaylistCacheStore _cacheStore = Substitute.For<IPlaylistCacheStore>();
+    private readonly IEpgGuideStore _epgGuideStore = Substitute.For<IEpgGuideStore>();
     private readonly ChannelsViewModel _channelsViewModel;
     private readonly AddPlaylistViewModel _viewModel;
     private readonly IPlaylistLoader _loader;
@@ -48,7 +44,7 @@ public sealed class AddPlaylistViewModelTests
     public AddPlaylistViewModelTests()
     {
         _loader = Substitute.For<IPlaylistLoader>();
-        _loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        _loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<Uri>() == SecondUri ? SecondParsed : FirstParsed);
         var service = new PlaylistService(_loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([First, Second]);
@@ -79,7 +75,9 @@ public sealed class AddPlaylistViewModelTests
             _playlistStore,
             _channelsViewModel,
             NullLogger<AddPlaylistViewModel>.Instance,
-            playlistCacheStore: _cacheStore);
+            playlistCacheStore: _cacheStore,
+            epgGuideStore: _epgGuideStore,
+            epgMatchStore: _epgMatchStore);
     }
 
     [Fact]
@@ -211,7 +209,7 @@ public sealed class AddPlaylistViewModelTests
             Arg.Any<CancellationToken>());
         // Descargas: carga inicial, validación de la edición y recarga
         // del contenido de la lista activa editada.
-        await _loader.Received(3).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _loader.Received(3).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
         _channelsViewModel.VisibleChannels.Should().ContainSingle().Which.Title.Should().Be("First One");
         _viewModel.IsEditing.Should().BeFalse();
         _viewModel.StatusMessage.Should().Be("Lista actualizada: First renombrada.");
@@ -233,7 +231,7 @@ public sealed class AddPlaylistViewModelTests
             Arg.Any<CancellationToken>());
         await _playlistStore.DidNotReceive().SetActiveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
         // Descargas: carga inicial y validación de la edición, sin recarga.
-        await _loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
         _channelsViewModel.VisibleChannels.Should().ContainSingle().Which.Title.Should().Be("First One");
         _viewModel.IsEditing.Should().BeFalse();
     }
@@ -290,7 +288,8 @@ public sealed class AddPlaylistViewModelTests
         await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
 
         await _cacheStore.Received(1).SaveAsync(
-            Arg.Is<CachedPlaylist>(cached => cached.Matches(SecondUri) && cached.Playlist.Channels.Count == 1),
+            SecondUri,
+            Arg.Is<PlaylistCatalog>(catalog => catalog.EntryCount == 1),
             Arg.Any<CancellationToken>());
         await _cacheStore.DidNotReceive().DeleteAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>());
     }
@@ -306,8 +305,64 @@ public sealed class AddPlaylistViewModelTests
         await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
 
         await _cacheStore.Received(1).SaveAsync(
-            Arg.Is<CachedPlaylist>(cached => cached.Matches(new Uri("https://example.com/second-new.m3u"))),
+            new Uri("https://example.com/second-new.m3u"),
+            Arg.Any<PlaylistCatalog>(),
             Arg.Any<CancellationToken>());
         await _cacheStore.Received(1).DeleteAsync(SecondUri, Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 69: editar una lista conserva su configuración de EPG.
+    [Fact]
+    public async Task Should_KeepEpgConfiguration_When_PlaylistIsEdited()
+    {
+        SavedPlaylist custom = Second with
+        {
+            EpgMode = EpgSourceMode.Custom,
+            EpgCustomUrl = "https://example.test/epg.xml",
+        };
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([First, custom]);
+        _viewModel.EditCommand.Execute(custom);
+        _viewModel.PlaylistName = "Second renombrada";
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        await _playlistStore.Received(1).SaveAsync(
+            Arg.Is<SavedPlaylist>(saved =>
+                saved.Id == "second-id"
+                && saved.EpgMode == EpgSourceMode.Custom
+                && saved.EpgCustomUrl == "https://example.test/epg.xml"),
+            Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 69: una lista nueva nace con la EPG por defecto. (La
+    // navegación a Canales falla en tests, sin Shell, y queda recogida
+    // en el ViewModel; el guardado ya ocurrió antes.)
+    [Fact]
+    public async Task Should_SaveNewPlaylistWithDefaultEpg_When_PlaylistIsAdded()
+    {
+        _viewModel.PlaylistUrl = "https://example.com/nueva.m3u";
+        _viewModel.PlaylistName = "Nueva";
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        await _playlistStore.Received(1).SaveAsync(
+            Arg.Is<SavedPlaylist>(saved =>
+                saved.Name == "Nueva"
+                && saved.EpgMode == EpgSourceMode.Default
+                && saved.EpgCustomUrl == null),
+            Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 69: borrar una lista borra también su guía EPG y su
+    // matching, sin dejarlos huérfanos.
+    [Fact]
+    public async Task Should_DeleteEpgGuideAndMatches_When_PlaylistIsDeleted()
+    {
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Second]);
+
+        await _viewModel.DeleteCommand.ExecuteAsync(First);
+
+        await _epgGuideStore.Received(1).DeleteAsync("first-id", Arg.Any<CancellationToken>());
+        await _epgMatchStore.Received(1).DeleteAsync("first-id", Arg.Any<CancellationToken>());
     }
 }

@@ -1,3 +1,4 @@
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
@@ -15,7 +16,7 @@ namespace AmiIptvPlayer.UnitTests.ViewModels;
 public sealed class SeriesListViewModelTests
 {
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
-    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, true, null);
+    private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
     private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
     private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
@@ -26,20 +27,15 @@ public sealed class SeriesListViewModelTests
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
     private readonly IChannelVariantPicker _variantPicker = Substitute.For<IChannelVariantPicker>();
 
-    private SeriesListViewModel CreateViewModel()
+    private SeriesListViewModel CreateViewModel(PlaylistCatalog? catalog = null)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
-            [
-                new ParsedPlaylistEntry(1, "Alfa S01E01", new Uri("https://example.test/alfa-s1e1.m3u8"), null, "Comedia", DomainContentKind.Episode, null, null),
-                new ParsedPlaylistEntry(2, "Alfa S01E02", new Uri("https://example.test/alfa-s1e2.m3u8"), null, "Comedia", DomainContentKind.Episode, null, null),
-                new ParsedPlaylistEntry(3, "Beta S01E01", new Uri("https://example.test/beta-s1e1.m3u8"), null, "Series", DomainContentKind.Episode, null, null),
-                new ParsedPlaylistEntry(4, "Zeta S01E01", new Uri("https://example.test/zeta-s1e1.m3u8"), null, "Series", DomainContentKind.Episode, null, null),
-                new ParsedPlaylistEntry(5, "Zeta S02E01", new Uri("https://example.test/zeta-s2e1.m3u8"), null, "Series", DomainContentKind.Episode, null, null),
-                new ParsedPlaylistEntry(6, "Zorro", new Uri("https://example.test/zorro.mp4"), null, "Cine", DomainContentKind.Movie, null, null),
-            ],
-            ["Comedia", "Series", "Cine"],
-            null));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(catalog ?? TestCatalog.Catalog(TestCatalog.Entry(1, "Alfa S01E01", new Uri("https://example.test/alfa-s1e1.m3u8"), null, "Comedia", AmiIptvParser.ContentKind.Episode, null, null),
+                TestCatalog.Entry(2, "Alfa S01E02", new Uri("https://example.test/alfa-s1e2.m3u8"), null, "Comedia", AmiIptvParser.ContentKind.Episode, null, null),
+                TestCatalog.Entry(3, "Beta S01E01", new Uri("https://example.test/beta-s1e1.m3u8"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
+                TestCatalog.Entry(4, "Zeta S01E01", new Uri("https://example.test/zeta-s1e1.m3u8"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
+                TestCatalog.Entry(5, "Zeta S02E01", new Uri("https://example.test/zeta-s2e1.m3u8"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
+                TestCatalog.Entry(6, "Zorro", new Uri("https://example.test/zorro.mp4"), null, "Cine", AmiIptvParser.ContentKind.Movie, null, null)));
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
@@ -175,21 +171,39 @@ public sealed class SeriesListViewModelTests
         viewModel.SelectedSeriesGroup.Should().BeNull();
     }
 
+    // Pauta 70: solo se crea la primera ventana de series (20+20) y
+    // al hacer scroll se piden las siguientes al catálogo.
     [Fact]
-    public void Should_DeriveGroupNamesFromEpisodes_When_SeriesSpansGroups()
+    public async Task Should_CreateOnlyFirstWindow_When_ThereAreManySeries()
     {
-        var series = new SeriesGroup(
-            "mixta",
-            "Mixta",
-            null,
-            [
-                new SeriesSeason(1, "Temporada 1", [BuildEpisode("Mixta S01E01", "Comedia")]),
-                new SeriesSeason(2, "Temporada 2", [BuildEpisode("Mixta S02E01", "Series")]),
-            ]);
+        var entries = new List<PlaylistEntry>(85);
+        for (int i = 1; i <= 85; i++)
+        {
+            entries.Add(TestCatalog.Entry(
+                i,
+                $"Serie {i:00} S01E01",
+                new Uri($"https://example.test/serie-{i:00}-s1e1.m3u8"),
+                null,
+                "Series",
+                AmiIptvParser.ContentKind.Episode,
+                null,
+                null));
+        }
 
-        SeriesListViewModel.GroupNamesOf(series).Should().ContainInOrder("Comedia", "Series");
+        SeriesListViewModel viewModel = CreateViewModel(TestCatalog.Catalog(entries.ToArray()));
+
+        await viewModel.EnterAsync(TestContext.Current.CancellationToken);
+
+        viewModel.FilteredSeriesGroups.Should().HaveCount(ChannelsViewModel.WindowSize);
+        viewModel.FilteredSeriesGroups[0].Title.Should().Be("Serie 01");
+
+        await viewModel.LoadMoreSeriesCommand.ExecuteAsync(null);
+
+        viewModel.FilteredSeriesGroups.Should().HaveCount(80);
+
+        await viewModel.LoadMoreSeriesCommand.ExecuteAsync(null);
+
+        viewModel.FilteredSeriesGroups.Should().HaveCount(85);
     }
 
-    private static Channel BuildEpisode(string title, string group) =>
-        new(1, title, new Uri("https://example.test/episodio.m3u8"), null, group, DomainContentKind.Episode, null, null);
 }

@@ -73,12 +73,19 @@
       </Border>
       <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
         <VerticalStackLayout Spacing="8">
-          <Label Text="Guía de TV (EPG)" FontAttributes="Bold" />
+          <Label Text="Guía de TV (EPG) de la lista activa" FontAttributes="Bold" />
+          <Label Text="{Binding EpgPlaylistName}"
+                 FontSize="12"
+                 TextColor="{DynamicResource SecondaryTextColor}" />
+          <Label Text="Cada lista guardada tiene su propia configuración de EPG y su copia de la guía: aquí se edita la de la lista activa."
+                 FontSize="12"
+                 TextColor="{DynamicResource SecondaryTextColor}" />
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <Label Grid.Column="0" Text="Fuente de la EPG" VerticalOptions="Center" />
             <Picker Grid.Column="1"
                     ItemsSource="{Binding EpgSourceModeOptions}"
-                    SelectedItem="{Binding SelectedEpgSourceMode}" />
+                    SelectedItem="{Binding SelectedEpgSourceMode}"
+                    IsEnabled="{Binding HasActivePlaylist}" />
           </Grid>
           <Label Text="Por defecto se usa la guía del servidor de la lista activa."
                  FontSize="12"
@@ -86,10 +93,10 @@
                  IsVisible="{Binding IsDefaultEpgSource}" />
           <VerticalStackLayout Spacing="8" IsVisible="{Binding IsCustomEpgSource}">
             <Label Text="URL del EPG (XMLTV). Al guardarla se carga la guía." FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
-            <Entry Placeholder="https://ejemplo.test/epg.xml" Text="{Binding EpgUrl}" />
-            <Button Text="Guardar EPG" Command="{Binding SaveEpgUrlCommand}" />
+            <Entry Placeholder="https://ejemplo.test/epg.xml" Text="{Binding EpgUrl}" IsEnabled="{Binding HasActivePlaylist}" />
+            <Button Text="Guardar EPG" Command="{Binding SaveEpgUrlCommand}" IsEnabled="{Binding HasActivePlaylist}" />
           </VerticalStackLayout>
-          <Button Text="Refrescar EPG" Command="{Binding RefreshEpgCommand}" />
+          <Button Text="Refrescar EPG" Command="{Binding RefreshEpgCommand}" IsEnabled="{Binding HasActivePlaylist}" />
           <Label Text="{Binding EpgStatusMessage}" />
           <Label Text="{Binding EpgLastUpdated}" FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
           <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">

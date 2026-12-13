@@ -1,3 +1,4 @@
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
@@ -31,16 +32,11 @@ public sealed class MoviesAllViewModelTests
         IPlaylistLoader effectiveLoader = loader ?? Substitute.For<IPlaylistLoader>();
         if (loader is null)
         {
-            effectiveLoader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
-                [
-                    new ParsedPlaylistEntry(1, "Zorro", new Uri("https://example.test/zorro.mp4"), null, "Cine", DomainContentKind.Movie, null, null),
-                    new ParsedPlaylistEntry(2, "Águila", new Uri("https://example.test/aguila.mp4"), null, "Cine", DomainContentKind.Movie, null, null),
-                    new ParsedPlaylistEntry(3, "banana", new Uri("https://example.test/banana.mp4"), null, "Comedia", DomainContentKind.Movie, null, null),
-                    new ParsedPlaylistEntry(4, "Casa", new Uri("https://example.test/casa.mp4"), null, "Comedia", DomainContentKind.Movie, null, null),
-                    new ParsedPlaylistEntry(5, "News One", new Uri("https://example.test/news.m3u8"), null, "News", DomainContentKind.Live, null, null),
-                ],
-                ["Cine", "Comedia", "News"],
-                null));
+            effectiveLoader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Zorro", new Uri("https://example.test/zorro.mp4"), null, "Cine", AmiIptvParser.ContentKind.Movie, null, null),
+                    TestCatalog.Entry(2, "Águila", new Uri("https://example.test/aguila.mp4"), null, "Cine", AmiIptvParser.ContentKind.Movie, null, null),
+                    TestCatalog.Entry(3, "banana", new Uri("https://example.test/banana.mp4"), null, "Comedia", AmiIptvParser.ContentKind.Movie, null, null),
+                    TestCatalog.Entry(4, "Casa", new Uri("https://example.test/casa.mp4"), null, "Comedia", AmiIptvParser.ContentKind.Movie, null, null),
+                    TestCatalog.Entry(5, "News One", new Uri("https://example.test/news.m3u8"), null, "News", AmiIptvParser.ContentKind.Live, null, null)));
         }
 
         var service = new PlaylistService(effectiveLoader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
@@ -202,45 +198,37 @@ public sealed class MoviesAllViewModelTests
     }
 
     [Fact]
-    public async Task Should_ShowFirstPageAndLoadMore_When_MoreThanTwentyMovies()
+    public async Task Should_ShowFirstWindowAndLoadMore_When_MoreThanOneWindowOfMovies()
     {
-        var entries = new List<ParsedPlaylistEntry>(45);
-        for (int i = 1; i <= 45; i++)
+        var entries = new List<PlaylistEntry>(85);
+        for (int i = 1; i <= 85; i++)
         {
-            entries.Add(new ParsedPlaylistEntry(
-                i,
-                $"Película {i:00}",
-                new Uri($"https://example.test/pelicula-{i:00}.mp4"),
-                null,
-                "Cine",
-                DomainContentKind.Movie,
-                null,
-                null));
+            entries.Add(TestCatalog.Entry(i, $"Película {i:00}", new Uri($"https://example.test/pelicula-{i:00}.mp4"), null, "Cine", AmiIptvParser.ContentKind.Movie, null, null));
         }
 
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new ParsedPlaylist(entries, ["Cine"], null));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(TestCatalog.Catalog(entries.ToArray()));
         MoviesAllViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.EnterAsync(TestContext.Current.CancellationToken);
 
-        viewModel.VisibleMovies.Should().HaveCount(ChannelsViewModel.VisiblePageSize);
+        viewModel.VisibleMovies.Should().HaveCount(ChannelsViewModel.WindowSize);
         viewModel.VisibleMovies[0].Title.Should().Be("Película 01");
-        viewModel.VisibleMovies[19].Title.Should().Be("Película 20");
-
-        viewModel.LoadMoreMoviesCommand.Execute(null);
-
-        viewModel.VisibleMovies.Should().HaveCount(40);
         viewModel.VisibleMovies[39].Title.Should().Be("Película 40");
 
-        viewModel.LoadMoreMoviesCommand.Execute(null);
+        await viewModel.LoadMoreMoviesCommand.ExecuteAsync(null);
 
-        viewModel.VisibleMovies.Should().HaveCount(45);
+        viewModel.VisibleMovies.Should().HaveCount(80);
+        viewModel.VisibleMovies[79].Title.Should().Be("Película 80");
 
-        viewModel.LoadMoreMoviesCommand.Execute(null);
+        await viewModel.LoadMoreMoviesCommand.ExecuteAsync(null);
 
-        viewModel.VisibleMovies.Should().HaveCount(45);
+        viewModel.VisibleMovies.Should().HaveCount(85);
+
+        await viewModel.LoadMoreMoviesCommand.ExecuteAsync(null);
+
+        viewModel.VisibleMovies.Should().HaveCount(85);
     }
 
     [Fact]
@@ -270,10 +258,7 @@ public sealed class MoviesAllViewModelTests
     public async Task Should_ShowNoMovies_When_ListHasNoMovies()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
-            [new ParsedPlaylistEntry(1, "News One", new Uri("https://example.test/news.m3u8"), null, "News", DomainContentKind.Live, null, null)],
-            ["News"],
-            null));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "News One", new Uri("https://example.test/news.m3u8"), null, "News", AmiIptvParser.ContentKind.Live, null, null)));
         MoviesAllViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.EnterAsync(TestContext.Current.CancellationToken);

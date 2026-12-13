@@ -1,9 +1,9 @@
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
-using AmiIptvPlayer.Domain.Channels;
 using AmiIptvPlayer.Domain.Models;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -13,51 +13,12 @@ using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
 
 namespace AmiIptvPlayer.UnitTests.Channels;
 
-// Pauta 40: filtro de contenido para adultos. El detector vive en
-// Domain (AdultContentFilter) y el ajuste en IAppSettingsStore
-// (Get/SaveHideAdultContentAsync, por defecto false).
+// Pauta 40: filtro de contenido para adultos. El detector es el de
+// AmiIptvParser (AdultContentFilter, con sus tests en la librería) y
+// el ajuste vive en IAppSettingsStore (por defecto false); aquí se
+// prueba que la app lo aplica en todas las secciones.
 public sealed class AdultContentFilterTests
 {
-    [Fact]
-    public void Should_ReturnTrue_When_GroupNameContainsXxx() =>
-        AdultContentFilter.IsAdultGroup("CINE PELÍCULAS XXX").Should().BeTrue();
-
-    [Fact]
-    public void Should_ReturnTrue_When_GroupNameIsOnlyXxx() =>
-        AdultContentFilter.IsAdultGroup("XXX").Should().BeTrue();
-
-    [Fact]
-    public void Should_ReturnTrue_When_GroupNameContainsAdultWord()
-    {
-        AdultContentFilter.IsAdultGroup("ADULTOS").Should().BeTrue();
-        AdultContentFilter.IsAdultGroup("Cine para adultos").Should().BeTrue();
-        AdultContentFilter.IsAdultGroup("Canal porno").Should().BeTrue();
-    }
-
-    [Fact]
-    public void Should_ReturnTrue_When_GroupNameContainsAdultWordWithAccent() =>
-        AdultContentFilter.IsAdultGroup("CINE ERÓTICO").Should().BeTrue();
-
-    [Fact]
-    public void Should_ReturnFalse_When_GroupNameIsNotAdult()
-    {
-        AdultContentFilter.IsAdultGroup("Cine").Should().BeFalse();
-        AdultContentFilter.IsAdultGroup("Series").Should().BeFalse();
-        AdultContentFilter.IsAdultGroup("News").Should().BeFalse();
-    }
-
-    [Fact]
-    public void Should_ReturnFalse_When_GroupNameOnlyContainsAdultWordAsPartOfAnotherWord() =>
-        AdultContentFilter.IsAdultGroup("SEXTO").Should().BeFalse();
-
-    [Fact]
-    public void Should_ReturnFalse_When_GroupNameIsNullOrEmpty()
-    {
-        AdultContentFilter.IsAdultGroup(null).Should().BeFalse();
-        AdultContentFilter.IsAdultGroup(string.Empty).Should().BeFalse();
-        AdultContentFilter.IsAdultGroup("   ").Should().BeFalse();
-    }
-
     private static readonly Uri NewsUri = new("https://example.test/news-one.m3u8");
     private static readonly Uri AdultMovieUri = new("https://example.test/adult-movie.mp4");
     private static readonly Uri MovieUri = new("https://example.test/movie-one.mp4");
@@ -65,16 +26,11 @@ public sealed class AdultContentFilterTests
     private static readonly Uri EpisodeUri = new("https://example.test/show-s1e1.m3u8");
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
 
-    private static readonly ParsedPlaylist SampleParsed = new(
-        [
-            new ParsedPlaylistEntry(1, "News One", NewsUri, null, "News", DomainContentKind.Live, null, null),
-            new ParsedPlaylistEntry(2, "Peli Adulta", AdultMovieUri, null, "CINE PELÍCULAS XXX", DomainContentKind.Movie, null, null),
-            new ParsedPlaylistEntry(3, "Zorro", MovieUri, null, "Cine", DomainContentKind.Movie, null, null),
-            new ParsedPlaylistEntry(4, "Show Adulto S01E01", AdultEpisodeUri, null, "SERIES XXX", DomainContentKind.Episode, null, null),
-            new ParsedPlaylistEntry(5, "Show Normal S01E01", EpisodeUri, null, "Series", DomainContentKind.Episode, null, null),
-        ],
-        ["News", "CINE PELÍCULAS XXX", "Cine", "SERIES XXX", "Series"],
-        null);
+    private static readonly PlaylistCatalog SampleParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(2, "Peli Adulta", AdultMovieUri, null, "CINE PELÍCULAS XXX", AmiIptvParser.ContentKind.Movie, null, null),
+            TestCatalog.Entry(3, "Zorro", MovieUri, null, "Cine", AmiIptvParser.ContentKind.Movie, null, null),
+            TestCatalog.Entry(4, "Show Adulto S01E01", AdultEpisodeUri, null, "SERIES XXX", AmiIptvParser.ContentKind.Episode, null, null),
+            TestCatalog.Entry(5, "Show Normal S01E01", EpisodeUri, null, "Series", AmiIptvParser.ContentKind.Episode, null, null));
 
     private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
@@ -90,7 +46,7 @@ public sealed class AdultContentFilterTests
     private ChannelsViewModel CreateChannelsViewModel(bool hideAdultContent)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
@@ -152,10 +108,10 @@ public sealed class AdultContentFilterTests
         viewModel.TopMovies.Select(item => item.Title).Should().NotContain("Peli Adulta");
         viewModel.TopMovies.Select(item => item.Title).Should().Contain("Zorro");
         viewModel.MovieGroupNames().Should().NotContain("CINE PELÍCULAS XXX");
-        viewModel.GetMoviesSorted(null).Select(item => item.Title).Should().NotContain("Peli Adulta");
+        viewModel.QueryMoviesWindow(null, null, 0, 40).Items.Select(item => item.Title).Should().NotContain("Peli Adulta");
         viewModel.MovieSections.Select(section => section.Title).Should().NotContain("CINE PELÍCULAS XXX");
-        viewModel.SeriesGroups.Select(series => series.Title).Should().NotContain("Show Adulto");
-        viewModel.SeriesGroups.Select(series => series.Title).Should().Contain("Show Normal");
+        viewModel.QuerySeriesWindow(null, null, 0, 40).Items.Select(series => series.Title).Should().NotContain("Show Adulto");
+        viewModel.QuerySeriesWindow(null, null, 0, 40).Items.Select(series => series.Title).Should().Contain("Show Normal");
     }
 
     [Fact]

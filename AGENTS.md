@@ -4,7 +4,22 @@
 
 - .NET 10, C# con `Nullable` activado y avisos como errores.
 - .NET MAUI 10, solo Android en la v1 (`net10.0-android`).
-- AmiIptvParser 1.0.0 (NuGet) para listas M3U/M3U8.
+- AmiIptvParser 1.1.0 (NuGet), el motor común de las apps IPTV de
+  David: `PlaylistLoader` carga la lista por URL o desde el path del
+  JSON local ya procesado, `PlaylistCatalog` exporta ese JSON para la
+  copia local y ofrece consultas paginadas por ventana
+  (`Query`/`QuerySeries` con Skip/Take, grupo, búsqueda, predicado y
+  orden), y las opciones (`PlaylistCatalogOptions`: agrupar repetidos,
+  ocultar separadores, ocultar adultos) entienden de configuración.
+  Cuándo refrescar lo decide la app; la librería solo carga, exporta y
+  consulta. El motor propio anterior (agrupación, separadores, filtro
+  de adultos, series, caché de lista en Domain) se borró: no
+  reimplementarlo en la app. Lo de la app se queda: favoritos,
+  historial, EPG, ajustes, UI y reproductor. La fila de la UI sigue
+  siendo `Domain.Models.Channel` + `ChannelItemViewModel`, creada solo
+  para la ventana visible mapeando desde `PlaylistEntry` con la URL
+  resuelta contra la URL de la lista (la librería no resuelve URL
+  relativas; favoritos/historial/matching siguen con URL absoluta).
 - Reproductor propio `ExoPlayerView` (pauta 50): `View` MAUI +
   `ViewHandler` en `Platforms/Android` que construye ExoPlayer
   (Media3 1.8.0) a mano con `DefaultRenderersFactory` en
@@ -63,34 +78,54 @@
   En horizontal el reproductor va a la izquierda y el contenido a la
   derecha (`OnSizeAllocated` en `HomePage.xaml.cs`).
 - EPG (XMLTV): `IEpgService` / `IXmlTvParser` / `IEpgGuideStore` en
-  Application/Infrastructure. Fuente EPG (pauta 60): en Ajustes hay un
-  selector «Por defecto» / «Custom» (`EpgSourceMode` en
-  `IAppSettingsStore`, clave `app_epg_source_mode`, por defecto «Por
-  defecto»). En modo por defecto NO se muestra el campo de URL y
-  `EpgService` deriva la descarga de la lista activa
+  Application/Infrastructure. Fuente EPG por lista (pautas 60 y 69):
+  cada lista guardada lleva su configuración en `SavedPlaylist`
+  (`EpgMode` por defecto/custom y `EpgCustomUrl` si es custom; una
+  lista nueva nace en «Por defecto» y editarla conserva su
+  configuración). Se edita en Ajustes, en la sección «Guía de TV (EPG)
+  de la lista activa», que muestra el nombre de la lista activa
+  («Lista activa: X» / «Sin lista activa», controles deshabilitados
+  sin activa) y al cambiar de activa con Ajustes en pantalla pasa a
+  editar la EPG de la nueva. En modo por defecto NO se muestra el
+  campo de URL y `EpgService` deriva la descarga de esa lista
   (`EpgSource.DeriveDefaultUrl` en Domain: mismo esquema, host y
   puerto, ruta `xmltv.php` y `username`/`password` de la query de la
-  lista, conservando su codificación); sin lista activa o sin datos
-  Xtream no se descarga nada y Ajustes lo indica en español. En custom
-  se muestra el campo y se usa la URL escrita (guardada en
-  `epg-url.json`, se conserva aunque se pase a por defecto). El botón
+  lista, conservando su codificación); sin datos Xtream no se descarga
+  nada y Ajustes lo indica en español. En custom se muestra el campo y
+  se usa la URL escrita para esa lista (se conserva aunque se pase a
+  por defecto). Migración pauta 69: la configuración global anterior
+  (modo en preferencias `app_epg_source_mode` y URL en `epg-url.json`)
+  pasa a ser la de la lista activa (o la de la primera si no hay
+  activa) la primera vez que `SavedPlaylistStore` lee las listas, el
+  resto quedan en «por defecto» explícito y se persiste en
+  `playlists.json` sin perder la configuración; `Get/SaveEpgSourceModeAsync`
+  en `IAppSettingsStore` quedan solo para esa lectura legacy. La copia
+  local de la guía y el matching también son por lista
+  (`epg-<hash del id>.json` / `epg-matches-<hash del id>.json` en la
+  carpeta local; borrar una lista borra su guía y su matching): al
+  cambiar de lista activa se usa la EPG de esa lista sin redescargar
+  si hay copia vigente de su fuente. La guía única anterior
+  (`epg.json`) se aprovecha solo si su `SourceHash` coincide con la
+  fuente de la lista que la pide: se migra a la copia de esa lista y
+  la única se vacía; el matching único anterior (`epg-matches.json`)
+  se migra solo a la lista de su `PlaylistId` y se vacía. El botón
   «Refrescar EPG» y la periodicidad están en los dos modos, y al
-  cambiar de modo se recarga la guía y se reaplica a los canales
-  (`ChannelsViewModel.ScheduleEpgRefresh`). La URL derivada lleva
-  credenciales: nunca va a logs, diagnóstico ni UI (solo el host); la
-  guía cacheada y el matching guardan el hash SHA-256 de la URL
-  efectiva (`SourceHash`) y solo valen para esa fuente, así que al
-  cambiar de modo o de lista activa no se reutiliza la guía anterior
-  y el matching se regenera. La descarga de la guía lleva el
-  User-Agent configurado en la lista activa, como la descarga de la
-  lista (pauta 64: sin él el servidor Xtream respondía HTTP 401
-  aunque la misma URL de `xmltv.php` cargaba en Chrome); sin lista
-  activa se usa el User-Agent por defecto de la app. Los errores de
-  EPG y de lista se muestran siempre en español (`EpgErrors`,
-  `PlaylistErrors`), sin el mensaje crudo de la excepción HTTP, que
-  podría llevar la URL con credenciales. Los documentos `.xml.gz` se detectan por sus magic bytes
-  (0x1F 0x8B) y se descomprimen en `XmlTvParser` antes de parsear, así
-  que valen URLs `.xml` y `.xml.gz` (p. ej. open-epg.com/spain.xml.gz).
+  cambiar de modo o guardar la URL se recarga la guía de la activa y
+  se reaplica a los canales (`ChannelsViewModel.ScheduleEpgRefresh`).
+  La URL derivada lleva credenciales: nunca va a logs, diagnóstico ni
+  UI (solo el host); la guía cacheada y el matching guardan el hash
+  SHA-256 de la URL efectiva (`SourceHash`) y solo valen para esa
+  fuente, así que al cambiar de modo, de URL custom o de URL de la
+  lista no se reutiliza la guía anterior y el matching se regenera.
+  La descarga de la guía lleva el User-Agent configurado en esa lista,
+  como la descarga de la lista (pauta 64: sin él el servidor Xtream
+  respondía HTTP 401 aunque la misma URL de `xmltv.php` cargaba en
+  Chrome). Los errores de EPG y de lista se muestran siempre en
+  español (`EpgErrors`, `PlaylistErrors`), sin el mensaje crudo de la
+  excepción HTTP, que podría llevar la URL con credenciales. Los
+  documentos `.xml.gz` se detectan por sus magic bytes (0x1F 0x8B) y
+  se descomprimen en `XmlTvParser` antes de parsear, así que valen
+  URLs `.xml` y `.xml.gz` (p. ej. open-epg.com/spain.xml.gz).
   El matching canal ↔ EPG (`ChannelsViewModel.FindProgrammes`) va en
   este orden: 1) por tvg-id (exacto o slug por tokens); 2) si el canal
   no tiene tvg-id, o su tvg-id no casa con ningún canal EPG, por título
@@ -102,86 +137,124 @@
   cualquier posición, los tokens de calidad (hd/fhd/uhd/4k/sd/hevc) en
   cualquier posición y el «tve» inicial; el token «tv» NO se quita
   («ES - Aragón TV» -> «aragontv»). El índice de slugs se calcula una
-  sola vez por guía para que el lookup sea O(1). El
-  matching resuelto (URL de stream -> id de canal EPG) se guarda en
-  local (`epg-matches.json`, `IEpgMatchStore`) y se reutiliza en cada
-  carga mientras valgan la misma lista, la misma guía y la misma
-  fuente EPG; si cambia alguna, se regenera. Cada enriquecimiento escribe un registro de
-  diagnóstico (`epg-diagnostics.txt`, máx. 64.000 caracteres) con el
-  host de la EPG (solo el host), canales con/sin match y conflictos
-  tvg-id vs título, compartible desde Ajustes («Compartir registro
-  EPG»). La EPG se descarga al cargar la lista si no hay guía de la
-  fuente actual en caché, y se refresca sola si la guardada es más
-  antigua que la periodicidad de Ajustes (24 h por defecto; opciones
-  6/12/24/48/168 h), en los dos modos. El `url-tvg` de la cabecera de
-  la lista ya no se usa como fuente: manda el modo de Ajustes. Sin
-  EPG, cada canal muestra "Sin EPG —
-  configúrala en Ajustes."; con EPG pero sin programa para el canal,
-  "EPG no disponible para este canal.". El botón "ⓘ" de cada canal abre
-  la ficha con el programa actual y ofrece reproducir. La imagen del
+  sola vez por guía para que el lookup sea O(1). El matching se
+  construye solo sobre los canales en directo (Live), deduplicado por
+  título|tvg-id|logo, en segundo plano. El matching resuelto (URL de
+  stream -> id de canal EPG) se guarda en local por lista
+  (`IEpgMatchStore`) y se reutiliza en cada carga mientras valgan la
+  misma lista, la misma guía y la misma fuente EPG; si cambia alguna,
+  se regenera. Cada enriquecimiento escribe un registro de
+  diagnóstico (`epg-diagnostics.txt`, máx. 64.000 caracteres, fichero
+  único del último enriquecimiento) con el host de la EPG (solo el
+  host), canales en directo con/sin match y conflictos tvg-id vs
+  título, compartible desde Ajustes («Compartir registro EPG»). La EPG
+  se descarga al cargar la lista si no hay guía de la fuente actual en
+  caché, y se refresca sola si la guardada es más antigua que la
+  periodicidad de Ajustes (24 h por defecto; opciones 6/12/24/48/168
+  h), en los dos modos. El `url-tvg` de la cabecera de la lista ya no
+  se usa como fuente: manda la configuración de la lista. Sin EPG,
+  cada canal muestra "Sin EPG — configúrala en Ajustes."; con EPG pero
+  sin programa para el canal, "EPG no disponible para este canal.".
+  El botón "ⓘ" de cada canal abre la ficha con el programa actual y
+  ofrece reproducir. La imagen del
   programa EPG en la fila del canal es de 160x90 con `AspectFit` en
   `ChannelListView.xaml` y el fondo del marco en `CardBackgroundColor`:
   las imágenes de programa no son todas 16:9 (pósters, fotos cuadradas)
   y con `AspectFill` se recortaban; con `AspectFit` la imagen se ve
   completa, una 16:9 llena el marco exacto y las demás muestran bandas
   que se funden con la fila.
-- Lista real de David (19.853 entradas, 21 grupos): la cabecera es solo
-  `#EXTM3U`, SIN `url-tvg`; la EPG viene de la fuente de Ajustes
-  (por defecto derivada de la lista si es Xtream, o custom).
-  El `tvg-id` está vacío en 19.731 entradas; cuando tiene valor es como
-  el título («LA 1 ES», «Antena 3 ES»), no un id EPG, y a veces es
-  erróneo. El `tvg-logo` de muchos canales españoles lleva el id EPG
-  en el nombre del fichero (`static.epg.best/es/LA1.es.png`). Los
-  separadores llevan ristras de 3 o más `#`/`=` seguidos; «#0 ES» y
-  «#Vamos ES» son canales reales, no separadores. En Ajustes hay dos
-  interruptores, ambos por defecto a true: «Ocultar canales
-  separadores» (`ChannelSeparators.IsSeparator`) y «Agrupar canales
-  repetidos» (`ChannelGrouping.GroupKey`: clave
-  `Kind:grupoNormalizado:nombreBase` —pauta 56: sin el grupo, el mismo
-  canal repetido en grupos distintos se fundía en un elemento con
-  variantes de otros grupos/regiones—; manda el nombre base del título
-  sin calidad/país/variante —incluidos `sd` y `hevc`—, el `+` se
+- Lista real de David (19.853 entradas, 21 grupos; en la pauta 70 el
+  log traía 166.056): la cabecera es solo `#EXTM3U`, SIN `url-tvg`; la
+  EPG viene de la configuración de la lista (por defecto derivada de
+  la lista si es Xtream, o custom). El `tvg-id` está vacío casi
+  siempre; cuando tiene valor es como el título («LA 1 ES», «Antena 3
+  ES»), no un id EPG, y a veces es erróneo. El `tvg-logo` de muchos
+  canales españoles lleva el id EPG en el nombre del fichero
+  (`static.epg.best/es/LA1.es.png`). Los separadores llevan ristras de
+  3 o más `#`/`=` seguidos; «#0 ES» y «#Vamos ES» son canales reales,
+  no separadores. En Ajustes hay tres interruptores de visualización
+  que se pasan al catálogo como `PlaylistCatalogOptions`: «Ocultar
+  canales separadores» y «Agrupar canales repetidos», ambos por
+  defecto a true, y «Ocultar contenido para adultos», por defecto
+  DESACTIVADO (pauta 40). La agrupación, los separadores y el filtro
+  de adultos son los de AmiIptvParser (`ChannelGrouping.GroupKey`:
+  clave con el grupo —pauta 56: sin el grupo, el mismo canal repetido
+  en grupos distintos se fundía en un elemento con variantes de otros
+  grupos/regiones—, nombre base sin calidad/país/variante, el `+` se
   conserva («m+», así «M+ HD 1080», «M+ HD» y «M+ SD» agrupan aunque
-  traigan tvg-ids distintos y «M. Originales» no agrupa con «M+»), hay
-  guardia de nombres base genéricos («tv», «canal»…: se usa el título
-  completo) y el tvg-id solo se usa si el título no deja nombre base.
-  Al reproducir un grupo con varias variantes sale un ActionSheet con
-  etiquetas únicas (`ChannelGrouping.VariantLabels`: título repetido →
-  título + grupo, y si aún se repite, numeradas) y la elección se
-  resuelve por índice en `ShellChannelVariantPicker`, no por título:
-  antes tocar cualquier «AXN HD» repetido reproducía siempre el
-  primero). La estrella de favorito es hueca (☆) si el canal no es
-  favorito y rellena (★) en color de acento si lo es
-  (`ChannelItemViewModel.FavouriteStarGlyph` + trigger en
-  `ChannelListView.xaml`, pauta 57). La lista filtrada
-  y agrupada queda cacheada en memoria (`_filteredItems`) y
-  `VisibleChannels` muestra solo las 20 primeras, cargando tandas de 20
-  al hacer scroll (`RemainingItemsThreshold`); `ApplyFilter` no
-  reconstruye si la firma del filtro no ha cambiado, y cambiar de
-  pestaña no vuelve a descargar la lista. Excepción: si la carga falla,
-  `InitializeAsync` se resetea y la próxima entrada en una pestaña
-  vuelve a intentarlo (pauta 46): un fallo transitorio no deja la lista
-  vacía para siempre en la sesión; sin lista guardada no hay nada que
-  reintentar hasta activar una (eso ya llama a `ReloadAsync`).
+  traigan tvg-ids distintos y «M. Originales» no agrupa con «M+»),
+  guardia de nombres base genéricos y tvg-id solo si el título no deja
+  nombre base; `ChannelSeparators.IsSeparator`;
+  `AdultContentFilter.IsAdultGroup`). Al cambiar una opción se
+  reconstruye el wrapper del catálogo (pierde la caché de claves de
+  agrupación, TTL deslizante de 5 min en la librería; la primera
+  consulta agrupada construye las claves de todas las entradas), los
+  grupos, la ventana y los carruseles. Al reproducir un grupo con
+  varias variantes sale un ActionSheet con etiquetas únicas
+  (`ChannelGrouping.VariantLabels` de la librería, guardadas en
+  `ChannelItemViewModel.VariantLabels`: título repetido → título +
+  grupo, y si aún se repite, numeradas) y la elección se resuelve por
+  índice (`IChannelVariantPicker.PickVariantAsync` recibe las
+  etiquetas y devuelve el índice, no por título: antes tocar cualquier
+  «AXN HD» repetido reproducía siempre el primero). La estrella de
+  favorito es hueca (☆) si el canal no es favorito y rellena (★) en
+  color de acento si lo es (`ChannelItemViewModel.FavouriteStarGlyph`
+  + trigger en `ChannelListView.xaml`, pauta 57).
+  Solo los objetos que se ven (pauta 70): se crean
+  `ChannelItemViewModel` solo para la ventana visible más la siguiente
+  (`VisiblePageSize` 20 + 20 = `WindowSize` 40) y al hacer scroll se
+  piden los siguientes 40 con las consultas por ventana del catálogo
+  (`RemainingItemsThreshold` + `LoadMoreCommand`, asíncrono en segundo
+  plano sin spinner de página, con guard de concurrencia y chequeo de
+  firma/snapshot). Nada de crear un item por cada entrada antes de
+  entrar (esa era la causa de los ~10 s con copia local: la copia
+  cargaba en 1,6 s y «Lista lista para entrar» tardaba 9.953 ms).
+  Mismo criterio en Favoritos, Cine «Ver todo»
+  (`MoviesAllViewModel.LoadMoreMoviesCommand`), Series
+  (`SeriesListViewModel.LoadMoreSeriesCommand`, ventana de
+  `SeriesItem`), Guía (filas por ventana, `LoadMoreRowsCommand`) y
+  carruseles de Inicio (Ahora TV 20 agrupado, Top 10 películas,
+  Top 10 series, secciones de Cine Top 10 / Recientes 10 / 20 por
+  grupo; el resto se ve en «Ver todo»). Sin filtro de tipo
+  (Inicio/Canales) se consultan los tres tipos y se mezclan por
+  `Entry.Number`, creando items solo de la ventana final. El catálogo
+  agrupado según Ajustes manda en Canales/Ahora TV/Favoritos/Guía; los
+  carruseles y «Ver todo» de Cine usan un catálogo sin agrupar
+  perezoso (películas sueltas, como antes). En las consultas el filtro
+  va antes que la agrupación y las variantes son solo las que casan el
+  filtro. `ApplyFilter` no reconstruye si la firma del filtro no ha
+  cambiado, y cambiar de pestaña no vuelve a descargar la lista.
+  Excepción: si la carga falla, `InitializeAsync` se resetea y la
+  próxima entrada en una pestaña vuelve a intentarlo (pauta 46): un
+  fallo transitorio no deja la lista vacía para siempre en la sesión;
+  sin lista guardada no hay nada que reintentar hasta activar una (eso
+  ya llama a `ReloadAsync`).
   Refresco de la lista (pautas 53, 61 y 67): cada lista guardada queda
   cacheada en disco en su propio fichero
   (`playlist-cache-<hash de la URL>.json` en
   `LocalApplicationData/AmiIptvPlayer`,
   `IPlaylistCacheStore`/`PlaylistCacheStore` con
-  `GetAsync(url)`/`SaveAsync`/`DeleteAsync(url)`, record
-  `CachedPlaylist` con el hash SHA-256 de la URL de origen —nunca la
-  URL, que puede llevar credenciales; el hash también nombra el
-  fichero— y la fecha de carga). Antes había una sola copia
-  (`playlist-cache.json`, la de la activa) y al cambiar de lista había
-  que descargar la otra entera (26,9 s y HTTP 429 del servidor,
-  pauta 67); la copia única antigua se migra sola renombrándola al
-  fichero de su lista la primera vez que se pide, sin perderla.
-  Guardar o editar una lista deja la descarga de validación como su
-  copia (sin descargar dos veces seguidas), borrar una lista borra su
-  copia y cambiar la URL en la edición borra la de la URL antigua,
-  salvo que otra lista comparta esa URL. Con copia local, el arranque
-  y el cambio de lista activa entran siempre con la copia de esa
-  lista sin esperar a descargar nada, aunque la copia supere el
+  `GetAsync(url, options)`/`SaveAsync(url, catalog)`/
+  `GetEntryCountAsync(url)`/`DeleteAsync(url)`) con el JSON que
+  exporta el catálogo de la librería (`ExportJsonAsync` a temporal +
+  `Move`) y un fichero pequeño de metadatos
+  (`playlist-cache-<hash>.meta.json`: nº de entradas y fecha) para el
+  contador de Ajustes sin cargar el catálogo entero. El nombre lleva
+  solo el hash SHA-256 de la URL (`Domain.Models.SourceUrlHash`),
+  nunca la URL, que puede llevar credenciales. Migración: la copia
+  antigua en el formato propio de la app (por lista, y también la
+  única anterior a la pauta 67, `playlist-cache.json`, si es de esa
+  lista) se migra sola al formato de la librería la primera vez que se
+  pide la de su lista: se lee, se construye el catálogo con su fecha
+  original y se guarda ya en el formato nuevo, sin perder la copia ni
+  redescargar (el servidor ya respondió HTTP 429 alguna vez por
+  descargar de más); la copia única migrada se borra. Guardar o editar
+  una lista deja la descarga de validación como su copia (sin
+  descargar dos veces seguidas), borrar una lista borra su copia y sus
+  metadatos, y cambiar la URL en la edición borra la de la URL
+  antigua, salvo que otra lista comparta esa URL. Con copia local, el
+  arranque y el cambio de lista activa entran siempre con la copia de
+  esa lista sin esperar a descargar nada, aunque la copia supere el
   intervalo (por defecto 5 h; opciones 1/3/5/12/24 en Ajustes,
   sección «Lista») o «Refrescar la lista al arrancar» esté activo
   (por defecto DESACTIVADO): en esos casos la actualización se
@@ -195,28 +268,25 @@
   habiendo copia, se muestra el error en español y se sigue con la
   copia sin resetear `_initialized`. Sin copia y con fallo sí se
   resetea `_initialized` para reintentarlo en la próxima pestaña
-  (pauta 46). Arranque con caché (pauta 58): la caché sí se usaba,
-  pero la splash esperaba además a todo el enriquecimiento EPG
-  (deserializar la guía, descargarla si caducó, matching y aplicar el
-  programa a cada canal) y la deserialización de la copia local
-  corría como string en el hilo de UI. Ahora la
-  (de)serialización JSON local corre fuera del hilo de UI sobre bytes
-  (`PlaylistCacheStore`/`JsonFileStore`, compacto), crear los
-  `ChannelItemViewModel` también (favoritos en `HashSet`), y la EPG se
-  enriquece en segundo plano tras entrar a la app
+  (pauta 46). Arranque con caché (pautas 58 y 70): la splash no espera
+  al enriquecimiento EPG, que va en segundo plano tras entrar
   (`ScheduleEpgEnrichment`/`WhenEpgEnrichedAsync` en
   `ChannelsViewModel`, con secuencia para descartar el enriquecimiento
-  de una lista ya recargada, matching y diagnóstico en `Task.Run` y
-  aplicación del programa por tandas cediendo el hilo). Los tiempos de
-  cada fase van al registro con etiqueta «Tiempos» (sin URLs). `NullPlaylistCacheStore` (sin caché, siempre descarga) es
-  el valor por defecto del parámetro opcional, para no tocar los 13
+  de una lista ya recargada, matching y diagnóstico en segundo plano;
+  los items creados tras resolver la guía nacen ya con programa y los
+  anteriores se actualizan al terminar). Los tiempos de cada fase van
+  al registro con etiqueta «Tiempos» (copia local cargada, lista
+  obtenida, primera ventana con items/total, carruseles, ventana del
+  filtro, matching, EPG en segundo plano, lista lista para entrar; sin
+  URLs). `NullPlaylistCacheStore` (sin caché, siempre descarga) es el
+  valor por defecto del parámetro opcional, para no tocar los
   ficheros de tests que construyen `ChannelsViewModelDependencies`.
 - Cine y Series usan solo los datos del M3U (nombre y carátula si la trae):
   Cine tiene secciones Top 10, Recientes y hasta 3 grupos, y un botón
   «Ver todo» que abre `MoviesAllPage` (`MoviesAllViewModel`): slide
   horizontal de grupos arriba («Todos» primero), lupa para buscar solo
   dentro de las películas (dentro del grupo marcado, si hay uno),
-  películas ordenadas alfabéticamente y paginación de 20 en 20. Al tocar
+  películas ordenadas alfabéticamente y ventana de 40 en 40 (pauta 70). Al tocar
   una película se abre su ficha (`MovieDetailPage` + `MovieDetailViewModel`,
   ruta `MovieDetailPage?movie=<url>`), no el popup de EPG: portada arriba
   con la puntuación al lado, título debajo, descripción, actores y botón
@@ -226,9 +296,12 @@
   con TMDB (la llamada a TMDB no está implementada). La clave se guarda
   en Ajustes (`IAppSettingsStore.GetTmdbApiKeyAsync`, campo «Clave API de
   TMDB (opcional)», vacía por defecto). Series agrupa
-  los episodios en un único elemento por serie (`SeriesGrouping` en
-  Domain: título base sin año, SxxEyy ni calidad/idioma; temporadas del
-  Sxx, «Sin temporada» si no trae código), y al entrar en una serie
+  los episodios en un único elemento por serie con el motor de la
+  librería (`PlaylistCatalog.QuerySeries` → `SeriesItem`: título base
+  sin año, SxxEyy ni calidad/idioma; temporadas del Sxx en
+  `SeriesSeasonItem.Number`, «Sin temporada» si no trae código; clave
+  `grupo:titulo-normalizado`, `Seasons.Length` para el nº de
+  temporadas), y al entrar en una serie
   (`SeriesDetailPage` + `SeriesDetailViewModel`, ruta
   `SeriesDetailPage?series=<clave>`) se listan sus temporadas colapsadas
   por defecto (se expanden al tocarlas) con sus episodios en orden, cada
@@ -243,9 +316,11 @@
   Se reconstruye cada vez que se entra en la página (`ReloadAsync` en
   `OnAppearing`), con spinner y «Cargando guía…» mientras carga; el
   mensaje «EPG no disponible para estos canales» solo sale al terminar.
-  Los canales de la Guía se agrupan con la misma lógica que Canales
-  (`ChannelGrouping.GroupKey`, con el ajuste «Agrupar canales repetidos»)
-  y respetan el filtro de adultos; al dar «Reproducir en directo» en un
+  Los canales de la Guía salen del mismo catálogo que Canales
+  (agrupación y filtro de adultos según Ajustes) consultados por
+  ventana de filas (pauta 70: tandas de canales hasta juntar 40 filas
+  con programas, con tope de tandas por ventana); al dar «Reproducir
+  en directo» en un
   canal agrupado sale el popup de variantes, igual que en Canales.
 - Reproductor (`PlayerPage`): a pantalla completa inmersiva, sin lista de
   canales ni título superpuesto: el vídeo ocupa toda la página. Al

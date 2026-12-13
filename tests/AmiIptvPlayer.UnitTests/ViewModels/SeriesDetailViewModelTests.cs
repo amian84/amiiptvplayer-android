@@ -1,3 +1,4 @@
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
@@ -33,14 +34,9 @@ public sealed class SeriesDetailViewModelTests
     private async Task<ChannelsViewModel> CreateChannelsViewModelAsync()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ParsedPlaylist(
-            [
-                new ParsedPlaylistEntry(1, "Sausage Party: Foodtopia (2024) S01E01", EpisodeOneUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
-                new ParsedPlaylistEntry(2, "Sausage Party: Foodtopia (2024) S01E02", EpisodeTwoUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
-                new ParsedPlaylistEntry(3, "Sausage Party: Foodtopia (2024) S02E01", EpisodeThreeUri, "https://example.test/sausage.png", "Series", DomainContentKind.Episode, null, null),
-            ],
-            ["Series"],
-            null));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Sausage Party: Foodtopia (2024) S01E01", EpisodeOneUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
+                TestCatalog.Entry(2, "Sausage Party: Foodtopia (2024) S01E02", EpisodeTwoUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
+                TestCatalog.Entry(3, "Sausage Party: Foodtopia (2024) S02E01", EpisodeThreeUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null)));
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
@@ -76,7 +72,7 @@ public sealed class SeriesDetailViewModelTests
         ChannelsViewModel channels = await CreateChannelsViewModelAsync();
         var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
 
-        detail.LoadSeries(channels.SeriesGroups[0].Key);
+        detail.LoadSeries(channels.QuerySeriesWindow(null, null, 0, 40).Items[0].Key);
 
         detail.Title.Should().Be("Sausage Party: Foodtopia");
         detail.LogoUrl.Should().Be("https://example.test/sausage.png");
@@ -134,7 +130,7 @@ public sealed class SeriesDetailViewModelTests
             }
         };
 
-        await detail.LoadSeriesAsync(channels.SeriesGroups[0].Key);
+        await detail.LoadSeriesAsync(channels.QuerySeriesWindow(null, null, 0, 40).Items[0].Key);
 
         busyStates.Should().Contain(true);
         detail.IsBusy.Should().BeFalse();
@@ -147,7 +143,7 @@ public sealed class SeriesDetailViewModelTests
         ChannelsViewModel channels = await CreateChannelsViewModelAsync();
         var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
 
-        detail.LoadSeries(channels.SeriesGroups[0].Key);
+        detail.LoadSeries(channels.QuerySeriesWindow(null, null, 0, 40).Items[0].Key);
 
         // Pauta 33: las temporadas salen colapsadas por defecto.
         detail.Seasons.Should().HaveCount(2);
@@ -160,7 +156,7 @@ public sealed class SeriesDetailViewModelTests
     {
         ChannelsViewModel channels = await CreateChannelsViewModelAsync();
         var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
-        detail.LoadSeries(channels.SeriesGroups[0].Key);
+        detail.LoadSeries(channels.QuerySeriesWindow(null, null, 0, 40).Items[0].Key);
 
         detail.Seasons[0].ToggleExpandedCommand.Execute(null);
 

@@ -1,10 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
+using AmiIptvPlayer.Domain.Models;
 
 namespace AmiIptvPlayer.Domain.Epg;
 
-// Identidad y derivación de la fuente EPG (pauta 60). La URL por
-// defecto se monta desde la URL de la lista activa: mismo esquema,
+// Identidad y derivación de la fuente EPG (pautas 60 y 69). La URL por
+// defecto se monta desde la URL de la lista: mismo esquema,
 // host y puerto, ruta xmltv.php y los datos de acceso username y
 // password de la query de la lista (formato Xtream Codes). Esa URL
 // lleva credenciales: nunca se registra ni se muestra; para saber si
@@ -64,6 +65,24 @@ public static class EpgSource
             ? string.Empty
             : $":{playlistUrl.Port}";
         return $"{playlistUrl.Scheme}://{host}{port}/xmltv.php?username={username}&password={password}";
+    }
+
+    // Modo de EPG configurado para una lista (pauta 69): el suyo, o
+    // «por defecto» si la lista es de antes de la pauta y la migración
+    // aún no lo ha rellenado.
+    public static EpgSourceMode ModeFor(SavedPlaylist playlist)
+    {
+        ArgumentNullException.ThrowIfNull(playlist);
+        return playlist.EpgMode ?? EpgSourceMode.Default;
+    }
+
+    // URL custom de EPG configurada para una lista (pauta 69), o null
+    // si no tiene. Se conserva aunque el modo sea «por defecto», para
+    // cuando se vuelva a custom.
+    public static string? CustomUrlFor(SavedPlaylist playlist)
+    {
+        ArgumentNullException.ThrowIfNull(playlist);
+        return string.IsNullOrWhiteSpace(playlist.EpgCustomUrl) ? null : playlist.EpgCustomUrl.Trim();
     }
 
     // Hash SHA-256 de la URL efectiva de la EPG. Identifica la fuente

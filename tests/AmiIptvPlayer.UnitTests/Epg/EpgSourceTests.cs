@@ -1,4 +1,5 @@
 using AmiIptvPlayer.Domain.Epg;
+using AmiIptvPlayer.Domain.Models;
 using AwesomeAssertions;
 using Xunit;
 
@@ -63,5 +64,40 @@ public sealed class EpgSourceTests
         hash.Should().NotContain("usuario");
         hash.Should().NotContain("clave");
         hash.Should().NotBe(EpgSource.ComputeSourceHash("https://example.test/epg.xml"));
+    }
+
+    // Pauta 69: la configuración de EPG es de cada lista; una lista
+    // guardada antes de la pauta (sin campos) se entiende en modo por
+    // defecto hasta que la migración la rellena.
+    [Fact]
+    public void Should_UseDefaultMode_When_PlaylistHasNoEpgConfiguration()
+    {
+        var playlist = new SavedPlaylist(
+            "id",
+            "Lista",
+            new Uri("https://example.test/lista.m3u"),
+            "Agent",
+            30,
+            null);
+
+        EpgSource.ModeFor(playlist).Should().Be(EpgSourceMode.Default);
+        EpgSource.CustomUrlFor(playlist).Should().BeNull();
+    }
+
+    [Fact]
+    public void Should_UsePlaylistConfiguration_When_PlaylistHasCustomEpg()
+    {
+        var playlist = new SavedPlaylist(
+            "id",
+            "Lista",
+            new Uri("https://example.test/lista.m3u"),
+            "Agent",
+            30,
+            null,
+            EpgSourceMode.Custom,
+            "  https://example.test/epg.xml  ");
+
+        EpgSource.ModeFor(playlist).Should().Be(EpgSourceMode.Custom);
+        EpgSource.CustomUrlFor(playlist).Should().Be("https://example.test/epg.xml");
     }
 }
