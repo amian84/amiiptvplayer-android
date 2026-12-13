@@ -106,6 +106,15 @@ public sealed partial class PlayerPage : ContentPage
         // (pauta 37).
         PlayerElement.Stop();
         _viewModel.StopFullscreen();
+        RestoreChromeAndOrientation();
+    }
+
+    // Restaura barra de navegación, menú lateral y orientación
+    // normal. Idempotente: lo llaman la salida explícita (antes de
+    // navegar, pauta 76) y OnDisappearing, llegue o no a dispararse
+    // al cambiar de sección.
+    private void RestoreChromeAndOrientation()
+    {
 #if ANDROID
         UnhookFullscreenButton();
 #endif
@@ -172,15 +181,16 @@ public sealed partial class PlayerPage : ContentPage
     }
 #endif
 
-    // Salida del reproductor: navegación absoluta a la sección de origen
-    // guardada al abrir (Canales por defecto). No se usa GoToAsync(".."):
-    // el Pop solo saca una página, así que con dos PlayerPage apiladas
-    // (o cualquier página intermedia) el usuario seguiría dentro de un
-    // reproductor; la ruta absoluta aterriza seguro en la sección de
-    // origen y cierra el reproductor. La pausa y la restauración de
-    // orientación/barras las hace OnDisappearing al salir de la página;
-    // el canal se conserva en el coordinador (pauta 14) y al volver a
-    // una vista con reproductor se reanuda.
+    // Salida del reproductor (pautas 27 y 76): primero se para la
+    // reproducción y se restaura la orientación normal aquí mismo,
+    // sin depender de que OnDisappearing se dispare al navegar (al
+    // salir de una película quedaba en horizontal y sonando en
+    // segundo plano), y después se navega a donde estaba el usuario:
+    // Pop a la ficha si se abrió desde una, ruta absoluta de la
+    // sección en caso contrario (Canales por defecto). El canal se
+    // conserva en el coordinador (pauta 14) para reanudarlo en una
+    // vista con reproductor, pero esta página ya no reanuda sola si
+    // vuelve a aparecer (ExitFullscreen).
     private async Task ExitPlayerAsync()
     {
         if (_exiting)
@@ -189,6 +199,9 @@ public sealed partial class PlayerPage : ContentPage
         }
 
         _exiting = true;
+        PlayerElement.Stop();
+        _viewModel.ExitFullscreen();
+        RestoreChromeAndOrientation();
         Shell? shell = Shell.Current;
         if (shell is null)
         {

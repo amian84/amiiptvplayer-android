@@ -46,11 +46,16 @@ public sealed partial class EpgService : IEpgService, IDisposable
     private readonly SemaphoreSlim _downloadLock = new(1, 1);
 
     // Estado compartido entre el enriquecimiento en segundo plano, la
-    // Guía y Ajustes: guías ya cargadas en esta sesión por lista y
-    // operaciones en vuelo por lista+fuente (clave id|hash de la
-    // fuente, nunca la URL). Todo acceso va bajo _stateLock.
+    // Guía y Ajustes: resultado de la copia local ya resuelto en esta
+    // sesión por lista+fuente y operaciones en vuelo por la misma
+    // clave (id|hash de la fuente, nunca la URL). Todo acceso va bajo
+    // _stateLock. Pauta 77: el resultado se recuerda también cuando
+    // no hay copia o la guardada es de otra fuente (null): antes solo
+    // se recordaba la guía válida y cada llamada (enriquecimiento,
+    // Guía, Ajustes) volvía a leer el fichero entero, 566-1.182 ms
+    // varias veces seguidas. Una descarga nueva actualiza su clave.
     private readonly object _stateLock = new();
-    private readonly Dictionary<string, EpgGuide> _cachedGuides = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, EpgGuide?> _cachedGuides = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Task<Result<EpgGuide>>> _inFlightRefreshes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Task<EpgGuide?>> _inFlightCachedLoads = new(StringComparer.Ordinal);
 
@@ -174,15 +179,13 @@ public sealed partial class EpgService : IEpgService, IDisposable
         Task<EpgGuide?> task;
         lock (_stateLock)
         {
-            if (_cachedGuides.TryGetValue(playlist.Id, out EpgGuide? inMemory)
-                && IsFromSource(inMemory, sourceHash))
+            if (_cachedGuides.TryGetValue(key, out EpgGuide? inMemory))
             {
+                // Ya resuelta en esta sesión para esta lista y fuente
+                // (guía válida, sin copia o copia de otra fuente): no
+                // se vuelve a leer el fichero (pauta 77).
                 return inMemory;
             }
-
-            // Si en memoria está la guía de otra fuente (cambio de
-            // configuración), se sigue a la copia local: puede tener
-            // ya la de la fuente actual sin redescargar.
 
             if (_inFlightCachedLoads.TryGetValue(key, out Task<EpgGuide?>? inFlight)
                 && !inFlight.IsCompleted)
@@ -199,13 +202,7 @@ public sealed partial class EpgService : IEpgService, IDisposable
             }
         }
 
-        EpgGuide? guide = await task.WaitAsync(cancellationToken);
-
-        // La copia solo vale si vino de la fuente que la lista tiene
-        // configurada ahora: al cambiar de modo, de URL custom o de
-        // URL de la lista, la guía anterior no se muestra y el
-        // enriquecimiento descarga la de la fuente nueva.
-        return guide is not null && IsFromSource(guide, sourceHash) ? guide : null;
+        return await task.WaitAsync(cancellationToken);
     }
 
     private async Task RunCachedLoadAsync(
@@ -217,20 +214,31 @@ public sealed partial class EpgService : IEpgService, IDisposable
         try
         {
             long started = Stopwatch.GetTimestamp();
-            EpgGuide? guide = await _guideStore.GetAsync(playlist.Id, CancellationToken.None);
-            guide ??= await MigrateLegacyGuideAsync(playlist, sourceHash, CancellationToken.None);
-            if (guide is not null)
+            EpgGuide? stored = await _guideStore.GetAsync(playlist.Id, CancellationToken.None);
+            stored ??= await MigrateLegacyGuideAsync(playlist, sourceHash, CancellationToken.None);
+
+            // La copia solo vale si vino de la fuente que la lista
+            // tiene configurada ahora: al cambiar de modo, de URL
+            // custom o de URL de la lista, la guía anterior no se
+            // muestra y el enriquecimiento descarga la de la fuente
+            // nueva. El resultado (también null) queda recordado por
+            // lista+fuente para no releer el fichero (pauta 77).
+            EpgGuide? guide = stored is not null && IsFromSource(stored, sourceHash)
+                ? stored
+                : null;
+            lock (_stateLock)
             {
-                lock (_stateLock)
+                // Una descarga terminada mientras se leía la copia
+                // deja una guía más nueva en memoria: no se pisa.
+                if (!_cachedGuides.TryGetValue(key, out EpgGuide? current)
+                    || current is null
+                    || (guide is not null && current.LoadedAt <= guide.LoadedAt))
                 {
-                    // Una descarga terminada mientras se leía la copia
-                    // deja una guía más nueva en memoria: no se pisa.
-                    if (!_cachedGuides.TryGetValue(playlist.Id, out EpgGuide? current)
-                        || !IsFromSource(current, sourceHash)
-                        || current.LoadedAt <= guide.LoadedAt)
-                    {
-                        _cachedGuides[playlist.Id] = guide;
-                    }
+                    _cachedGuides[key] = guide;
+                }
+                else
+                {
+                    guide = current;
                 }
             }
 
@@ -370,7 +378,7 @@ public sealed partial class EpgService : IEpgService, IDisposable
             await _guideStore.SaveAsync(playlist.Id, guide, cancellationToken);
             lock (_stateLock)
             {
-                _cachedGuides[playlist.Id] = guide;
+                _cachedGuides[InFlightKey(playlist.Id, guide.SourceHash!)] = guide;
             }
 
             int programmeCount = guide.ProgrammesByChannel.Values.Sum(programmes => programmes.Count);

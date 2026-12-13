@@ -32,7 +32,6 @@ public sealed partial class MovieDetailViewModel : ObservableObject
     private readonly ChannelsViewModel _channelsViewModel;
     private readonly IAppSettingsStore _appSettingsStore;
     private readonly PlayerViewModel _playerViewModel;
-    private readonly IChannelVariantPicker _variantPicker;
     private readonly ILogger<MovieDetailViewModel> _logger;
     private ChannelItemViewModel? _movie;
     private bool _navigatingToPlayer;
@@ -41,18 +40,15 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         ChannelsViewModel channelsViewModel,
         IAppSettingsStore appSettingsStore,
         PlayerViewModel playerViewModel,
-        IChannelVariantPicker variantPicker,
         ILogger<MovieDetailViewModel> logger)
     {
         ArgumentNullException.ThrowIfNull(channelsViewModel);
         ArgumentNullException.ThrowIfNull(appSettingsStore);
         ArgumentNullException.ThrowIfNull(playerViewModel);
-        ArgumentNullException.ThrowIfNull(variantPicker);
         ArgumentNullException.ThrowIfNull(logger);
         _channelsViewModel = channelsViewModel;
         _appSettingsStore = appSettingsStore;
         _playerViewModel = playerViewModel;
-        _variantPicker = variantPicker;
         _logger = logger;
     }
 
@@ -177,9 +173,10 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         RatingText = NoRating;
     }
 
-    // Reproduce la película con el reproductor único: si tiene varias
-    // variantes, el usuario elige cuál; si no, directo. Guard de
-    // reentrada contra dos toques seguidos, como en ChannelsViewModel.
+    // Reproduce la película con el reproductor único, directo: las
+    // películas nunca tienen variantes ni selector (pauta 78). Guard
+    // de reentrada contra dos toques seguidos, como en
+    // ChannelsViewModel.
     [RelayCommand]
     private async Task PlayMovieAsync(CancellationToken cancellationToken)
     {
@@ -196,13 +193,7 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         _navigatingToPlayer = true;
         try
         {
-            ChannelItemViewModel? toPlay = await ResolveVariantAsync(_movie, cancellationToken);
-            if (toPlay is null)
-            {
-                return;
-            }
-
-            await _playerViewModel.PlayChannelAsync(toPlay, cancellationToken);
+            await _playerViewModel.PlayChannelAsync(_movie, cancellationToken);
             await Shell.Current.GoToAsync("PlayerPage");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -214,23 +205,6 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         {
             _navigatingToPlayer = false;
         }
-    }
-
-    // Con más de una variante, el usuario elige cuál reproducir; con una
-    // sola, se reproduce directo sin popup; si cancela, no se reproduce.
-    private async Task<ChannelItemViewModel?> ResolveVariantAsync(ChannelItemViewModel movie, CancellationToken cancellationToken)
-    {
-        if (movie.Variants is not { Count: > 1 } variants)
-        {
-            return movie;
-        }
-
-        IReadOnlyList<string> labels = movie.VariantLabels
-            ?? variants.Select(item => item.Title).ToList();
-        int? chosen = await _variantPicker.PickVariantAsync(labels, cancellationToken);
-        return chosen is { } index && index >= 0 && index < variants.Count
-            ? variants[index]
-            : null;
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the movie detail.")]

@@ -75,7 +75,7 @@
         <Button Text="▶ Reproducir en directo"
                 IsVisible="{Binding IsLiveSelected}"
                 Command="{Binding PlaySelectedCommand}" />
-        <Label Text="Este programa aún no se está emitiendo."
+        <Label Text="{Binding SelectedProgrammeStatusText}"
                IsVisible="{Binding IsNotLiveSelected}"
                FontSize="12"
                TextColor="{DynamicResource SecondaryTextColor}" />

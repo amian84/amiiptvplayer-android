@@ -36,8 +36,10 @@ public sealed partial class ChannelItemViewModel : ObservableObject
 
     public string? Group => Channel.Group;
 
-    // Variantes del mismo canal cuando la agrupación está activada y
-    // este elemento es el representante del grupo (la primera variante).
+    // Variantes del mismo canal en directo cuando la agrupación está
+    // activada y este elemento es el representante del grupo (la
+    // primera variante). Pauta 78: películas y episodios nunca tienen
+    // variantes; la agrupación por variantes es solo de canales.
     // Null cuando no hay agrupación o el grupo tiene una sola variante.
     // El favorito y la EPG del grupo son los del representante. Solo se
     // crean los items de la ventana visible (pauta 70): las variantes
@@ -87,7 +89,13 @@ public sealed partial class ChannelItemViewModel : ObservableObject
     private bool _hasEpgProgramme;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasEpgIcon))]
     private string? _epgIconUrl;
+
+    // Hay imagen del programa EPG (pauta 74): el título del programa
+    // se muestra en la fila siempre que haya EPG, haya o no imagen;
+    // el marco de la imagen solo sale si la guía trae una.
+    public bool HasEpgIcon => !string.IsNullOrWhiteSpace(EpgIconUrl);
 
     [ObservableProperty]
     private string? _epgStatusText;

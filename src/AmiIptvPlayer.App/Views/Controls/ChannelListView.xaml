@@ -75,30 +75,34 @@
                        LineBreakMode="TailTruncation"
                        MaxLines="1" />
                 <Label Text="{Binding Group}" TextColor="{DynamicResource SecondaryTextColor}" FontSize="12" />
+                <!-- Título del programa en emisión debajo del nombre
+                     del canal y el grupo (pauta 74): se muestra
+                     siempre que haya EPG, haya o no imagen del
+                     programa. Antes iba en la columna estrecha junto
+                     al marco de la imagen y sin imagen no se veía. -->
+                <Label Text="{Binding CurrentProgrammeTitle}"
+                       IsVisible="{Binding HasEpgProgramme}"
+                       FontSize="12"
+                       LineBreakMode="TailTruncation"
+                       MaxLines="1" />
                 <!-- Imagen del programa EPG completa, sin recortar:
-                     AspectFit en el marco 160x90 (16:9). Con AspectFill
-                     las imágenes que no son 16:9 (pósters, fotos
+                     AspectFit en el marco 160x90 (16:9), solo si la
+                     guía trae imagen (HasEpgIcon). Con AspectFill las
+                     imágenes que no son 16:9 (pósters, fotos
                      cuadradas) salían recortadas y no se veía el
                      contenido. El fondo del marco es el de la fila, así
                      que las bandas del encuadre se funden con ella. -->
-                <Grid ColumnDefinitions="160,*" ColumnSpacing="8" IsVisible="{Binding HasEpgProgramme}">
-                  <Border Grid.Column="0"
-                          BackgroundColor="{DynamicResource CardBackgroundColor}"
-                          StrokeShape="RoundRectangle 4,4,4,4"
-                          HeightRequest="90"
-                          WidthRequest="160">
-                    <Image Source="{Binding EpgIconUrl}"
-                           HeightRequest="90"
-                           WidthRequest="160"
-                           Aspect="AspectFit" />
-                  </Border>
-                  <Label Grid.Column="1"
-                         Text="{Binding CurrentProgrammeTitle}"
-                         FontSize="12"
-                         LineBreakMode="TailTruncation"
-                         MaxLines="1"
-                         VerticalOptions="Center" />
-                </Grid>
+                <Border BackgroundColor="{DynamicResource CardBackgroundColor}"
+                        StrokeShape="RoundRectangle 4,4,4,4"
+                        HeightRequest="90"
+                        WidthRequest="160"
+                        HorizontalOptions="Start"
+                        IsVisible="{Binding HasEpgIcon}">
+                  <Image Source="{Binding EpgIconUrl}"
+                         HeightRequest="90"
+                         WidthRequest="160"
+                         Aspect="AspectFit" />
+                </Border>
                 <Label Text="{Binding EpgStatusText}"
                        IsVisible="{Binding ShowEpgStatus}"
                        TextColor="{DynamicResource SecondaryTextColor}"

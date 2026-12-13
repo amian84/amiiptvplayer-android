@@ -37,6 +37,12 @@ public sealed partial class PlayerViewModel : ObservableObject
     private ITimer? _errorTimer;
     private int _errorSequence;
 
+    // Salida explícita del reproductor (pauta 76): tras darle atrás
+    // la página no debe reanudar sola si vuelve a aparecer (p. ej. al
+    // entrar en Cine quedaba un reproductor parado en negro que se
+    // reabría). Solo un play nuevo levanta la supresión.
+    private bool _resumeSuppressed;
+
     public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null, ILogService? logService = null, INotificationService? notificationService = null)
     {
         ArgumentNullException.ThrowIfNull(playbackCoordinator);
@@ -92,6 +98,17 @@ public sealed partial class PlayerViewModel : ObservableObject
         "SeriesPage" => "//SeriesPage",
         "GuidePage" => "//GuidePage",
         "SettingsPage" => "//SettingsPage",
+        "NotificationsPage" => "//NotificationsPage",
+        // Páginas empujadas sobre una sección (ficha de película o
+        // episodio, «Ver todo», detalle de serie): la salida es un
+        // Pop a donde estaba el usuario, no la ruta absoluta de una
+        // sección. Pauta 76: sin esto, atrás desde una película iba
+        // a Canales (la ruta por defecto) en vez de a su ficha, y la
+        // pila de Cine conservaba el reproductor parado.
+        "MovieDetailPage" => "..",
+        "EpisodeDetailPage" => "..",
+        "MoviesAllPage" => "..",
+        "SeriesDetailPage" => "..",
         _ => null,
     };
 
@@ -115,12 +132,14 @@ public sealed partial class PlayerViewModel : ObservableObject
         return string.IsNullOrWhiteSpace(origin) ? null : RouteForOriginPage(origin);
     }
 
-    // Ruta de salida del reproductor: siempre la ruta absoluta de la
-    // sección de origen (Canales por defecto). No se usa GoToAsync(".."):
-    // el Pop solo saca una página, así que con dos PlayerPage apiladas
-    // (o cualquier página intermedia) el usuario seguiría dentro de un
-    // reproductor; la navegación absoluta aterriza seguro en la sección
-    // de origen y cierra el reproductor (pauta 27).
+    // Ruta de salida del reproductor: la ruta absoluta de la sección
+    // de origen (Canales por defecto), o ".." si se abrió desde una
+    // ficha empujada sobre la sección (pauta 76: volver a donde
+    // estaba). Desde una sección no se usa el Pop: con dos PlayerPage
+    // apiladas el usuario seguiría dentro de un reproductor; la
+    // navegación absoluta aterriza seguro en la sección de origen y
+    // cierra el reproductor (pauta 27). Los guardas de reentrada de
+    // cada entrada impiden apilar dos PlayerPage sobre una ficha.
     public static string ResolveExitRoute(string? originRoute) =>
         string.IsNullOrWhiteSpace(originRoute) ? "//ChannelsPage" : originRoute;
 
@@ -131,6 +150,7 @@ public sealed partial class PlayerViewModel : ObservableObject
 
         try
         {
+            _resumeSuppressed = false;
             // El coordinador para el reproductor en línea antes de
             // arrancar este; el manejador del evento aplica la fuente.
             _logService.LogInfo("Reproducción", $"Reproducir canal a pantalla completa: {channel.Title}.");
@@ -242,12 +262,23 @@ public sealed partial class PlayerViewModel : ObservableObject
         ClearError();
     }
 
+    // Salida explícita del reproductor (atrás o botón de pantalla
+    // completa, pauta 76): para la reproducción del reproductor único
+    // y suprime la reanudación automática si la página vuelve a
+    // aparecer sin un play nuevo, para que entrar en la sección no
+    // reabra un reproductor parado en negro.
+    public void ExitFullscreen()
+    {
+        _resumeSuppressed = true;
+        StopFullscreen();
+    }
+
     // Reanudación del ciclo de vida (PlayerPage.OnAppearing): devuelve true
     // cuando hay un canal que reanudar, para que la página llame a Play()
     // sobre el ExoPlayerView.
     public bool ResumeFullscreen()
     {
-        if (_playbackCoordinator.CurrentChannel is null)
+        if (_resumeSuppressed || _playbackCoordinator.CurrentChannel is null)
         {
             return false;
         }

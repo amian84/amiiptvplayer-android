@@ -259,6 +259,39 @@ public sealed class GuidePlaybackTests
         setup.Coordinator.IsPlaying.Should().BeTrue();
     }
 
+    // Pauta 75: la parrilla empieza en el programa en emisión, sin
+    // programas pasados, y la ficha del futuro lo dice como futuro.
+    [Fact]
+    public async Task Should_StartAtLiveProgramme_When_GuideHasPastProgrammes()
+    {
+        DateTimeOffset now = TimeProvider.System.GetUtcNow();
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["la1.es"] =
+                [
+                    new EpgProgramme("la1.es", "Pasado", now.AddHours(-2), now.AddMinutes(-1), null, null, null),
+                    new EpgProgramme("la1.es", "En emisión", now.AddMinutes(-30), now.AddMinutes(30), null, null, null),
+                    new EpgProgramme("la1.es", "Futuro", now.AddMinutes(30), now.AddHours(2), null, null, null),
+                ],
+            },
+            now);
+        Setup setup = await CreateLoadedSetupAsync(
+            groupChannels: true,
+            hideAdultContent: false,
+            cachedGuide: guide);
+
+        GuideRow row = setup.Guide.Rows.Should().ContainSingle().Subject;
+        row.Programmes.Select(programme => programme.Title)
+            .Should().Equal("En emisión", "Futuro");
+
+        setup.Guide.SelectProgrammeCommand.Execute(row.Programmes[1]);
+
+        setup.Guide.IsLiveSelected.Should().BeFalse();
+        setup.Guide.SelectedProgrammeStatusText
+            .Should().Be("Este programa aún no se está emitiendo.");
+    }
+
     // Pauta 70: la parrilla solo crea las filas de la primera ventana
     // (20+20) y al hacer scroll pide las siguientes, sin construir las
     // 85 filas de golpe.

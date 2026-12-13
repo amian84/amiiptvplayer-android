@@ -31,12 +31,15 @@ public sealed class SeriesDetailViewModelTests
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
     private readonly IChannelVariantPicker _variantPicker = Substitute.For<IChannelVariantPicker>();
 
-    private async Task<ChannelsViewModel> CreateChannelsViewModelAsync()
+    private async Task<ChannelsViewModel> CreateChannelsViewModelAsync(params PlaylistEntry[] entries)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Sausage Party: Foodtopia (2024) S01E01", EpisodeOneUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(entries.Length > 0 ? entries :
+            [
+                TestCatalog.Entry(1, "Sausage Party: Foodtopia (2024) S01E01", EpisodeOneUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
                 TestCatalog.Entry(2, "Sausage Party: Foodtopia (2024) S01E02", EpisodeTwoUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
-                TestCatalog.Entry(3, "Sausage Party: Foodtopia (2024) S02E01", EpisodeThreeUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null)));
+                TestCatalog.Entry(3, "Sausage Party: Foodtopia (2024) S02E01", EpisodeThreeUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
+            ]));
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
@@ -88,6 +91,26 @@ public sealed class SeriesDetailViewModelTests
         detail.Seasons[1].Label.Should().Be("Temporada 2");
         detail.Seasons[1].Episodes.Should().ContainSingle(item => item.Title == "Sausage Party: Foodtopia (2024) S02E01");
         detail.Seasons[0].Episodes[0].ShowInfoCommand.Should().NotBeNull();
+    }
+
+    // Pautas 78 y 79: el mismo episodio repetido sale una sola vez,
+    // sin variantes, y los episodios sin título real se omiten.
+    [Fact]
+    public async Task Should_ShowEpisodeOnce_When_SameEpisodeRepeatsAsVariant()
+    {
+        ChannelsViewModel channels = await CreateChannelsViewModelAsync(
+            TestCatalog.Entry(1, "Serie Buena S01E01", EpisodeOneUri, null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
+            TestCatalog.Entry(2, "Serie Buena S01E01 HD", EpisodeTwoUri, null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
+            TestCatalog.Entry(3, "Serie Buena S01E02", EpisodeThreeUri, null, "Series", AmiIptvParser.ContentKind.Episode, null, null));
+        var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
+
+        detail.LoadSeries(channels.QuerySeriesWindow(null, null, 0, 40).Items[0].Key);
+
+        detail.EpisodeCount.Should().Be(2);
+        detail.Seasons.Should().ContainSingle();
+        detail.Seasons[0].Episodes.Select(item => item.Title)
+            .Should().Equal("Serie Buena S01E01", "Serie Buena S01E02");
+        detail.Seasons[0].Episodes.Should().OnlyContain(item => item.Variants == null);
     }
 
     [Fact]

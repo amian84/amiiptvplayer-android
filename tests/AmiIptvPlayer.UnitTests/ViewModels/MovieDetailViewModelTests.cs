@@ -63,7 +63,6 @@ public sealed class MovieDetailViewModelTests
             channels,
             _appSettingsStore,
             player,
-            _variantPicker,
             NullLogger<MovieDetailViewModel>.Instance);
     }
 

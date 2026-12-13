@@ -469,6 +469,47 @@ public sealed class PlayerPlaybackTests
     public void Should_ReturnGuideRoute_When_OriginRouteStackPenultimateIsGuide() =>
         PlayerViewModel.OriginRouteFromPageTypeNames(["GuidePage", "PlayerPage"]).Should().Be("//GuidePage");
 
+    // Pauta 76: atrás desde el reproductor de una película vuelve a
+    // su ficha (Pop), no a Canales; igual desde episodio y «Ver todo».
+    [Theory]
+    [InlineData("MovieDetailPage")]
+    [InlineData("EpisodeDetailPage")]
+    [InlineData("MoviesAllPage")]
+    [InlineData("SeriesDetailPage")]
+    public void Should_ReturnPopRoute_When_OriginIsDetailPage(string originPage) =>
+        PlayerViewModel.OriginRouteFromPageTypeNames(["MoviesPage", originPage, "PlayerPage"])
+            .Should().Be("..");
+
+    [Fact]
+    public void Should_ReturnMoviesRoute_When_OriginRouteStackPenultimateIsMovies() =>
+        PlayerViewModel.OriginRouteFromPageTypeNames(["MoviesPage", "PlayerPage"]).Should().Be("//MoviesPage");
+
+    // Pauta 76: tras salir explícitamente, la página no reanuda sola
+    // si vuelve a aparecer (entrar en Cine reabría el reproductor
+    // parado en negro); solo un play nuevo lo levanta.
+    [Fact]
+    public async Task Should_NotResumeFullscreen_When_PlayerWasExitedExplicitly()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        await player.PlayChannelAsync(channel, TestContext.Current.CancellationToken);
+        coordinator.IsPlaying.Should().BeTrue();
+
+        player.ExitFullscreen();
+
+        coordinator.IsPlaying.Should().BeFalse();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+        player.CurrentSource.Should().BeNull();
+        player.ResumeFullscreen().Should().BeFalse();
+        coordinator.IsPlaying.Should().BeFalse();
+
+        await player.PlayChannelAsync(channel, TestContext.Current.CancellationToken);
+
+        coordinator.IsPlaying.Should().BeTrue();
+        player.CurrentSource.Should().Be(NewsUri.AbsoluteUri);
+    }
+
     // Pauta 55: InlineIsPlaying es el estado que se liga al IsPlaying
     // del ExoPlayerView; al pausar pasa a false (el manejador pausa el
     // reproductor nativo de verdad) conservando la fuente.

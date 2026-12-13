@@ -19,7 +19,6 @@ public sealed class GuideViewModelTests
     private static readonly Uri NewsUri = new("https://example.test/news-one.m3u8");
     private static readonly Uri SportUri = new("https://example.test/sport-one.m3u8");
 
-    private static readonly DateTimeOffset FixedStart = new(2026, 12, 9, 20, 0, 0, TimeSpan.Zero);
 
     private readonly PlaybackCoordinator _playbackCoordinator = new();
     private readonly PlayerViewModel _player;
@@ -60,6 +59,41 @@ public sealed class GuideViewModelTests
         _player.CurrentChannel.Should().Be(sport);
     }
 
+    // Pauta 75: la ficha distingue pasado de futuro; antes todo lo no
+    // directo decía «aún no se está emitiendo».
+    [Fact]
+    public void Should_SayAlreadyAired_When_ProgrammeEnded()
+    {
+        DateTimeOffset now = new(2026, 12, 13, 16, 30, 0, TimeSpan.Zero);
+        var programme = new EpgProgramme(
+            "news.es", "News", now.AddMinutes(-61), now.AddMinutes(-1), null, null, null);
+
+        GuideViewModel.ProgrammeStatusText(programme, now)
+            .Should().Be("Este programa ya se emitió.");
+    }
+
+    [Fact]
+    public void Should_SayNotYetAiring_When_ProgrammeIsFuture()
+    {
+        DateTimeOffset now = new(2026, 12, 13, 16, 30, 0, TimeSpan.Zero);
+        var programme = new EpgProgramme(
+            "news.es", "News", now.AddHours(1), now.AddHours(2), null, null, null);
+
+        GuideViewModel.ProgrammeStatusText(programme, now)
+            .Should().Be("Este programa aún no se está emitiendo.");
+    }
+
+    [Fact]
+    public void Should_SayAiringNow_When_ProgrammeIsLive()
+    {
+        DateTimeOffset now = new(2026, 12, 13, 16, 30, 0, TimeSpan.Zero);
+        var programme = new EpgProgramme(
+            "news.es", "News", now.AddMinutes(-30), now.AddMinutes(30), null, null, null);
+
+        GuideViewModel.ProgrammeStatusText(programme, now)
+            .Should().Be("Se está emitiendo ahora.");
+    }
+
     private GuideViewModel CreateViewModel()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
@@ -94,11 +128,14 @@ public sealed class GuideViewModelTests
             new Channel(1, title, uri, null, "News", DomainContentKind.Live, null, null),
             Substitute.For<ICommand>());
 
-    private static GuideProgrammeItem LiveProgramme(ChannelItemViewModel channel) =>
-        new(
+    private static GuideProgrammeItem LiveProgramme(ChannelItemViewModel channel)
+    {
+        DateTimeOffset now = TimeProvider.System.GetUtcNow();
+        return new GuideProgrammeItem(
             channel,
-            new EpgProgramme("news.es", "News", FixedStart, FixedStart.AddHours(2), null, null, null),
+            new EpgProgramme("news.es", "News", now.AddHours(-1), now.AddHours(1), null, null, null),
             100,
             true,
             Substitute.For<ICommand>());
+    }
 }

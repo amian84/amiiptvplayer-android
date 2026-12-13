@@ -65,7 +65,6 @@ public sealed class EpisodeDetailViewModelTests
             channels,
             _appSettingsStore,
             player,
-            _variantPicker,
             NullLogger<EpisodeDetailViewModel>.Instance);
     }
 

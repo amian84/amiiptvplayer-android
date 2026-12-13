@@ -87,6 +87,12 @@ public sealed partial class GuideViewModel : ObservableObject
     [ObservableProperty]
     private bool _isLiveSelected;
 
+    // Texto de la ficha según el momento del programa elegido (pauta
+    // 75): pasado, en emisión o futuro. Antes todo lo no directo
+    // decía «aún no se está emitiendo», también lo ya emitido.
+    [ObservableProperty]
+    private string? _selectedProgrammeStatusText;
+
     [ObservableProperty]
     private bool _hasSelection;
 
@@ -132,12 +138,9 @@ public sealed partial class GuideViewModel : ObservableObject
             await _channelsViewModel.EnsureDisplaySettingsAsync(cancellationToken);
             GroupNames.Clear();
             GroupNames.Add(ChannelsViewModel.AllGroupsLabel);
-            if (_channelsViewModel.Catalog is { } catalog)
+            foreach (string group in _channelsViewModel.LiveGroupNames())
             {
-                foreach (string group in catalog.Groups(AmiIptvParser.ContentKind.Live))
-                {
-                    GroupNames.Add(group);
-                }
+                GroupNames.Add(group);
             }
 
             if (!GroupNames.Contains(SelectedGroupName))
@@ -213,6 +216,7 @@ public sealed partial class GuideViewModel : ObservableObject
         HasSelection = false;
         SelectedProgramme = null;
         SelectedProgrammeInfo = null;
+        SelectedProgrammeStatusText = null;
         Rows.Clear();
         _nextSkip = 0;
         _totalChannels = 0;
@@ -296,7 +300,6 @@ public sealed partial class GuideViewModel : ObservableObject
         int skip)
     {
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        DateTimeOffset windowStart = now.AddMinutes(-30);
         DateTimeOffset windowEnd = now.AddHours(4);
         var rows = new List<GuideRow>();
         int currentSkip = skip;
@@ -315,8 +318,11 @@ public sealed partial class GuideViewModel : ObservableObject
             currentSkip += channels.Count;
             foreach (ChannelItemViewModel channel in channels)
             {
+                // Pauta 75: la parrilla empieza en el programa que se
+                // está emitiendo ahora, sin programas pasados (antes
+                // la ventana abría 30 min atrás y salía el anterior).
                 var programmes = _channelsViewModel.FindProgrammesFor(guide, channel.Channel)
-                    .Where(programme => programme.End > windowStart && programme.Start < windowEnd)
+                    .Where(programme => programme.End > now && programme.Start < windowEnd)
                     .OrderBy(programme => programme.Start)
                     .ToList();
                 if (programmes.Count == 0)
@@ -353,7 +359,11 @@ public sealed partial class GuideViewModel : ObservableObject
 
         SelectedProgramme = item;
         SelectedChannelTitle = item.Channel.Title;
-        IsLiveSelected = item.IsLive;
+        // El momento se juzga al tocar, no al construir la parrilla:
+        // un programa puede haber empezado o terminado desde entonces.
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        IsLiveSelected = item.Programme.IsLiveAt(now);
+        SelectedProgrammeStatusText = ProgrammeStatusText(item.Programme, now);
         HasSelection = true;
         string time = item.TimeRange;
         string category = string.IsNullOrWhiteSpace(item.Programme.Category) ? string.Empty : $"\nGénero: {item.Programme.Category}";
@@ -361,11 +371,27 @@ public sealed partial class GuideViewModel : ObservableObject
         SelectedProgrammeInfo = $"{item.Title}\nHora: {time}{category}{description}";
     }
 
-    // Solo se puede reproducir lo que se está emitiendo ahora, no a futuro.
+    // Estado temporal de un programa para su ficha (pauta 75).
+    public static string ProgrammeStatusText(EpgProgramme programme, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(programme);
+        if (programme.IsLiveAt(now))
+        {
+            return "Se está emitiendo ahora.";
+        }
+
+        return programme.End <= now
+            ? "Este programa ya se emitió."
+            : "Este programa aún no se está emitiendo.";
+    }
+
+    // Solo se puede reproducir lo que se está emitiendo ahora, no a
+    // futuro ni lo ya emitido.
     [RelayCommand]
     private async Task PlaySelectedAsync(CancellationToken cancellationToken)
     {
-        if (SelectedProgramme is not { IsLive: true })
+        if (SelectedProgramme is null
+            || !SelectedProgramme.Programme.IsLiveAt(_timeProvider.GetUtcNow()))
         {
             return;
         }
@@ -402,7 +428,7 @@ public sealed partial class GuideViewModel : ObservableObject
     // etiqueta única; sin selector se reproduce el representante.
     private async Task<ChannelItemViewModel?> ResolveVariantAsync(ChannelItemViewModel channel, CancellationToken cancellationToken)
     {
-        if (channel.Variants is not { Count: > 1 } variants || _variantPicker is null)
+        if (!channel.IsLive || channel.Variants is not { Count: > 1 } variants || _variantPicker is null)
         {
             return channel;
         }

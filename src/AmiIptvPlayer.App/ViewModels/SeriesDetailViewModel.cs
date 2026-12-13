@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using AmiIptvParser;
+using AmiIptvPlayer.Domain.Models;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -94,14 +95,23 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
 
         Title = group.Title;
         LogoUrl = group.LogoUrl;
-        EpisodeCount = group.EpisodeCount;
-        SeasonCount = group.Seasons.Length;
-        Summary = BuildSummary(group.EpisodeCount, group.Seasons.Length);
         foreach (SeriesSeasonItem season in group.Seasons)
         {
+            List<ChannelItemViewModel> episodes = ResolveEpisodes(season);
+            if (episodes.Count == 0)
+            {
+                continue;
+            }
+
             string label = season.Number is { } number ? $"Temporada {number}" : "Sin temporada";
-            Seasons.Add(new SeriesSeasonViewModel(label, ResolveEpisodes(season)));
+            Seasons.Add(new SeriesSeasonViewModel(label, episodes));
         }
+
+        // Los contadores son los de lo que se muestra: sin episodios
+        // sin título ni variantes del mismo episodio (pautas 78-79).
+        EpisodeCount = Seasons.Sum(season => season.Episodes.Count);
+        SeasonCount = Seasons.Count;
+        Summary = BuildSummary(EpisodeCount, SeasonCount);
 
         OnPropertyChanged(nameof(HasNoSeasons));
     }
@@ -110,12 +120,21 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
     // (pauta 70), con favorito y EPG aplicados. El toque en un episodio
     // abre su ficha (EpisodeDetailPage, pauta 41), no el popup de EPG:
     // cada item se envuelve con ShowEpisodeDetailCommand como comando
-    // de ficha, copiando el estado del item creado.
+    // de ficha, copiando el estado del item creado. Pautas 78-79: los
+    // episodios sin título real se omiten y el mismo episodio
+    // repetido (variantes de calidad/idioma) sale una sola vez, sin
+    // selector de variantes; se queda la primera entrada.
     private List<ChannelItemViewModel> ResolveEpisodes(SeriesSeasonItem season)
     {
         var items = new List<ChannelItemViewModel>(season.Episodes.Length);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (PlaylistEntry episode in season.Episodes)
         {
+            if (!EntryTitle.HasRealTitle(episode.Title) || !seen.Add(EpisodeIdentity(season, episode)))
+            {
+                continue;
+            }
+
             ChannelItemViewModel item = _channelsViewModel.CreateItem(episode);
             items.Add(new ChannelItemViewModel(
                 item.Channel,
@@ -123,8 +142,8 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
                 ShowEpisodeDetailCommand,
                 item.PlayInlineCommand)
             {
-                Variants = item.Variants,
-                VariantLabels = item.VariantLabels,
+                Variants = null,
+                VariantLabels = null,
                 IsFavourite = item.IsFavourite,
                 CurrentProgrammeTitle = item.CurrentProgrammeTitle,
                 EpgProgress = item.EpgProgress,
@@ -139,6 +158,17 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
         }
 
         return items;
+    }
+
+    // Identidad de un episodio dentro de su temporada para no mostrar
+    // variantes del mismo: su número de episodio si el título lo
+    // trae, o el título base si no.
+    private static string EpisodeIdentity(SeriesSeasonItem season, PlaylistEntry episode)
+    {
+        int? episodeNumber = SeriesGrouping.EpisodeNumber(episode.Title);
+        return episodeNumber is { } number
+            ? $"{season.Number?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"}:{number}"
+            : SeriesGrouping.BaseTitle(episode.Title);
     }
 
     // Ruta a la ficha de un episodio, con su URL de stream como clave.

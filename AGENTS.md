@@ -209,7 +209,15 @@
   las imágenes de programa no son todas 16:9 (pósters, fotos cuadradas)
   y con `AspectFill` se recortaban; con `AspectFit` la imagen se ve
   completa, una 16:9 llena el marco exacto y las demás muestran bandas
-  que se funden con la fila.
+  que se funden con la fila. El título del programa en emisión va en
+  la fila debajo del nombre del canal y el grupo siempre que haya
+  EPG, haya o no imagen (pauta 74: `CurrentProgrammeTitle` con
+  `HasEpgProgramme`; el marco de imagen solo sale con `HasEpgIcon`).
+  La copia local de la guía ya resuelta en la sesión se sirve de
+  memoria por lista+fuente en `EpgService`, también cuando no hay
+  copia o la guardada es de otra fuente (pauta 77: antes cada
+  llamada releía el fichero entero, 566-1.182 ms repetidos); una
+  descarga nueva actualiza su clave.
 - Lista real de David (19.853 entradas, 21 grupos; en la pauta 70 el
   log traía 166.056): la cabecera es solo `#EXTM3U`, SIN `url-tvg`; la
   EPG viene de la configuración de la lista (por defecto derivada de
@@ -265,9 +273,20 @@
   grupo; el resto se ve en «Ver todo»). Sin filtro de tipo
   (Inicio/Canales) se consultan los tres tipos y se mezclan por
   `Entry.Number`, creando items solo de la ventana final. El catálogo
-  agrupado según Ajustes manda en Canales/Ahora TV/Favoritos/Guía; los
-  carruseles y «Ver todo» de Cine usan un catálogo sin agrupar
-  perezoso (películas sueltas, como antes). En las consultas el filtro
+  agrupado según Ajustes manda en los canales en directo de
+  Canales/Ahora TV/Favoritos/Guía; la agrupación por variantes es
+  solo para directo (pautas 77-78): películas y episodios se
+  consultan siempre en el catálogo sin agrupar perezoso, cada
+  entrada suelta, sin selector de variantes en su ficha (las fichas
+  de película/episodio ya no reciben `IChannelVariantPicker`), y en
+  el detalle de serie el mismo episodio repetido sale una sola vez.
+  Las entradas sin título real (vacío o solo marcadores tipo
+  «() [ES]», `EntryTitle.HasRealTitle` en Domain) se omiten en
+  canales, películas y series (pauta 79): predicado en todas las
+  consultas por ventana, filtro de series en la app (`SeriesQuery`
+  de la librería no lleva predicado) y grupos de solo entradas sin
+  título fuera de los slides. Todo desde la app, sin tocar
+  AmiIptvParser. En las consultas el filtro
   va antes que la agrupación y las variantes son solo las que casan el
   filtro. `ApplyFilter` no reconstruye si la firma del filtro no ha
   cambiado, y cambiar de pestaña no vuelve a descargar la lista.
@@ -366,8 +385,11 @@
   marcado, si hay uno). Sin TMDB, sin matching.
 - Favoritos tiene submenú Canales / Películas / Series
   (`FavouriteKind` en `ChannelsViewModel`).
-- Guía (`GuideViewModel`): parrilla por horas (ventana -30 min / +4 h),
-  grupos arriba, ficha del programa abajo y play solo si se emite ahora.
+- Guía (`GuideViewModel`): parrilla por horas desde el programa en
+  emisión de cada canal, sin pasados, hasta +4 h (pauta 75), grupos
+  arriba, ficha del programa abajo distinguiendo pasado («ya se
+  emitió») de futuro («aún no se está emitiendo») y play solo si se
+  emite ahora.
   Se reconstruye cada vez que se entra en la página (`ReloadAsync` en
   `OnAppearing`), con spinner y «Cargando guía…» mientras carga; el
   mensaje «EPG no disponible para estos canales» solo sale al terminar.
@@ -383,12 +405,18 @@
   (`Shell.SetNavBarIsVisible` / `SetFlyoutBehavior`) y fuerza horizontal
   a pantalla completa en Android (`MainActivity.SetPlayerFullscreen`, con
   las barras del sistema en modo inmersivo transitorio); al salir lo
-  restaura todo. La salida es siempre navegación absoluta a la ruta de
-  origen guardada al abrir la página (`PlayerViewModel.ResolveExitRoute`,
-  por defecto `//ChannelsPage`): el botón atrás de Android, el gesto
-  atrás y el botón de salir de pantalla completa de los controles cierran
-  el reproductor y vuelven a la sección de origen, haya una o dos
-  `PlayerPage` apiladas. La ruta de origen se calcula desde la pila de
+  restaura todo. La salida para la reproducción y restaura la
+  orientación antes de navegar, sin depender de `OnDisappearing`
+  (pauta 76), y va a la ruta de origen guardada al abrir la página
+  (`PlayerViewModel.ResolveExitRoute`, por defecto `//ChannelsPage`):
+  navegación absoluta si se abrió desde una sección, Pop (`..`) si
+  se abrió desde una ficha empujada (película, episodio, «Ver
+  todo», detalle de serie), para volver a donde estaba y no dejar
+  el reproductor en la pila de la sección; tras salir, la página no
+  reanuda sola si vuelve a aparecer (`ExitFullscreen`, solo un play
+  nuevo lo levanta). El botón atrás de Android, el gesto atrás y el
+  botón de salir de pantalla completa de los controles cierran el
+  reproductor igual. La ruta de origen se calcula desde la pila de
   navegación con `PlayerViewModel.OriginRouteFromPageTypeNames` (nombres
   de página, nunca tipos: los ViewModels se compilan enlazados en tests
   sin el ensamblado de vistas; null si la pila tiene menos de 2 páginas,

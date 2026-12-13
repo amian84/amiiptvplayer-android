@@ -54,6 +54,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // hace falta y se invalida al cambiar de lista o de ajustes.
     private PlaylistCatalog? _catalog;
     private PlaylistCatalog? _ungroupedCatalog;
+    private PlaylistCatalog? _ungroupedSource;
     private SavedPlaylist? _activePlaylist;
     private HashSet<string> _favouriteUrls = new(StringComparer.Ordinal);
 
@@ -834,30 +835,80 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // Slide de grupos (GroupNames): "Todos" primero y luego los grupos
     // con al menos una entrada visible del catálogo (la librería ya
     // quita los de solo separadores y, con el ajuste activado, los de
-    // adultos).
+    // adultos) y con título real (pauta 79: un grupo de solo entradas
+    // «() [ES]» no se muestra).
     private void RebuildGroupNames()
     {
         GroupNames.Clear();
         GroupNames.Add(AllGroupsLabel);
-        if (_catalog is not null)
+        foreach (string group in GroupsWithRealTitle(kind: null))
         {
-            foreach (string group in _catalog.Groups())
-            {
-                GroupNames.Add(group);
-            }
+            GroupNames.Add(group);
         }
     }
 
-    // Grupos que tienen al menos una película visible, en orden de
-    // aparición ("Todos" lo añade quien muestra el slide).
-    public IReadOnlyList<string> MovieGroupNames() =>
-        _catalog?.Groups(LibraryContentKind.Movie).ToList() ?? [];
+    // Grupos que tienen al menos un canal en directo con título real,
+    // en orden de aparición (la Guía; "Todos" lo añade quien muestra
+    // el slide).
+    public IReadOnlyList<string> LiveGroupNames() =>
+        GroupsWithRealTitle(LibraryContentKind.Live);
 
-    // Grupos que tienen al menos una serie, en orden de aparición.
-    // Construir el índice de series recorre los episodios: quien llama
-    // lo hace fuera del hilo de UI.
-    public IReadOnlyList<string> SeriesGroupNames() =>
-        _catalog?.SeriesGroups().ToList() ?? [];
+    // Grupos que tienen al menos una película con título real, en
+    // orden de aparición ("Todos" lo añade quien muestra el slide).
+    public IReadOnlyList<string> MovieGroupNames() =>
+        GroupsWithRealTitle(LibraryContentKind.Movie);
+
+    // Grupos que tienen al menos una serie con título real, en orden
+    // de aparición. Construir el índice de series recorre los
+    // episodios: quien llama lo hace fuera del hilo de UI.
+    public IReadOnlyList<string> SeriesGroupNames()
+    {
+        if (_catalog is null)
+        {
+            return [];
+        }
+
+        var withRealSeries = new HashSet<string>(StringComparer.Ordinal);
+        foreach (SeriesItem series in AllSeries(groupName: null, searchText: null))
+        {
+            if (!EntryTitle.HasRealTitle(series.Title))
+            {
+                continue;
+            }
+
+            foreach (string group in series.Groups)
+            {
+                withRealSeries.Add(group);
+            }
+        }
+
+        return _catalog.SeriesGroups().Where(withRealSeries.Contains).ToList();
+    }
+
+    // Grupos del catálogo (ya sin separadores ni, con el ajuste,
+    // adultos) que tienen al menos una entrada con título real del
+    // tipo pedido, o de cualquier tipo si kind es null (pauta 79).
+    // Una pasada sobre las entradas, sin crear items.
+    private List<string> GroupsWithRealTitle(LibraryContentKind? kind)
+    {
+        if (_catalog is null)
+        {
+            return [];
+        }
+
+        var withRealTitle = new HashSet<string>(StringComparer.Ordinal);
+        foreach (PlaylistEntry entry in _catalog.Playlist.Entries)
+        {
+            if ((kind is null || entry.Kind == kind.Value)
+                && !string.IsNullOrWhiteSpace(entry.Group)
+                && EntryTitle.HasRealTitle(entry.Title))
+            {
+                withRealTitle.Add(entry.Group);
+            }
+        }
+
+        return _catalog.Groups(kind).Where(withRealTitle.Contains).ToList();
+    }
 
     // Ventana de películas para el «Ver todo» de Cine: ordenadas
     // alfabéticamente, dentro del grupo marcado si hay uno y con la
@@ -897,49 +948,51 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     // Ventana de series agrupadas para la lista de Series, ordenadas
     // alfabéticamente por la librería. Solo se devuelven las series de
-    // la ventana (pauta 70).
+    // la ventana (pauta 70). Pauta 79: las series sin título real
+    // (episodios «() [ES] S01E01») se omiten; SeriesQuery de la
+    // librería no lleva predicado, así que el filtro va en la app
+    // sobre el índice ya construido, sin crear items de más.
     public (IReadOnlyList<SeriesItem> Items, int Total) QuerySeriesWindow(
         string? groupName,
         string? searchText,
         int skip,
         int take)
     {
+        var real = AllSeries(groupName, searchText)
+            .Where(series => EntryTitle.HasRealTitle(series.Title))
+            .ToList();
+        return (real.Skip(skip).Take(take).ToList(), real.Count);
+    }
+
+    // Todas las series que casan grupo/búsqueda, del índice de la
+    // librería (los SeriesItem ya existen ahí; no se crea ningún
+    // item de UI). Una sola consulta: QuerySeries recorre el índice
+    // entero en cada llamada, así que paginar aquí sería cuadrático.
+    private List<SeriesItem> AllSeries(string? groupName, string? searchText)
+    {
         if (_catalog is null)
         {
-            return ([], 0);
+            return [];
         }
 
         SeriesPage page = _catalog.QuerySeries(new SeriesQuery
         {
             Group = string.IsNullOrWhiteSpace(groupName) || groupName == AllGroupsLabel ? null : groupName,
             SearchText = searchText,
-            Skip = skip,
-            Take = take,
+            Skip = 0,
+            Take = int.MaxValue,
         });
-        return (page.Items.ToList(), page.TotalCount);
+        return page.Items.ToList();
     }
 
-    // Una serie por su clave, para su detalle: se busca por ventanas
-    // sobre el índice de series de la librería sin crear items de
-    // ninguna otra.
+    // Una serie por su clave, para su detalle, o null si no existe o
+    // no tiene título real (pauta 79: no se abre su detalle).
     public SeriesItem? FindSeries(string seriesKey)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(seriesKey);
-        if (_catalog is null)
-        {
-            return null;
-        }
-
-        const int pageSize = 500;
-        for (int skip = 0; ; skip += pageSize)
-        {
-            SeriesPage page = _catalog.QuerySeries(new SeriesQuery { Skip = skip, Take = pageSize });
-            SeriesItem? found = page.Items.FirstOrDefault(series => series.Key == seriesKey);
-            if (found is not null || !page.HasMore)
-            {
-                return found;
-            }
-        }
+        SeriesItem? found = AllSeries(groupName: null, searchText: null)
+            .FirstOrDefault(series => series.Key == seriesKey);
+        return found is not null && EntryTitle.HasRealTitle(found.Title) ? found : null;
     }
 
     // Item de una entrada suelta (episodio de una serie, ficha por
@@ -953,8 +1006,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
     }
 
     // Item por URL de stream, para las fichas de película y episodio:
-    // se localiza la entrada en el catálogo y se crea su item con sus
-    // variantes agrupadas, sin crear items de nada más.
+    // se localiza la entrada en el catálogo y se crea su item, sin
+    // crear items de nada más. Pauta 78: películas y episodios nunca
+    // llevan variantes (antes la ficha de una película «() [ES]»
+    // ofrecía a elegir entre sus variantes agrupadas); solo un canal
+    // en directo se crea con sus variantes agrupadas. Pauta 79: una
+    // entrada sin título real no se abre.
     public ChannelItemViewModel? FindItemByStreamUrl(Uri streamUrl)
     {
         ArgumentNullException.ThrowIfNull(streamUrl);
@@ -965,16 +1022,22 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
         PlaylistEntry? entry = _catalog.Playlist.Entries
             .FirstOrDefault(candidate => ResolveStreamUrl(candidate) == streamUrl);
-        if (entry is null)
+        if (entry is null || !EntryTitle.HasRealTitle(entry.Title))
         {
             return null;
+        }
+
+        if (entry.Kind is not LibraryContentKind.Live)
+        {
+            return CreateItem(entry);
         }
 
         string key = ChannelGrouping.GroupKey(entry);
         PlaylistPage page = _catalog.Query(new PlaylistQuery
         {
             Kind = entry.Kind,
-            Filter = candidate => ChannelGrouping.GroupKey(candidate) == key,
+            Filter = candidate => EntryTitle.HasRealTitle(candidate.Title)
+                && ChannelGrouping.GroupKey(candidate) == key,
             Skip = 0,
             Take = 1,
         });
@@ -988,6 +1051,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // ChannelItemViewModel de la ventana pedida. Sin tipo (Inicio y
     // Canales sin filtro) se consultan los tres tipos y se mezcla por
     // orden de lista, creando items solo de la ventana final.
+    // Pautas 77-79: el predicado omite siempre las entradas sin título
+    // real, y la agrupación por variantes es solo para canales en
+    // directo: películas y episodios se consultan en el catálogo sin
+    // agrupar, cada entrada suelta, nunca fundidas con variantes.
     private (List<ChannelItemViewModel> Items, int Total) QueryWindow(
         DomainContentKind? kind,
         string? group,
@@ -999,19 +1066,23 @@ public sealed partial class ChannelsViewModel : ObservableObject
         bool ungrouped,
         PlaylistCatalog? catalogOverride = null)
     {
-        PlaylistCatalog? catalog = catalogOverride ?? (ungrouped ? UngroupedCatalog() : _catalog);
+        PlaylistCatalog? catalog = catalogOverride ?? _catalog;
         if (catalog is null)
         {
             return ([], 0);
         }
 
-        Func<PlaylistEntry, bool>? filter = favouritesOnly
-            ? entry => _favouriteUrls.Contains(ResolveStreamUrl(entry).AbsoluteUri)
-            : null;
+        Func<PlaylistEntry, bool> filter = favouritesOnly
+            ? entry => EntryTitle.HasRealTitle(entry.Title)
+                && _favouriteUrls.Contains(ResolveStreamUrl(entry).AbsoluteUri)
+            : entry => EntryTitle.HasRealTitle(entry.Title);
 
         if (kind is not null)
         {
-            PlaylistPage page = catalog.Query(new PlaylistQuery
+            PlaylistCatalog kindCatalog = ungrouped || kind.Value is not DomainContentKind.Live
+                ? UngroupedCatalog(catalog)
+                : catalog;
+            PlaylistPage page = kindCatalog.Query(new PlaylistQuery
             {
                 Kind = MapKind(kind.Value),
                 Group = group,
@@ -1028,7 +1099,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
         int total = 0;
         foreach (LibraryContentKind libraryKind in Enum.GetValues<LibraryContentKind>())
         {
-            PlaylistPage page = catalog.Query(new PlaylistQuery
+            PlaylistCatalog kindCatalog = ungrouped || libraryKind is not LibraryContentKind.Live
+                ? UngroupedCatalog(catalog)
+                : catalog;
+            PlaylistPage page = kindCatalog.Query(new PlaylistQuery
             {
                 Kind = libraryKind,
                 Group = group,
@@ -1051,26 +1125,37 @@ public sealed partial class ChannelsViewModel : ObservableObject
         return (items, total);
     }
 
-    private PlaylistCatalog? UngroupedCatalog()
+    private PlaylistCatalog? UngroupedCatalog() =>
+        _catalog is null ? null : UngroupedCatalog(_catalog);
+
+    // Variante sin agrupar de un catálogo (películas y episodios
+    // sueltos, pautas 77-78), construida una sola vez por catálogo
+    // origen y reutilizada en las consultas siguientes.
+    private PlaylistCatalog UngroupedCatalog(PlaylistCatalog catalog)
     {
-        if (_catalog is null)
+        if (!catalog.Options.GroupRepeatedChannels)
         {
-            return null;
+            return catalog;
         }
 
-        if (!_groupChannels)
+        if (_ungroupedCatalog is not null && ReferenceEquals(_ungroupedSource, catalog))
         {
-            return _catalog;
+            return _ungroupedCatalog;
         }
 
-        return _ungroupedCatalog ??= new PlaylistCatalog(
-            _catalog.Playlist,
-            CatalogOptions with { GroupRepeatedChannels = false },
-            _catalog.LoadedAt);
+        _ungroupedSource = catalog;
+        _ungroupedCatalog = new PlaylistCatalog(
+            catalog.Playlist,
+            catalog.Options with { GroupRepeatedChannels = false },
+            catalog.LoadedAt);
+        return _ungroupedCatalog;
     }
 
     // Item de un elemento del catálogo: el representante con sus
-    // variantes y etiquetas únicas, favorito y EPG aplicados.
+    // variantes y etiquetas únicas, favorito y EPG aplicados. Pauta
+    // 78: las variantes solo existen en canales en directo; una
+    // película o un episodio nunca lleva selector de variantes,
+    // aunque el catálogo agrupado lo hubiera fundido con otros.
     private ChannelItemViewModel CreateItem(PlaylistItem item, PlaylistEntry? preferredEntry = null)
     {
         var variants = item.Variants.ToList();
@@ -1085,7 +1170,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
 
         ChannelItemViewModel representative = CreateItemCore(variants[0]);
-        if (variants.Count > 1)
+        if (variants.Count > 1 && variants[0].Kind is LibraryContentKind.Live)
         {
             representative.Variants = variants.Select(CreateItemCore).ToList();
             representative.VariantLabels = ChannelGrouping.VariantLabels(variants);
@@ -2481,7 +2566,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // etiqueta única; con una sola, directo; si cancela, nada.
     private async Task<ChannelItemViewModel?> ResolveVariantAsync(ChannelItemViewModel channel, CancellationToken cancellationToken)
     {
-        if (channel.Variants is not { Count: > 1 } variants)
+        // Pauta 78: el selector de variantes es solo de canales en
+        // directo; películas y episodios se reproducen directos.
+        if (!channel.IsLive || channel.Variants is not { Count: > 1 } variants)
         {
             return channel;
         }

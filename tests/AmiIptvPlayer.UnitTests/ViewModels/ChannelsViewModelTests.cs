@@ -1417,6 +1417,79 @@ public sealed class ChannelsViewModelTests
         viewModel.VisibleChannels.Should().OnlyContain(item => item.Variants == null);
     }
 
+    // Pautas 77 y 79: las películas «() [ES]» sin título real no se
+    // muestran ni repetidas ni agrupadas, y su grupo tampoco sale.
+    [Fact]
+    public async Task Should_OmitUntitledMovies_When_TitleIsOnlyMarkers()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "() [ES]", new Uri("https://example.test/sin-titulo-1.mp4"), null, "VOD Spain", AmiIptvParser.ContentKind.Movie, null, null),
+            TestCatalog.Entry(2, "() [ES]", new Uri("https://example.test/sin-titulo-2.mp4"), null, "VOD Spain", AmiIptvParser.ContentKind.Movie, null, null),
+            TestCatalog.Entry(3, "() [ES]", new Uri("https://example.test/sin-titulo-3.mp4"), null, "VOD Spain", AmiIptvParser.ContentKind.Movie, null, null),
+            TestCatalog.Entry(4, "Zorro (2024) [ES]", MovieUri, null, "Cine", AmiIptvParser.ContentKind.Movie, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        (IReadOnlyList<ChannelItemViewModel> items, int total) =
+            viewModel.QueryMoviesWindow(null, null, 0, 40);
+
+        total.Should().Be(1);
+        items.Should().ContainSingle(item => item.Title == "Zorro (2024) [ES]");
+        viewModel.MovieGroupNames().Should().Equal("Cine");
+        viewModel.GroupNames.Should().NotContain("VOD Spain");
+        viewModel.FindItemByStreamUrl(new Uri("https://example.test/sin-titulo-1.mp4"))
+            .Should().BeNull();
+    }
+
+    // Pauta 78: las películas nunca se agrupan ni tienen variantes,
+    // aunque se repita el título y la agrupación esté activada; cada
+    // entrada es suya y la ficha no ofrece selector.
+    [Fact]
+    public async Task Should_NotGroupMovies_When_SameMovieTitleRepeats()
+    {
+        var secondUri = new Uri("https://example.test/zorro-2.mp4");
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "Zorro (2024) [ES]", MovieUri, null, "Cine", AmiIptvParser.ContentKind.Movie, null, null),
+            TestCatalog.Entry(2, "Zorro (2024) [ES]", secondUri, null, "Cine", AmiIptvParser.ContentKind.Movie, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleChannels.Should().HaveCount(2);
+        viewModel.VisibleChannels.Should().OnlyContain(item => item.Variants == null);
+        viewModel.FindItemByStreamUrl(MovieUri)!.Variants.Should().BeNull();
+        viewModel.FindItemByStreamUrl(secondUri)!.Variants.Should().BeNull();
+    }
+
+    // Pautas 78 y 79: los episodios no tienen variantes de un mismo
+    // episodio y las series sin título real se omiten de la lista.
+    [Fact]
+    public async Task Should_OmitUntitledSeriesAndEpisodeVariants_When_EpisodesRepeat()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "Serie Buena S01E01", new Uri("https://example.test/buena-1.mp4"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
+            TestCatalog.Entry(2, "Serie Buena S01E01 HD", new Uri("https://example.test/buena-1-hd.mp4"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
+            TestCatalog.Entry(3, "() [ES] S01E01", new Uri("https://example.test/sin-titulo-s1.mp4"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
+            TestCatalog.Entry(4, "() [ES]", new Uri("https://example.test/sin-titulo-canal.m3u8"), null, "General", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(5, "La 1 HD", NewsUri, null, "General", AmiIptvParser.ContentKind.Live, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        (IReadOnlyList<SeriesItem> series, int total) =
+            viewModel.QuerySeriesWindow(null, null, 0, 40);
+
+        total.Should().Be(1);
+        series.Should().ContainSingle(item => item.Title == "Serie Buena");
+        viewModel.VisibleChannels.Should().NotContain(item => item.Title == "() [ES]");
+        viewModel.VisibleChannels
+            .Where(item => item.Channel.Kind == DomainContentKind.Episode)
+            .Should().OnlyContain(item => item.Variants == null);
+        viewModel.FindItemByStreamUrl(new Uri("https://example.test/buena-1.mp4"))!
+            .Variants.Should().BeNull();
+    }
+
     [Fact]
     public async Task Should_PlayChosenVariant_When_GroupHasMultipleVariants()
     {

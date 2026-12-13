@@ -50,4 +50,23 @@ public sealed class ChannelItemViewModelTests
         changed.Should().Contain(nameof(ChannelItemViewModel.FavouriteStarGlyph));
         item.FavouriteStarGlyph.Should().Be("☆");
     }
+
+    // Pauta 74: el título del programa se muestra en la fila aunque la
+    // guía no traiga imagen; el marco de imagen solo sale con imagen.
+    [Fact]
+    public void Should_ShowProgrammeTitleWithoutIcon_When_GuideHasNoImage()
+    {
+        ChannelItemViewModel item = ChannelItem();
+        item.CurrentProgrammeTitle = "Telediario";
+        item.HasEpgProgramme = true;
+        item.EpgIconUrl = null;
+
+        item.HasEpgProgramme.Should().BeTrue();
+        item.CurrentProgrammeTitle.Should().Be("Telediario");
+        item.HasEpgIcon.Should().BeFalse();
+
+        item.EpgIconUrl = "https://example.test/programa.png";
+
+        item.HasEpgIcon.Should().BeTrue();
+    }
 }

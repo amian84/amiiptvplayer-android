@@ -466,6 +466,63 @@ public sealed class EpgServiceTests : IDisposable
         await _guideStore.Received(1).GetAsync(playlist.Id, Arg.Any<CancellationToken>());
     }
 
+    // Pauta 77: sin copia local, repetir la petición no vuelve a leer
+    // el fichero ni la guía única anterior cada vez.
+    [Fact]
+    public async Task Should_ReadCachedGuideOnlyOnce_When_NoCopyExists()
+    {
+        SavedPlaylist playlist = CustomPlaylist();
+        _guideStore.GetAsync(playlist.Id, Arg.Any<CancellationToken>()).Returns((EpgGuide?)null);
+        _guideStore.GetLegacyAsync(Arg.Any<CancellationToken>()).Returns((EpgGuide?)null);
+        EpgService service = CreateService("<tv></tv>");
+
+        (await service.GetCachedGuideAsync(playlist, CancellationToken.None)).Should().BeNull();
+        (await service.GetCachedGuideAsync(playlist, CancellationToken.None)).Should().BeNull();
+        (await service.GetLastUpdatedAsync(playlist, CancellationToken.None)).Should().BeNull();
+
+        await _guideStore.Received(1).GetAsync(playlist.Id, Arg.Any<CancellationToken>());
+        await _guideStore.Received(1).GetLegacyAsync(Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 77: si la copia guardada es de otra fuente, tampoco se
+    // relee en cada llamada (era la carga repetida de 566-1.182 ms).
+    [Fact]
+    public async Task Should_ReadCachedGuideOnlyOnce_When_StoredGuideIsFromAnotherSource()
+    {
+        SavedPlaylist playlist = CustomPlaylist();
+        _guideStore.GetAsync(playlist.Id, Arg.Any<CancellationToken>()).Returns(CreateGuide());
+        EpgService service = CreateService("<tv></tv>");
+
+        (await service.GetCachedGuideAsync(playlist, CancellationToken.None)).Should().BeNull();
+        (await service.GetCachedGuideAsync(playlist, CancellationToken.None)).Should().BeNull();
+
+        await _guideStore.Received(1).GetAsync(playlist.Id, Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 77: la guía ya cargada y vigente se sirve de memoria,
+    // también al volver a una fuente ya resuelta.
+    [Fact]
+    public async Task Should_ServeCachedGuideFromMemory_When_SourceWasAlreadyResolved()
+    {
+        EpgGuide guide = CreateGuide() with
+        {
+            SourceHash = EpgSource.ComputeSourceHash(ValidUrl),
+            SourceHost = "example.test",
+        };
+        SavedPlaylist playlist = CustomPlaylist();
+        _guideStore.GetAsync(playlist.Id, Arg.Any<CancellationToken>()).Returns(guide);
+        EpgService service = CreateService("<tv></tv>");
+
+        (await service.GetCachedGuideAsync(playlist, CancellationToken.None)).Should().Be(guide);
+        (await service.GetCachedGuideAsync(playlist, CancellationToken.None)).Should().Be(guide);
+        (await service.GetCachedGuideAsync(
+            CustomPlaylist(customUrl: "https://otra.example.test/epg.xml"),
+            CancellationToken.None)).Should().BeNull();
+        (await service.GetCachedGuideAsync(playlist, CancellationToken.None)).Should().Be(guide);
+
+        await _guideStore.Received(2).GetAsync(playlist.Id, Arg.Any<CancellationToken>());
+    }
+
     // Pauta 71: la resiliencia EPG registrada en DI da 60 s por
     // intento, 120 s en total y un solo reintento (xmltv.php tarda
     // generando), y el HttpClient no pone su timeout de 100 s por

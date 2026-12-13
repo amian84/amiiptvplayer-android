@@ -35,7 +35,6 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
     private readonly ChannelsViewModel _channelsViewModel;
     private readonly IAppSettingsStore _appSettingsStore;
     private readonly PlayerViewModel _playerViewModel;
-    private readonly IChannelVariantPicker _variantPicker;
     private readonly ILogger<EpisodeDetailViewModel> _logger;
     private ChannelItemViewModel? _episode;
     private bool _navigatingToPlayer;
@@ -44,18 +43,15 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
         ChannelsViewModel channelsViewModel,
         IAppSettingsStore appSettingsStore,
         PlayerViewModel playerViewModel,
-        IChannelVariantPicker variantPicker,
         ILogger<EpisodeDetailViewModel> logger)
     {
         ArgumentNullException.ThrowIfNull(channelsViewModel);
         ArgumentNullException.ThrowIfNull(appSettingsStore);
         ArgumentNullException.ThrowIfNull(playerViewModel);
-        ArgumentNullException.ThrowIfNull(variantPicker);
         ArgumentNullException.ThrowIfNull(logger);
         _channelsViewModel = channelsViewModel;
         _appSettingsStore = appSettingsStore;
         _playerViewModel = playerViewModel;
-        _variantPicker = variantPicker;
         _logger = logger;
     }
 
@@ -186,9 +182,10 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
         RatingText = NoRating;
     }
 
-    // Reproduce el episodio con el reproductor único: si tiene varias
-    // variantes, el usuario elige cuál; si no, directo. Guard de
-    // reentrada contra dos toques seguidos, como en MovieDetailViewModel.
+    // Reproduce el episodio con el reproductor único, directo: los
+    // episodios nunca tienen variantes ni selector (pauta 78). Guard
+    // de reentrada contra dos toques seguidos, como en
+    // MovieDetailViewModel.
     [RelayCommand]
     private async Task PlayEpisodeAsync(CancellationToken cancellationToken)
     {
@@ -205,13 +202,7 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
         _navigatingToPlayer = true;
         try
         {
-            ChannelItemViewModel? toPlay = await ResolveVariantAsync(_episode, cancellationToken);
-            if (toPlay is null)
-            {
-                return;
-            }
-
-            await _playerViewModel.PlayChannelAsync(toPlay, cancellationToken);
+            await _playerViewModel.PlayChannelAsync(_episode, cancellationToken);
             await Shell.Current.GoToAsync("PlayerPage");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -223,23 +214,6 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
         {
             _navigatingToPlayer = false;
         }
-    }
-
-    // Con más de una variante, el usuario elige cuál reproducir; con una
-    // sola, se reproduce directo sin popup; si cancela, no se reproduce.
-    private async Task<ChannelItemViewModel?> ResolveVariantAsync(ChannelItemViewModel episode, CancellationToken cancellationToken)
-    {
-        if (episode.Variants is not { Count: > 1 } variants)
-        {
-            return episode;
-        }
-
-        IReadOnlyList<string> labels = episode.VariantLabels
-            ?? variants.Select(item => item.Title).ToList();
-        int? chosen = await _variantPicker.PickVariantAsync(labels, cancellationToken);
-        return chosen is { } index && index >= 0 && index < variants.Count
-            ? variants[index]
-            : null;
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the episode detail.")]
