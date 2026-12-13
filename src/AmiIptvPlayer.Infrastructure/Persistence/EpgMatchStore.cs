@@ -55,7 +55,12 @@ public sealed class EpgMatchStore : IEpgMatchStore
     public Task SaveAsync(EpgMatchSet matches, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(matches);
-        var file = new EpgMatchFile(matches.PlaylistId, matches.EpgLoadedAt, matches.Matches.ToList(), matches.SourceHash);
+        var file = new EpgMatchFile(
+            matches.PlaylistId,
+            matches.EpgLoadedAt,
+            matches.Matches.ToList(),
+            matches.SourceHash,
+            matches.ChannelIdsHash);
         return StoreFor(matches.PlaylistId).WriteAsync(file, cancellationToken);
     }
 
@@ -79,8 +84,11 @@ public sealed class EpgMatchStore : IEpgMatchStore
     private string PathFor(string playlistId) =>
         Path.Combine(_folderPath, $"epg-matches-{EpgGuideStore.HashOf(playlistId)}.json");
 
+    // Un matching vacío guardado es válido (pauta 71: ningún canal
+    // casa); el fichero legacy vaciado lleva el PlaylistId vacío y
+    // sigue sin valer para ninguna lista.
     private static EpgMatchSet? ToMatchSet(EpgMatchFile? file) =>
-        file is null || string.IsNullOrWhiteSpace(file.PlaylistId) || file.Matches.Count == 0
+        file is null || string.IsNullOrWhiteSpace(file.PlaylistId)
             ? null
-            : new EpgMatchSet(file.PlaylistId, file.EpgLoadedAt, file.Matches, file.SourceHash);
+            : new EpgMatchSet(file.PlaylistId, file.EpgLoadedAt, file.Matches, file.SourceHash, file.ChannelIdsHash);
 }

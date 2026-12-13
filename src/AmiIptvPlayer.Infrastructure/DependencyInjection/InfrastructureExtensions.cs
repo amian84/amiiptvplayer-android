@@ -15,6 +15,15 @@ namespace AmiIptvPlayer.Infrastructure.DependencyInjection;
 
 public static class InfrastructureExtensions
 {
+    // Resiliencia de la descarga EPG (pauta 71): xmltv.php puede
+    // tardar generando la guía antes de responder, así que el intento
+    // tiene 60 s y el total 120 s, con un solo reintento: antes el
+    // estándar (total 30 s, intento 10 s, 3 reintentos) mataba la
+    // descarga y reintentaba sin parar contra el servidor.
+    public const int EpgAttemptTimeoutSeconds = 60;
+    public const int EpgTotalTimeoutSeconds = 120;
+    public const int EpgMaxRetryAttempts = 1;
+
     public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -41,10 +50,21 @@ public static class InfrastructureExtensions
             new ThemeStore(new JsonFileStore<ThemeChoice>(LocalFilePath("theme.json"))));
         services.AddSingleton<IHistoryStore>(_ =>
             new HistoryStore(new JsonFileStore<List<string>>(LocalFilePath("history.json"))));
-        services.AddHttpClient("Epg").AddStandardResilienceHandler(handler =>
-        {
-            handler.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(30);
-        });
+        // Sin timeout propio del HttpClient (por defecto 100 s, por
+        // debajo del total de Polly): manda la resiliencia, que solo
+        // cubre la descarga HTTP; el parseo va fuera (EpgService).
+        services.AddHttpClient("Epg", client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .AddStandardResilienceHandler(handler =>
+            {
+                handler.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(EpgTotalTimeoutSeconds);
+                handler.AttemptTimeout.Timeout = TimeSpan.FromSeconds(EpgAttemptTimeoutSeconds);
+                handler.Retry.MaxRetryAttempts = EpgMaxRetryAttempts;
+                handler.Retry.Delay = TimeSpan.FromSeconds(2);
+                // La validación de Polly exige que el muestreo del
+                // circuit breaker sea al menos el doble del timeout
+                // por intento (60 s): 120 s.
+                handler.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(EpgTotalTimeoutSeconds);
+            });
         services.AddSingleton<IXmlTvParser, XmlTvParser>();
         // Copia local de la guía y del matching por lista (pauta 69):
         // un fichero por lista en la carpeta local; los ficheros

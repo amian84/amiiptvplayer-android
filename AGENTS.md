@@ -78,22 +78,36 @@
   En horizontal el reproductor va a la izquierda y el contenido a la
   derecha (`OnSizeAllocated` en `HomePage.xaml.cs`).
 - EPG (XMLTV): `IEpgService` / `IXmlTvParser` / `IEpgGuideStore` en
-  Application/Infrastructure. Fuente EPG por lista (pautas 60 y 69):
-  cada lista guardada lleva su configuración en `SavedPlaylist`
-  (`EpgMode` por defecto/custom y `EpgCustomUrl` si es custom; una
-  lista nueva nace en «Por defecto» y editarla conserva su
-  configuración). Se edita en Ajustes, en la sección «Guía de TV (EPG)
-  de la lista activa», que muestra el nombre de la lista activa
-  («Lista activa: X» / «Sin lista activa», controles deshabilitados
-  sin activa) y al cambiar de activa con Ajustes en pantalla pasa a
-  editar la EPG de la nueva. En modo por defecto NO se muestra el
-  campo de URL y `EpgService` deriva la descarga de esa lista
+  Application/Infrastructure. Fuente EPG por lista (pautas 60, 69 y
+  72): cada lista guardada lleva su configuración en `SavedPlaylist`
+  (`EpgMode` por defecto/custom y `EpgCustomUrl` si es custom) y se
+  edita en el formulario de añadir/editar de «Mis listas»
+  (`AddPlaylistPage`/`AddPlaylistViewModel`), junto al nombre, la URL,
+  el User-Agent y el timeout, porque es de cada lista: una lista nueva
+  nace en «Por defecto» pero puede nacer en custom, editar rellena el
+  formulario con la configuración guardada (`EpgSource.ModeFor`/
+  `CustomUrlFor`), cancelar no filtra cambios y el picker solo alterna
+  la visibilidad del campo de URL, sin autoguardar ni refrescar. El
+  guardado es atómico con la lista entera tras validar que carga: la
+  URL custom no vacía se valida http/https antes de descargar la lista
+  (error `EpgErrors.InvalidUrl` en español, sin guardar ni descargar
+  si es inválida; vacía se permite y queda a null, y en por defecto la
+  URL custom guardada se conserva aunque esté oculta, sin validar una
+  posible legacy); el registro lleva el modo y el nombre, nunca la
+  URL. En Ajustes generales, la sección «Guía de TV (EPG)» ya no edita
+  la configuración: muestra la lista activa («Lista activa: X» /
+  «Sin lista activa», refresco deshabilitado sin activa), el estado y
+  la última actualización de su guía, el botón «Refrescar EPG», la
+  periodicidad global y «Compartir registro EPG», con texto que apunta
+  a «Mis listas» para configurar. En modo por defecto NO se muestra el
+  campo de URL en el formulario (y sale aviso si la URL de la lista no
+  deriva Xtream) y `EpgService` deriva la descarga de esa lista
   (`EpgSource.DeriveDefaultUrl` en Domain: mismo esquema, host y
   puerto, ruta `xmltv.php` y `username`/`password` de la query de la
   lista, conservando su codificación); sin datos Xtream no se descarga
-  nada y Ajustes lo indica en español. En custom se muestra el campo y
-  se usa la URL escrita para esa lista (se conserva aunque se pase a
-  por defecto). Migración pauta 69: la configuración global anterior
+  nada y se indica en español apuntando a «Mis listas». En custom se
+  muestra el campo y se usa la URL escrita para esa lista (se conserva
+  aunque se pase a por defecto). Migración pauta 69: la configuración global anterior
   (modo en preferencias `app_epg_source_mode` y URL en `epg-url.json`)
   pasa a ser la de la lista activa (o la de la primera si no hay
   activa) la primera vez que `SavedPlaylistStore` lee las listas, el
@@ -109,9 +123,13 @@
   fuente de la lista que la pide: se migra a la copia de esa lista y
   la única se vacía; el matching único anterior (`epg-matches.json`)
   se migra solo a la lista de su `PlaylistId` y se vacía. El botón
-  «Refrescar EPG» y la periodicidad están en los dos modos, y al
-  cambiar de modo o guardar la URL se recarga la guía de la activa y
-  se reaplica a los canales (`ChannelsViewModel.ScheduleEpgRefresh`).
+  «Refrescar EPG» de Ajustes y la periodicidad global están en los dos
+  modos (el refresco manual reaplica la guía con
+  `ChannelsViewModel.ScheduleEpgRefresh`). Guardar el formulario de
+  «Mis listas» no llama a `ScheduleEpgRefresh`: si se edita la lista
+  activa (o una nueva pasa a ser la activa) se usa el `ReloadAsync`
+  existente y el enriquecimiento resuelve la fuente nueva por
+  `SourceHash`; editar otra lista no recarga ni descarga su guía.
   La URL derivada lleva credenciales: nunca va a logs, diagnóstico ni
   UI (solo el host); la guía cacheada y el matching guardan el hash
   SHA-256 de la URL efectiva (`SourceHash`) y solo valen para esa
@@ -120,7 +138,27 @@
   La descarga de la guía lleva el User-Agent configurado en esa lista,
   como la descarga de la lista (pauta 64: sin él el servidor Xtream
   respondía HTTP 401 aunque la misma URL de `xmltv.php` cargaba en
-  Chrome). Los errores de EPG y de lista se muestran siempre en
+  Chrome). Descarga y aplicación separadas (pauta 71): la resiliencia
+  del cliente EPG es intento 60 s, total 120 s y un solo reintento
+  (constantes en `InfrastructureExtensions`; muestreo del circuit
+  breaker 120 s porque Polly exige ≥2×intento, y `HttpClient.Timeout`
+  infinito para que no pise el total), porque `xmltv.php` puede tardar
+  generando antes de responder; el timeout cubre solo la descarga
+  HTTP (cuerpo bufferizado dentro del pipeline, sin
+  `ResponseHeadersRead`) y el parseo XML va después, en `Task.Run`
+  fuera de Polly y del hilo que llama. `TimeoutRejectedException` y
+  `BrokenCircuitException` se capturan en `EpgService` como
+  `Result.Failure` en español con el host, sin URL ni stack. Una sola
+  descarga y una sola lectura de copia en vuelo por lista+fuente
+  (tarea compartida en `EpgService`; el token de un llamante solo
+  corta su espera, no la descarga compartida), y un solo
+  enriquecimiento en vuelo por lista+fuente en `ChannelsViewModel`:
+  repetirlo se coalesce, la secuencia solo invalida al cambiar de
+  lista/fuente o en refresco explícito, un fallo en segundo plano no
+  anula la guía ya aplicada/caducada usable y hay espera de 2 min
+  antes de reintentar en segundo plano (el explícito la salta).
+  Tiempos de descarga/parseo/matching en «Tiempos» con host y hash
+  corto, nunca URL. Los errores de EPG y de lista se muestran siempre en
   español (`EpgErrors`, `PlaylistErrors`), sin el mensaje crudo de la
   excepción HTTP, que podría llevar la URL con credenciales. Los
   documentos `.xml.gz` se detectan por sus magic bytes (0x1F 0x8B) y
@@ -129,21 +167,28 @@
   El matching canal ↔ EPG (`ChannelsViewModel.FindProgrammes`) va en
   este orden: 1) por tvg-id (exacto o slug por tokens); 2) si el canal
   no tiene tvg-id, o su tvg-id no casa con ningún canal EPG, por título
-  (exacto, prefijo o slug) y por el id EPG del nombre del fichero del
+  (exacto o slug O(1), y solo después prefijo con índice) y por el id
+  EPG del nombre del fichero del
   tvg-logo (`LA1.es.png` -> `la1.es`); 3) si tvg-id y título casan con
   canales EPG distintos, gana el título y el conflicto queda en el
   registro de diagnóstico. El slug por tokens quita tildes, parte en
   tokens por lo que no sea letra o dígito, elimina el token «es» en
   cualquier posición, los tokens de calidad (hd/fhd/uhd/4k/sd/hevc) en
   cualquier posición y el «tve» inicial; el token «tv» NO se quita
-  («ES - Aragón TV» -> «aragontv»). El índice de slugs se calcula una
-  sola vez por guía para que el lookup sea O(1). El matching se
-  construye solo sobre los canales en directo (Live), deduplicado por
-  título|tvg-id|logo, en segundo plano. El matching resuelto (URL de
-  stream -> id de canal EPG) se guarda en local por lista
-  (`IEpgMatchStore`) y se reutiliza en cada carga mientras valgan la
-  misma lista, la misma guía y la misma fuente EPG; si cambia alguna,
-  se regenera. Cada enriquecimiento escribe un registro de
+  («ES - Aragón TV» -> «aragontv»). Los índices por guía (slug O(1) y
+  claves ordenadas para prefijo por búsqueda binaria, pauta 71) se
+  calculan una sola vez por guía; nada de escanear los canales EPG
+  por canal. El matching se construye solo sobre los canales en
+  directo (Live), deduplicado por título|tvg-id|logo, en segundo
+  plano y en la misma pasada que el diagnóstico (match y conflicto
+  comparten cálculo y caché, ejemplos acotados 10/50/20). El matching
+  resuelto (URL de stream -> id de canal EPG) se guarda en local por
+  lista (`IEpgMatchStore`, también vacío) y se reutiliza mientras
+  valgan la misma lista, la misma fuente EPG y los mismos ids de
+  canal de la guía (`ChannelIdsHash` nullable en
+  `EpgMatchSet`/`EpgMatchFile`, pauta 71: redescargar la misma guía
+  con fecha nueva no lo invalida; sin el hash, ficheros anteriores,
+  se exige la misma fecha). Cada enriquecimiento escribe un registro de
   diagnóstico (`epg-diagnostics.txt`, máx. 64.000 caracteres, fichero
   único del último enriquecimiento) con el host de la EPG (solo el
   host), canales en directo con/sin match y conflictos tvg-id vs
@@ -153,7 +198,7 @@
   periodicidad de Ajustes (24 h por defecto; opciones 6/12/24/48/168
   h), en los dos modos. El `url-tvg` de la cabecera de la lista ya no
   se usa como fuente: manda la configuración de la lista. Sin EPG,
-  cada canal muestra "Sin EPG — configúrala en Ajustes."; con EPG pero
+  cada canal muestra "Sin EPG — configúrala en «Mis listas»."; con EPG pero
   sin programa para el canal, "EPG no disponible para este canal.".
   El botón "ⓘ" de cada canal abre la ficha con el programa actual y
   ofrece reproducir. La imagen del
@@ -268,13 +313,17 @@
   habiendo copia, se muestra el error en español y se sigue con la
   copia sin resetear `_initialized`. Sin copia y con fallo sí se
   resetea `_initialized` para reintentarlo en la próxima pestaña
-  (pauta 46). Arranque con caché (pautas 58 y 70): la splash no espera
-  al enriquecimiento EPG, que va en segundo plano tras entrar
-  (`ScheduleEpgEnrichment`/`WhenEpgEnrichedAsync` en
-  `ChannelsViewModel`, con secuencia para descartar el enriquecimiento
-  de una lista ya recargada, matching y diagnóstico en segundo plano;
-  los items creados tras resolver la guía nacen ya con programa y los
-  anteriores se actualizan al terminar). Los tiempos de cada fase van
+  (pauta 46). Arranque con caché (pautas 58, 70 y 71): la splash no
+  espera al enriquecimiento EPG ni a los carruseles de Inicio/Cine,
+  que se construyen diferidos tras la primera ventana en segundo
+  plano con secuencia (`ScheduleHomeCarousels`/
+  `WhenCarouselsBuiltAsync`, catálogo capturado al lanzar; también al
+  cambiar ajustes de visualización). El enriquecimiento va en segundo
+  plano tras entrar (`ScheduleEpgEnrichment`/`WhenEpgEnrichedAsync`
+  en `ChannelsViewModel`, coalescido por lista+fuente, matching y
+  diagnóstico en segundo plano; los items creados tras resolver la
+  guía nacen ya con programa y los anteriores se actualizan al
+  terminar). Los tiempos de cada fase van
   al registro con etiqueta «Tiempos» (copia local cargada, lista
   obtenida, primera ventana con items/total, carruseles, ventana del
   filtro, matching, EPG en segundo plano, lista lista para entrar; sin
@@ -428,8 +477,9 @@
   suenan las dos a la vez.
 - Ajustes: sin botón «Cuenta Xtream» (eliminado); campo «Clave API de TMDB
   (opcional)» con guardado por botón (`IAppSettingsStore`, clave
-  `TmdbApiKey`, vacía por defecto). Guardar/refrescar la EPG muestra
-  spinner. Listas guardadas («Mis listas», `AddPlaylistPage`): la
+  `TmdbApiKey`, vacía por defecto). Refrescar la EPG muestra spinner;
+  su configuración por lista se edita en «Mis listas» (pauta 72), no
+  en Ajustes. Listas guardadas («Mis listas», `AddPlaylistPage`): la
   lista activa se marca con «Activa» en color de acento y su botón
   dice «Activa», va deshabilitado y se ve gris (pauta 63; el de las
   demás dice «Activar»); al activar otra se recarga su contenido
@@ -437,12 +487,14 @@
   (pauta 62: se pisaba con el de Ajustes; el campo `RefreshOnStart`
   salió de `SavedPlaylist` y el que guardaban las versiones
   anteriores en `playlists.json` se ignora al leer). Una lista
-  guardada se puede editar (pauta 65): «Editar» rellena el mismo
-  formulario (nombre, URL, User-Agent, timeout), guardar valida
-  cargándola primero —una edición rota no pisa la guardada—, conserva
-  su Id y, si era la activa, recarga su contenido (la EPG por
-  defecto derivada cambia con la nueva URL); «Cancelar edición»
-  limpia el formulario. Contadores de Ajustes (canales, favoritos,
+  guardada se puede editar (pautas 65 y 72): «Editar» rellena el
+  mismo formulario (nombre, URL, User-Agent, timeout y la
+  configuración de EPG de esa lista: modo por defecto/custom y URL
+  custom solo visible en custom, sin botón «Guardar EPG» propio),
+  guardar valida cargándola primero —una edición rota no pisa la
+  guardada—, conserva su Id y, si era la activa, recarga su contenido
+  con la fuente EPG nueva; «Cancelar edición» limpia el formulario
+  (vuelve a por defecto y URL vacía). Contadores de Ajustes (canales, favoritos,
   historial, listas guardadas; pauta 66): se refrescan al entrar en
   la página y cuando cambia la lista activa o se recarga su
   contenido, también con Ajustes ya en pantalla

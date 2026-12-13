@@ -104,6 +104,8 @@ public sealed class AdultContentFilterTests
     {
         ChannelsViewModel viewModel = CreateChannelsViewModel(hideAdultContent: true);
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        // Pauta 71: los carruseles se construyen diferidos tras entrar.
+        await viewModel.WhenCarouselsBuiltAsync();
 
         viewModel.TopMovies.Select(item => item.Title).Should().NotContain("Peli Adulta");
         viewModel.TopMovies.Select(item => item.Title).Should().Contain("Zorro");

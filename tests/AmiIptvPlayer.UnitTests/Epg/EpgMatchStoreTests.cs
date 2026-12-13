@@ -84,6 +84,24 @@ public sealed class EpgMatchStoreTests : IDisposable
         (await store.GetAsync("playlist-1", CancellationToken.None)).Should().NotBeNull();
     }
 
+    // Pauta 71: un matching vacío también se guarda y se lee (antes
+    // se descartaba y se recalculaba en cada arranque), con su hash
+    // de ids de canal.
+    [Fact]
+    public async Task Should_ReturnEmptyMatches_When_EmptySetWasSaved()
+    {
+        EpgMatchStore store = CreateStore();
+        var empty = new EpgMatchSet("playlist-1", LoadedAt, [], "hash-fuente", "hash-ids");
+
+        await store.SaveAsync(empty, CancellationToken.None);
+        EpgMatchSet? loaded = await store.GetAsync("playlist-1", CancellationToken.None);
+
+        loaded.Should().NotBeNull();
+        loaded!.Matches.Should().BeEmpty();
+        loaded.SourceHash.Should().Be("hash-fuente");
+        loaded.ChannelIdsHash.Should().Be("hash-ids");
+    }
+
     [Fact]
     public async Task Should_DeleteOnlyItsMatches_When_PlaylistMatchesAreDeleted()
     {

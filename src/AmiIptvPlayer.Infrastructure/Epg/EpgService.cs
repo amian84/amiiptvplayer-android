@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Headers;
 using AmiIptvPlayer.Application.Options;
@@ -7,6 +8,8 @@ using AmiIptvPlayer.Domain.Errors;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Domain.Results;
 using Microsoft.Extensions.Logging;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 
 namespace AmiIptvPlayer.Infrastructure.Epg;
 
@@ -20,6 +23,14 @@ namespace AmiIptvPlayer.Infrastructure.Epg;
 // sigue siendo de la fuente configurada. La guía única anterior a la
 // pauta 69 se aprovecha si es de la fuente de la lista que la pide:
 // se migra a la copia de esa lista y la única se vacía.
+//
+// Pauta 71: el timeout de resiliencia cubre solo la descarga HTTP
+// (cabeceras y cuerpo, que xmltv.php puede tardar en generar); el
+// parseo XML y el guardado van fuera de Polly y fuera del hilo que
+// llama, así aplicar una guía ya descargada nunca muere por timeout.
+// Una sola descarga y una sola lectura de copia en vuelo por
+// lista+fuente: las peticiones repetidas se coalescen en la misma
+// tarea en vez de descargar la misma guía dos veces.
 public sealed partial class EpgService : IEpgService, IDisposable
 {
     private readonly HttpClient _httpClient;
@@ -34,9 +45,14 @@ public sealed partial class EpgService : IEpgService, IDisposable
     // nueva.
     private readonly SemaphoreSlim _downloadLock = new(1, 1);
 
-    // Guías ya cargadas en esta sesión, por lista: la Guía y el
-    // enriquecimiento las tienen sin releer el fichero.
+    // Estado compartido entre el enriquecimiento en segundo plano, la
+    // Guía y Ajustes: guías ya cargadas en esta sesión por lista y
+    // operaciones en vuelo por lista+fuente (clave id|hash de la
+    // fuente, nunca la URL). Todo acceso va bajo _stateLock.
+    private readonly object _stateLock = new();
     private readonly Dictionary<string, EpgGuide> _cachedGuides = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Task<Result<EpgGuide>>> _inFlightRefreshes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Task<EpgGuide?>> _inFlightCachedLoads = new(StringComparer.Ordinal);
 
     public EpgService(
         IHttpClientFactory httpClientFactory,
@@ -78,14 +94,69 @@ public sealed partial class EpgService : IEpgService, IDisposable
             return Result.Failure<EpgGuide>(EpgErrors.InvalidUrl);
         }
 
-        await _downloadLock.WaitAsync(cancellationToken);
+        string url = effective.Value.Trim();
+        string key = InFlightKey(playlist.Id, EpgSource.ComputeSourceHash(url));
+        Task<Result<EpgGuide>> task;
+        lock (_stateLock)
+        {
+            if (_inFlightRefreshes.TryGetValue(key, out Task<Result<EpgGuide>>? inFlight)
+                && !inFlight.IsCompleted)
+            {
+                // Ya hay una descarga de esta lista y fuente en vuelo
+                // (p. ej. el enriquecimiento y Ajustes a la vez): se
+                // comparte su resultado, no se descarga otra vez.
+                task = inFlight;
+                _logService.LogInfo("Tiempos", $"Descarga EPG coalescida con la ya en vuelo ({uri.Host}).");
+            }
+            else
+            {
+                var completion = new TaskCompletionSource<Result<EpgGuide>>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                task = completion.Task;
+                _inFlightRefreshes[key] = task;
+                _ = RunRefreshAsync(key, playlist, url, uri, completion);
+            }
+        }
+
+        // La descarga compartida no se cancela porque un llamante deje
+        // de esperar: su token solo corta su espera.
+        return await task.WaitAsync(cancellationToken);
+    }
+
+    private async Task RunRefreshAsync(
+        string key,
+        SavedPlaylist playlist,
+        string url,
+        Uri uri,
+        TaskCompletionSource<Result<EpgGuide>> completion)
+    {
         try
         {
-            return await LoadFromUrlCoreAsync(playlist, effective.Value.Trim(), uri, cancellationToken);
+            await _downloadLock.WaitAsync(CancellationToken.None);
+            try
+            {
+                completion.TrySetResult(
+                    await LoadFromUrlCoreAsync(playlist, url, uri, CancellationToken.None));
+            }
+            finally
+            {
+                _downloadLock.Release();
+            }
+        }
+        catch (Exception ex)
+        {
+            completion.TrySetException(ex);
         }
         finally
         {
-            _downloadLock.Release();
+            lock (_stateLock)
+            {
+                if (_inFlightRefreshes.TryGetValue(key, out Task<Result<EpgGuide>>? current)
+                    && ReferenceEquals(current, completion.Task))
+                {
+                    _inFlightRefreshes.Remove(key);
+                }
+            }
         }
     }
 
@@ -99,28 +170,90 @@ public sealed partial class EpgService : IEpgService, IDisposable
         }
 
         string sourceHash = EpgSource.ComputeSourceHash(effective.Value);
-        if (!_cachedGuides.TryGetValue(playlist.Id, out EpgGuide? guide))
+        string key = InFlightKey(playlist.Id, sourceHash);
+        Task<EpgGuide?> task;
+        lock (_stateLock)
         {
-            guide = await _guideStore.GetAsync(playlist.Id, cancellationToken);
-            if (guide is null)
+            if (_cachedGuides.TryGetValue(playlist.Id, out EpgGuide? inMemory)
+                && IsFromSource(inMemory, sourceHash))
             {
-                guide = await MigrateLegacyGuideAsync(playlist, sourceHash, cancellationToken);
+                return inMemory;
             }
 
-            if (guide is not null)
+            // Si en memoria está la guía de otra fuente (cambio de
+            // configuración), se sigue a la copia local: puede tener
+            // ya la de la fuente actual sin redescargar.
+
+            if (_inFlightCachedLoads.TryGetValue(key, out Task<EpgGuide?>? inFlight)
+                && !inFlight.IsCompleted)
             {
-                _cachedGuides[playlist.Id] = guide;
+                task = inFlight;
+            }
+            else
+            {
+                var completion = new TaskCompletionSource<EpgGuide?>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                task = completion.Task;
+                _inFlightCachedLoads[key] = task;
+                _ = RunCachedLoadAsync(key, playlist, sourceHash, completion);
             }
         }
+
+        EpgGuide? guide = await task.WaitAsync(cancellationToken);
 
         // La copia solo vale si vino de la fuente que la lista tiene
         // configurada ahora: al cambiar de modo, de URL custom o de
         // URL de la lista, la guía anterior no se muestra y el
         // enriquecimiento descarga la de la fuente nueva.
-        return guide is not null
-            && string.Equals(guide.SourceHash, sourceHash, StringComparison.Ordinal)
-            ? guide
-            : null;
+        return guide is not null && IsFromSource(guide, sourceHash) ? guide : null;
+    }
+
+    private async Task RunCachedLoadAsync(
+        string key,
+        SavedPlaylist playlist,
+        string sourceHash,
+        TaskCompletionSource<EpgGuide?> completion)
+    {
+        try
+        {
+            long started = Stopwatch.GetTimestamp();
+            EpgGuide? guide = await _guideStore.GetAsync(playlist.Id, CancellationToken.None);
+            guide ??= await MigrateLegacyGuideAsync(playlist, sourceHash, CancellationToken.None);
+            if (guide is not null)
+            {
+                lock (_stateLock)
+                {
+                    // Una descarga terminada mientras se leía la copia
+                    // deja una guía más nueva en memoria: no se pisa.
+                    if (!_cachedGuides.TryGetValue(playlist.Id, out EpgGuide? current)
+                        || !IsFromSource(current, sourceHash)
+                        || current.LoadedAt <= guide.LoadedAt)
+                    {
+                        _cachedGuides[playlist.Id] = guide;
+                    }
+                }
+            }
+
+            _logService.LogInfo(
+                "Tiempos",
+                $"Copia local EPG {(guide is null ? "no encontrada" : "cargada")} en {ElapsedMilliseconds(started)} ms (lista {playlist.Name}).");
+            completion.TrySetResult(guide);
+        }
+        catch (Exception ex)
+        {
+            completion.TrySetException(ex);
+        }
+        finally
+        {
+            lock (_stateLock)
+            {
+                if (_inFlightCachedLoads.TryGetValue(key, out Task<EpgGuide?>? current)
+                    && ReferenceEquals(current, completion.Task))
+                {
+                    _inFlightCachedLoads.Remove(key);
+                }
+            }
+        }
     }
 
     public async Task<DateTimeOffset?> GetLastUpdatedAsync(SavedPlaylist playlist, CancellationToken cancellationToken)
@@ -128,6 +261,15 @@ public sealed partial class EpgService : IEpgService, IDisposable
         EpgGuide? guide = await GetCachedGuideAsync(playlist, cancellationToken);
         return guide?.LoadedAt;
     }
+
+    private static string InFlightKey(string playlistId, string sourceHash) =>
+        $"{playlistId}|{sourceHash}";
+
+    private static bool IsFromSource(EpgGuide guide, string sourceHash) =>
+        string.Equals(guide.SourceHash, sourceHash, StringComparison.Ordinal);
+
+    private static long ElapsedMilliseconds(long startedTimestamp) =>
+        (long)Stopwatch.GetElapsedTime(startedTimestamp).TotalMilliseconds;
 
     // La guía única anterior a la pauta 69 se aprovecha si es de la
     // fuente de esta lista: pasa a ser su copia local y la única se
@@ -175,6 +317,7 @@ public sealed partial class EpgService : IEpgService, IDisposable
         Uri uri,
         CancellationToken cancellationToken)
     {
+        long downloadStarted = Stopwatch.GetTimestamp();
         try
         {
             // Pauta 64: la descarga de la guía se comporta como la de
@@ -191,43 +334,81 @@ public sealed partial class EpgService : IEpgService, IDisposable
             // que en la descarga de la lista.
             request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*"));
-            using HttpResponseMessage response = await _httpClient.SendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken);
+
+            // Sin ResponseHeadersRead a propósito (pauta 71): el
+            // cuerpo se descarga dentro del pipeline de resiliencia,
+            // así el timeout cubre la descarga HTTP entera —xmltv.php
+            // puede tardar generando antes de responder— y nada más.
+            // El parseo va después, fuera de Polly.
+            using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 LogDownloadFailedStatus(_logger, uri.Host, (int)response.StatusCode);
-                _logService.LogWarning("EPG", $"Descarga de la EPG falló ({uri.Host}): HTTP {(int)response.StatusCode}.");
+                _logService.LogWarning("EPG", $"Descarga de la EPG falló ({uri.Host}) en {ElapsedMilliseconds(downloadStarted)} ms: HTTP {(int)response.StatusCode}.");
                 return Result.Failure<EpgGuide>(
                     EpgErrors.DownloadFailed($"El servidor respondió HTTP {(int)response.StatusCode}."));
             }
 
-            await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            EpgGuide parsed = _parser.Parse(stream, cancellationToken);
+            byte[] body = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            long downloadMilliseconds = ElapsedMilliseconds(downloadStarted);
+
+            // Parseo XML síncrono (CPU y descompresión gzip): fuera
+            // del hilo que llama y fuera del timeout HTTP.
+            long parseStarted = Stopwatch.GetTimestamp();
+            EpgGuide parsed = await Task.Run(
+                () =>
+                {
+                    using var stream = new MemoryStream(body);
+                    return _parser.Parse(stream, cancellationToken);
+                },
+                cancellationToken);
             EpgGuide guide = parsed with
             {
                 SourceHash = EpgSource.ComputeSourceHash(url),
                 SourceHost = uri.Host,
             };
             await _guideStore.SaveAsync(playlist.Id, guide, cancellationToken);
-            _cachedGuides[playlist.Id] = guide;
-            _logService.LogInfo("EPG", $"Guía descargada de {uri.Host}: {guide.ProgrammesByChannel.Count} canales, {guide.ProgrammesByChannel.Values.Sum(programmes => programmes.Count)} programas.");
+            lock (_stateLock)
+            {
+                _cachedGuides[playlist.Id] = guide;
+            }
+
+            int programmeCount = guide.ProgrammesByChannel.Values.Sum(programmes => programmes.Count);
+            _logService.LogInfo("Tiempos", $"EPG descargada de {uri.Host} en {downloadMilliseconds} ms ({body.Length} bytes) y parseada en {ElapsedMilliseconds(parseStarted)} ms: {guide.ProgrammesByChannel.Count} canales, {programmeCount} programas.");
+            _logService.LogInfo("EPG", $"Guía descargada de {uri.Host}: {guide.ProgrammesByChannel.Count} canales, {programmeCount} programas.");
             return Result.Success(guide);
+        }
+        catch (TimeoutRejectedException)
+        {
+            // Pauta 71: el timeout de Polly es un fallo esperado de la
+            // descarga, no una excepción que anule la guía ya aplicada.
+            LogDownloadTimedOut(_logger, uri.Host);
+            _logService.LogWarning("EPG", $"Descarga de la EPG agotó el tiempo ({uri.Host}) tras {ElapsedMilliseconds(downloadStarted)} ms.");
+            return Result.Failure<EpgGuide>(
+                EpgErrors.DownloadFailed($"La descarga agotó el tiempo de espera ({uri.Host})."));
+        }
+        catch (BrokenCircuitException)
+        {
+            LogDownloadFailed(_logger, uri.Host, nameof(BrokenCircuitException));
+            _logService.LogWarning("EPG", $"Descarga de la EPG no intentada ({uri.Host}): el servidor no responde por ahora.");
+            return Result.Failure<EpgGuide>(
+                EpgErrors.DownloadFailed($"El servidor de la guía no responde por ahora ({uri.Host})."));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             LogDownloadTimedOut(_logger, uri.Host);
-            _logService.LogWarning("EPG", $"Descarga de la EPG agotó el tiempo ({uri.Host}).");
-            return Result.Failure<EpgGuide>(EpgErrors.DownloadFailed("La descarga agotó el tiempo."));
+            _logService.LogWarning("EPG", $"Descarga de la EPG agotó el tiempo ({uri.Host}) tras {ElapsedMilliseconds(downloadStarted)} ms.");
+            return Result.Failure<EpgGuide>(
+                EpgErrors.DownloadFailed($"La descarga agotó el tiempo de espera ({uri.Host})."));
         }
         catch (HttpRequestException ex)
         {
             // Solo el host y el tipo de error: el mensaje de la
             // excepción podría llevar la URL completa, con credenciales.
             LogDownloadFailed(_logger, uri.Host, ex.GetType().Name);
-            _logService.LogWarning("EPG", $"Descarga de la EPG falló ({uri.Host}): {ex.GetType().Name}.");
-            return Result.Failure<EpgGuide>(EpgErrors.DownloadFailed("No se pudo conectar con el servidor de la guía."));
+            _logService.LogWarning("EPG", $"Descarga de la EPG falló ({uri.Host}) en {ElapsedMilliseconds(downloadStarted)} ms: {ex.GetType().Name}.");
+            return Result.Failure<EpgGuide>(
+                EpgErrors.DownloadFailed($"No se pudo conectar con el servidor de la guía ({uri.Host})."));
         }
         catch (InvalidDataException ex)
         {

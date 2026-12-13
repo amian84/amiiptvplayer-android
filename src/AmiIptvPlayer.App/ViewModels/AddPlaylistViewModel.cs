@@ -3,6 +3,8 @@ using AmiIptvParser;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Epg;
+using AmiIptvPlayer.Domain.Errors;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Domain.Results;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -62,6 +64,41 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     [ObservableProperty]
     private int _timeoutSeconds;
 
+    // Configuración de EPG de la lista (pautas 69 y 72): vive en este
+    // formulario, junto al nombre, la URL, el User-Agent y el timeout,
+    // porque es de cada lista; en Ajustes generales solo quedan el
+    // refresco manual, el estado, la periodicidad global y el
+    // diagnóstico. El picker solo alterna la visibilidad del campo de
+    // URL: no autoguarda ni refresca nada hasta guardar la lista.
+    private const string DefaultEpgSourceLabel = "Por defecto";
+    private const string CustomEpgSourceLabel = "Custom";
+
+    public IReadOnlyList<string> EpgSourceModeOptions { get; } = [DefaultEpgSourceLabel, CustomEpgSourceLabel];
+
+    [ObservableProperty]
+    private string _selectedEpgSourceMode = DefaultEpgSourceLabel;
+
+    [ObservableProperty]
+    private bool _isCustomEpgSource;
+
+    public bool IsDefaultEpgSource => !IsCustomEpgSource;
+
+    // URL custom de la EPG de esta lista (XMLTV). Solo se muestra en
+    // modo custom, pero se conserva al pasar a «Por defecto» para
+    // cuando se vuelva a custom (pauta 69).
+    [ObservableProperty]
+    private string _epgUrl = string.Empty;
+
+    // Aviso en el formulario (pauta 72): en modo por defecto, si la
+    // URL de la lista escrita no deriva la guía Xtream (sin usuario y
+    // contraseña), no habrá EPG hasta pasar a custom. Nunca se muestra
+    // la URL derivada, que llevaría credenciales.
+    public bool ShowEpgDefaultUnavailableWarning =>
+        IsDefaultEpgSource
+        && !string.IsNullOrWhiteSpace(PlaylistUrl)
+        && (!Uri.TryCreate(PlaylistUrl, UriKind.Absolute, out Uri? playlistUri)
+            || EpgSource.DeriveDefaultUrl(playlistUri) is null);
+
     [ObservableProperty]
     private bool _isBusy;
 
@@ -119,9 +156,10 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         }
     }
 
-    // Editar una lista guardada (pauta 65): rellena el formulario con
-    // sus datos; guardar conserva su Id (y si es la activa, sigue
-    // siéndolo y se recarga su contenido).
+    // Editar una lista guardada (pautas 65 y 72): rellena el
+    // formulario con sus datos, incluida su configuración de EPG
+    // guardada; guardar conserva su Id (y si es la activa, sigue
+    // siéndolo y se recarga su contenido con la fuente nueva).
     [RelayCommand]
     private void Edit(SavedPlaylist playlist)
     {
@@ -131,6 +169,11 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         PlaylistName = playlist.Name;
         UserAgent = playlist.UserAgent;
         TimeoutSeconds = playlist.TimeoutSeconds;
+        SelectedEpgSourceMode = EpgSource.ModeFor(playlist) == EpgSourceMode.Custom
+            ? CustomEpgSourceLabel
+            : DefaultEpgSourceLabel;
+        IsCustomEpgSource = EpgSource.ModeFor(playlist) == EpgSourceMode.Custom;
+        EpgUrl = EpgSource.CustomUrlFor(playlist) ?? string.Empty;
         StatusMessage = $"Editando la lista: {playlist.Name}.";
     }
 
@@ -148,7 +191,29 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         PlaylistName = string.Empty;
         UserAgent = PlaylistOptions.Default.DefaultUserAgent;
         TimeoutSeconds = PlaylistOptions.Default.DefaultTimeoutSeconds;
+        SelectedEpgSourceMode = DefaultEpgSourceLabel;
+        IsCustomEpgSource = false;
+        EpgUrl = string.Empty;
     }
+
+    // El picker de fuente EPG solo alterna la visibilidad del campo
+    // de URL (pauta 72): ni guarda la lista ni refresca la guía; eso
+    // pasa al guardar el formulario entero.
+    partial void OnSelectedEpgSourceModeChanged(string value) =>
+        IsCustomEpgSource = value == CustomEpgSourceLabel;
+
+    partial void OnIsCustomEpgSourceChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsDefaultEpgSource));
+        OnPropertyChanged(nameof(ShowEpgDefaultUnavailableWarning));
+    }
+
+    partial void OnPlaylistUrlChanged(string value) =>
+        OnPropertyChanged(nameof(ShowEpgDefaultUnavailableWarning));
+
+    private static bool IsValidEpgUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
     [RelayCommand]
     private async Task SaveAndLoadAsync(CancellationToken cancellationToken)
@@ -165,14 +230,29 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
             return;
         }
 
+        // Configuración de EPG del formulario (pauta 72): una lista
+        // nueva puede nacer en custom y al editar manda lo que diga el
+        // formulario, no la configuración anterior. La URL custom no
+        // vacía se valida antes de descargar la lista: si no es
+        // http/https no se descarga ni se guarda nada. Vacía se
+        // permite (queda sin URL, como al borrarla) y en modo por
+        // defecto la URL guardada se conserva aunque esté oculta, sin
+        // validar una posible URL legacy.
+        EpgSourceMode epgMode = IsCustomEpgSource ? EpgSourceMode.Custom : EpgSourceMode.Default;
+        string? epgCustomUrl = string.IsNullOrWhiteSpace(EpgUrl) ? null : EpgUrl.Trim();
+        if (epgMode == EpgSourceMode.Custom
+            && epgCustomUrl is not null
+            && !IsValidEpgUrl(epgCustomUrl))
+        {
+            StatusMessage = EpgErrors.InvalidUrl.Message;
+            return;
+        }
+
         IsBusy = true;
         try
         {
             await Task.Yield();
             bool editing = IsEditing;
-            // Una lista nueva nace con la EPG por defecto (pauta 69);
-            // al editar se conserva la configuración de EPG que la
-            // lista ya tenía (se copia más abajo desde la guardada).
             var saved = new SavedPlaylist(
                 EditingPlaylistId ?? Guid.NewGuid().ToString("N"),
                 string.IsNullOrWhiteSpace(PlaylistName) ? uri.Host : PlaylistName,
@@ -180,8 +260,8 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
                 UserAgent,
                 TimeoutSeconds,
                 null,
-                EpgSourceMode.Default,
-                null);
+                epgMode,
+                epgCustomUrl);
 
             // Load first: a broken list is never saved nor activated,
             // and a broken edit never overwrites the saved list.
@@ -196,13 +276,10 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
             SavedPlaylist? activeBefore = await _playlistStore.GetActiveAsync(cancellationToken);
             IReadOnlyList<SavedPlaylist> savedBefore = await _playlistStore.GetAllAsync(cancellationToken);
             SavedPlaylist? previous = savedBefore.FirstOrDefault(other => other.Id == saved.Id);
-            if (previous is not null)
-            {
-                // Editar la lista no toca su configuración de EPG
-                // (pauta 69): se conserva la que tenía.
-                saved = saved with { EpgMode = previous.EpgMode, EpgCustomUrl = previous.EpgCustomUrl };
-            }
 
+            // Guardado atómico del formulario entero (pauta 72): la
+            // lista solo se guarda tras validar que carga, con la
+            // configuración de EPG del formulario ya incluida.
             await _playlistStore.SaveAsync(saved, cancellationToken);
             int entries = result.Value?.EntryCount ?? 0;
 
@@ -228,18 +305,21 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
             if (!editing)
             {
                 await _playlistStore.SetActiveAsync(saved.Id, cancellationToken);
-                _logService.LogInfo("Lista", $"Lista guardada y activada: {saved.Name}, {entries} entradas.");
+                _logService.LogInfo("Lista", $"Lista guardada y activada: {saved.Name}, {entries} entradas, EPG {EpgModeLabel(epgMode)}.");
                 await LoadSavedPlaylistsCoreAsync(cancellationToken);
                 await _channelsViewModel.ReloadAsync(cancellationToken);
                 await Shell.Current.GoToAsync("//ChannelsPage");
                 return;
             }
 
-            // Edición guardada (pauta 65): si era la lista activa se
-            // recarga su contenido (la EPG por defecto derivada cambia
-            // con la nueva URL); si no, solo se refresca la lista de
-            // guardadas y la activa sigue como estaba.
-            _logService.LogInfo("Lista", $"Lista editada: {saved.Name}, {entries} entradas.");
+            // Edición guardada (pautas 65 y 72): si era la lista activa
+            // se recarga su contenido y el enriquecimiento usa la
+            // fuente EPG nueva del formulario (la guía cacheada solo
+            // vale si su SourceHash coincide con la fuente actual); si
+            // no es la activa, no se recarga ni se descarga su guía y
+            // la activa sigue como estaba. Sin ScheduleEpgRefresh
+            // desde el formulario: ReloadAsync ya enriquece.
+            _logService.LogInfo("Lista", $"Lista editada: {saved.Name}, {entries} entradas, EPG {EpgModeLabel(epgMode)}.");
             await LoadSavedPlaylistsCoreAsync(cancellationToken);
             if (activeBefore?.Id == saved.Id)
             {
@@ -326,6 +406,11 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
             LogDeleteFailed(ex);
         }
     }
+
+    // Etiqueta del modo EPG para el registro: solo el modo y el
+    // nombre de la lista, nunca la URL de la guía (pauta 72).
+    private static string EpgModeLabel(EpgSourceMode mode) =>
+        mode == EpgSourceMode.Custom ? "custom" : "por defecto";
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the saved playlists.")]
     private partial void LogLoadSavedPlaylistsFailed(Exception exception);

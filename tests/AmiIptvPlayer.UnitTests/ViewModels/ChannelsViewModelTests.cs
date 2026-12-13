@@ -399,6 +399,8 @@ public sealed class ChannelsViewModelTests
     {
         ChannelsViewModel viewModel = CreateViewModel();
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        // Pauta 71: los carruseles se construyen diferidos tras entrar.
+        await viewModel.WhenCarouselsBuiltAsync();
 
         viewModel.MovieSections.Should().ContainSingle(section => section.Title == "Top 10");
         viewModel.MovieSections.First(section => section.Title == "Top 10").Items.Should().ContainSingle(item => item.Title == "Movie One");
@@ -439,6 +441,8 @@ public sealed class ChannelsViewModelTests
         ChannelsViewModel viewModel = CreateViewModel();
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        // Pauta 71: los carruseles se construyen diferidos tras entrar.
+        await viewModel.WhenCarouselsBuiltAsync();
 
         viewModel.NowPlayingItems.Select(item => item.Title).Should().ContainInOrder("News One", "Sport One");
         viewModel.TopMovies.Should().ContainSingle(item => item.Title == "Movie One");
@@ -462,7 +466,7 @@ public sealed class ChannelsViewModelTests
 
         title.Should().Be("News One");
         message.Should().Be("EPG no disponible.");
-        channel.EpgStatusText.Should().Be("Sin EPG — configúrala en Ajustes.");
+        channel.EpgStatusText.Should().Be("Sin EPG — configúrala en «Mis listas».");
     }
 
     [Fact]
@@ -981,7 +985,7 @@ public sealed class ChannelsViewModelTests
         viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
     }
 
-    // Pauta 60: cambiar de modo en Ajustes reaplica la EPG sin recargar
+    // Pauta 60: cambiar de modo reaplica la EPG sin recargar
     // la lista; si la fuente nueva no está disponible, los programas
     // antiguos desaparecen de los canales.
     [Fact]
@@ -1002,7 +1006,224 @@ public sealed class ChannelsViewModelTests
         await viewModel.WhenEpgEnrichedAsync();
 
         viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeFalse();
-        viewModel.VisibleChannels[0].EpgStatusText.Should().Be("Sin EPG — configúrala en Ajustes.");
+        viewModel.VisibleChannels[0].EpgStatusText.Should().Be("Sin EPG — configúrala en «Mis listas».");
+    }
+
+    // Pauta 71: aplicar la misma lista otra vez mientras el
+    // enriquecimiento está en vuelo no lanza otro ni redescarga: se
+    // coalesce en la tarea existente.
+    [Fact]
+    public async Task Should_CoalesceEnrichment_When_PlaylistIsReappliedWhileEpgIsInFlight()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        EpgGuide guide = CreateLiveGuide(FixedNow);
+        var guideGate = new TaskCompletionSource<EpgGuide?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guideGate.Task);
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        await viewModel.ReloadAsync(TestContext.Current.CancellationToken);
+        guideGate.SetResult(guide);
+        await viewModel.WhenEpgEnrichedAsync();
+
+        await _epgService.Received(1).GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+        await _epgService.DidNotReceive().RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+        viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
+        viewModel.VisibleChannels[0].CurrentProgrammeTitle.Should().Be("Evening News");
+    }
+
+    // Pauta 71: si el refresco en segundo plano de la guía caducada
+    // falla (p. ej. timeout de Polly), la guía ya aplicada se
+    // conserva; no desaparecen los programas.
+    [Fact]
+    public async Task Should_KeepAppliedGuide_When_BackgroundRefreshOfExpiredGuideFails()
+    {
+        var timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = timeProvider;
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["news.one"] =
+                [
+                    new EpgProgramme(
+                        "news.one",
+                        "Evening News",
+                        FixedNow.AddHours(-1),
+                        FixedNow.AddHours(48),
+                        null,
+                        null,
+                        null),
+                ],
+            },
+            FixedNow.AddHours(-1));
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
+        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<EpgGuide>(EpgErrors.DownloadFailed("La descarga agotó el tiempo de espera (example.test).")));
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
+        viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
+
+        timeProvider.UtcNow = FixedNow.AddHours(25);
+        await viewModel.ReloadAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
+
+        await _epgService.Received(1).RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+        viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
+        viewModel.VisibleChannels[0].CurrentProgrammeTitle.Should().Be("Evening News");
+    }
+
+    // Pauta 71: tras un fallo en segundo plano no se reintenta en
+    // bucle al reaplicar la lista; el refresco explícito sí salta la
+    // espera.
+    [Fact]
+    public async Task Should_NotRetryEpgImmediately_When_BackgroundEnrichmentFailed()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns((EpgGuide?)null);
+        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<EpgGuide>(EpgErrors.DownloadFailed("La descarga agotó el tiempo de espera (example.test).")));
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
+        await _epgService.Received(1).RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+
+        await viewModel.ReloadAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
+
+        await _epgService.Received(1).RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+
+        viewModel.ScheduleEpgRefresh();
+        await viewModel.WhenEpgEnrichedAsync();
+
+        await _epgService.Received(2).RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 71: redescargar la misma guía (fecha nueva, mismos ids de
+    // canal y misma fuente) reutiliza el matching persistido.
+    [Fact]
+    public async Task Should_ReusePersistedMatches_When_GuideWasRedownloadedWithSameChannelIds()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        EpgGuide guide = CreateLiveGuide(FixedNow) with { SourceHash = "fuente" };
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
+        _epgMatchStore.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
+            new EpgMatchSet(
+                "id",
+                FixedNow.AddDays(-2),
+                [new EpgChannelMatch(NewsUri.AbsoluteUri, "news.one")],
+                "fuente",
+                guide.ComputeChannelIdsHash()));
+        ChannelsViewModel viewModel = CreateViewModel();
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
+
+        viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
+        await _epgMatchStore.DidNotReceive().SaveAsync(Arg.Any<EpgMatchSet>(), Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 71: si ningún canal casa, el matching vacío se persiste
+    // (con hash de ids) para no recalcularlo en cada arranque.
+    [Fact]
+    public async Task Should_PersistEmptyMatches_When_NoChannelMatchesTheGuide()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["otra.cosa"] =
+                [
+                    new EpgProgramme(
+                        "otra.cosa",
+                        "Otro programa",
+                        FixedNow.AddHours(-1),
+                        FixedNow.AddHours(1),
+                        null,
+                        null,
+                        null),
+                ],
+            },
+            FixedNow,
+            "fuente",
+            "example.test");
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
+        ChannelsViewModel viewModel = CreateViewModel();
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
+
+        viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeFalse();
+        await _epgMatchStore.Received(1).SaveAsync(
+            Arg.Is<EpgMatchSet>(set => set.Matches.Count == 0
+                && set.ChannelIdsHash == guide.ComputeChannelIdsHash()),
+            Arg.Any<CancellationToken>());
+    }
+
+    // Y ese matching vacío guardado se reutiliza sin regenerar.
+    [Fact]
+    public async Task Should_ReuseEmptyPersistedMatches_When_SavedSetIsEmpty()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        EpgGuide guide = CreateLiveGuide(FixedNow) with { SourceHash = "fuente" };
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
+        _epgMatchStore.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
+            new EpgMatchSet("id", FixedNow.AddDays(-1), [], "fuente", guide.ComputeChannelIdsHash()));
+        ChannelsViewModel viewModel = CreateViewModel();
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
+
+        await _epgMatchStore.DidNotReceive().SaveAsync(Arg.Any<EpgMatchSet>(), Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 71: el matching por título prueba exacto y slug (O(1))
+    // antes que el prefijo; el prefijo sigue casando cuando no hay
+    // slug, en las dos direcciones.
+    [Fact]
+    public void Should_MatchBySlugBeforePrefix_When_TitleMatchesBothWays()
+    {
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["news"] = [],
+                ["news.one"] = [],
+            },
+            FixedNow);
+        var channel = new Channel(1, "News One", NewsUri, null, "News", DomainContentKind.Live, null, null);
+
+        ChannelsViewModel.FindTitleChannelId(guide, channel).Should().Be("news.one");
+    }
+
+    [Fact]
+    public void Should_MatchByPrefix_When_NoExactOrSlugMatchExists()
+    {
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["news.one"] = [],
+            },
+            FixedNow);
+        var keyIsPrefix = new Channel(1, "news.one extra", NewsUri, null, "News", DomainContentKind.Live, null, null);
+        var titleIsPrefix = new Channel(2, "News", SportUri, null, "News", DomainContentKind.Live, null, null);
+
+        ChannelsViewModel.FindTitleChannelId(guide, keyIsPrefix).Should().Be("news.one");
+        ChannelsViewModel.FindTitleChannelId(guide, titleIsPrefix).Should().Be("news.one");
+    }
+
+    // Pauta 71: entrar muestra la primera ventana sin esperar a los
+    // carruseles, que llegan diferidos en segundo plano.
+    [Fact]
+    public async Task Should_ShowFirstWindowBeforeCarousels_When_PlaylistLoads()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.VisibleChannels.Should().NotBeEmpty();
+        await viewModel.WhenCarouselsBuiltAsync();
+        viewModel.NowPlayingItems.Should().NotBeEmpty();
+        viewModel.TopMovies.Should().NotBeEmpty();
     }
 
     // Pauta 58: la carga de la lista no espera a la EPG. Con la guía
@@ -1094,6 +1315,8 @@ public sealed class ChannelsViewModelTests
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        // Pauta 71: los carruseles se construyen diferidos tras entrar.
+        await viewModel.WhenCarouselsBuiltAsync();
 
         viewModel.MovieSections.First(section => section.Title == "Top 10").Items
             .Should().ContainSingle(item => item.Title == "Movie One");
@@ -1109,6 +1332,8 @@ public sealed class ChannelsViewModelTests
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        // Pauta 71: los carruseles se construyen diferidos tras entrar.
+        await viewModel.WhenCarouselsBuiltAsync();
 
         viewModel.NowPlayingItems.Should().ContainSingle(item => item.Title == "News One");
     }
@@ -1262,6 +1487,8 @@ public sealed class ChannelsViewModelTests
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        // Pauta 71: los carruseles se construyen diferidos tras entrar.
+        await viewModel.WhenCarouselsBuiltAsync();
 
         // «La 1 HD 1080» y «La 1 HD» son una sola tarjeta en Ahora TV.
         viewModel.NowPlayingItems.Should().HaveCount(2);
@@ -1282,6 +1509,8 @@ public sealed class ChannelsViewModelTests
         _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(false);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        // Pauta 71: los carruseles se construyen diferidos tras entrar.
+        await viewModel.WhenCarouselsBuiltAsync();
 
         viewModel.NowPlayingItems.Should().HaveCount(2);
         viewModel.NowPlayingItems.Should().OnlyContain(item => item.Variants == null);
@@ -1299,6 +1528,8 @@ public sealed class ChannelsViewModelTests
             .Returns(1);
         ChannelsViewModel viewModel = CreateViewModel(loader);
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        // Pauta 71: los carruseles se construyen diferidos tras entrar.
+        await viewModel.WhenCarouselsBuiltAsync();
         ChannelItemViewModel representative = viewModel.NowPlayingItems.Should().ContainSingle().Subject;
 
         viewModel.PlayInlineCommand.Execute(representative);
@@ -1383,6 +1614,8 @@ public sealed class ChannelsViewModelTests
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        // Pauta 71: los carruseles se construyen diferidos tras entrar.
+        await viewModel.WhenCarouselsBuiltAsync();
 
         viewModel.ChannelCount.Should().Be(5000);
         viewModel.VisibleChannels.Should().HaveCount(ChannelsViewModel.WindowSize);
@@ -1904,14 +2137,14 @@ public sealed class ChannelsViewModelTests
 
     private sealed class FixedTimeProvider : TimeProvider
     {
-        private readonly DateTimeOffset _utcNow;
-
         public FixedTimeProvider(DateTimeOffset utcNow)
         {
-            _utcNow = utcNow;
+            UtcNow = utcNow;
         }
 
-        public override DateTimeOffset GetUtcNow() => _utcNow;
+        public DateTimeOffset UtcNow { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 
     // Bounded condition polling for the fire-and-forget selection path:

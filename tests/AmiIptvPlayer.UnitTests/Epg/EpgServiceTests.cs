@@ -5,11 +5,14 @@ using AmiIptvPlayer.Domain.Epg;
 using AmiIptvPlayer.Domain.Errors;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Domain.Results;
+using AmiIptvPlayer.Infrastructure.DependencyInjection;
 using AmiIptvPlayer.Infrastructure.Epg;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 using Xunit;
 
 namespace AmiIptvPlayer.UnitTests.Epg;
@@ -273,6 +276,31 @@ public sealed class EpgServiceTests : IDisposable
         (await service.GetCachedGuideAsync(nowDefault, CancellationToken.None)).Should().Be(refreshed.Value);
     }
 
+    // Pauta 71: si en memoria está la guía de otra fuente, la copia
+    // local de la fuente actual se aprovecha sin redescargar.
+    [Fact]
+    public async Task Should_UseStoredGuide_When_MemoryGuideIsFromAnotherSource()
+    {
+        _parser.Parse(Arg.Any<Stream>(), Arg.Any<CancellationToken>()).Returns(CreateGuide());
+        EpgService service = CreateService("<tv></tv>");
+        SavedPlaylist first = CustomPlaylist();
+        await service.RefreshAsync(first, CancellationToken.None);
+
+        const string otherUrl = "https://otra.example.test/epg.xml";
+        EpgGuide stored = CreateGuide() with
+        {
+            SourceHash = EpgSource.ComputeSourceHash(otherUrl),
+            SourceHost = "otra.example.test",
+        };
+        _guideStore.GetAsync(first.Id, Arg.Any<CancellationToken>()).Returns(stored);
+        SavedPlaylist second = CustomPlaylist(customUrl: otherUrl);
+
+        EpgGuide? cached = await service.GetCachedGuideAsync(second, CancellationToken.None);
+
+        cached.Should().Be(stored);
+        _handler!.Requests.Should().ContainSingle(uri => uri.AbsoluteUri == ValidUrl);
+    }
+
     // Migración pauta 69: la guía única anterior se aprovecha si es de
     // la fuente de la lista que la pide: pasa a su copia y la única se
     // vacía, sin descargar nada.
@@ -351,6 +379,115 @@ public sealed class EpgServiceTests : IDisposable
         _handler!.UserAgents.Should().ContainSingle().Which.Should().Be("MiReproductor/2.0");
     }
 
+    // Pauta 71: el timeout de Polly es un fallo esperado de la
+    // descarga y vuelve como Result en español con el host, sin
+    // excepción que anule la guía ya aplicada ni URL con credenciales.
+    [Fact]
+    public async Task Should_ReturnSpanishTimeoutFailure_When_PollyRejectsByTimeout()
+    {
+        EpgService service = CreateService(
+            "<tv></tv>",
+            exception: new TimeoutRejectedException("The operation didn't complete within the allowed timeout."));
+
+        Result<EpgGuide> result = await service.RefreshAsync(XtreamPlaylist, CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.DomainError?.Code.Should().Be("epg.download_failed");
+        result.DomainError?.Message.Should().Be(
+            "No se pudo descargar la guía de programación: La descarga agotó el tiempo de espera (servidor.example.test).");
+        result.DomainError?.Message.Should().NotContain("usuario").And.NotContain("xmltv.php");
+        await _guideStore.DidNotReceive().SaveAsync(Arg.Any<string>(), Arg.Any<EpgGuide>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_ReturnSpanishFailure_When_CircuitBreakerIsOpen()
+    {
+        EpgService service = CreateService(
+            "<tv></tv>",
+            exception: new BrokenCircuitException("The circuit is now open."));
+
+        Result<EpgGuide> result = await service.RefreshAsync(CustomPlaylist(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.DomainError?.Message.Should().Be(
+            "No se pudo descargar la guía de programación: El servidor de la guía no responde por ahora (example.test).");
+    }
+
+    // Pauta 71: dos refrescos concurrentes de la misma lista y fuente
+    // comparten una sola descarga.
+    [Fact]
+    public async Task Should_DownloadOnlyOnce_When_RefreshesRunConcurrentlyForSamePlaylistAndSource()
+    {
+        _parser.Parse(Arg.Any<Stream>(), Arg.Any<CancellationToken>()).Returns(CreateGuide());
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        EpgService service = CreateService(
+            "<tv></tv>",
+            beforeRespond: async () =>
+            {
+                entered.TrySetResult();
+                await release.Task;
+            });
+        SavedPlaylist playlist = CustomPlaylist();
+
+        Task<Result<EpgGuide>> first = service.RefreshAsync(playlist, CancellationToken.None);
+        await entered.Task;
+        Task<Result<EpgGuide>> second = service.RefreshAsync(playlist, CancellationToken.None);
+        release.SetResult();
+        Result<EpgGuide>[] results = await Task.WhenAll(first, second);
+
+        _handler!.Requests.Should().ContainSingle();
+        results.Should().OnlyContain(result => result.IsSuccess);
+        results[1].Value.Should().BeSameAs(results[0].Value);
+        await _guideStore.Received(1).SaveAsync(playlist.Id, Arg.Any<EpgGuide>(), Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 71: las lecturas concurrentes de la copia local también
+    // se coalescen en una sola lectura del fichero.
+    [Fact]
+    public async Task Should_ReadCachedGuideOnlyOnce_When_ReadsRunConcurrently()
+    {
+        EpgGuide guide = CreateGuide() with
+        {
+            SourceHash = EpgSource.ComputeSourceHash(ValidUrl),
+            SourceHost = "example.test",
+        };
+        SavedPlaylist playlist = CustomPlaylist();
+        var gate = new TaskCompletionSource<EpgGuide?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _guideStore.GetAsync(playlist.Id, Arg.Any<CancellationToken>()).Returns(gate.Task);
+        EpgService service = CreateService("<tv></tv>");
+
+        Task<EpgGuide?> first = service.GetCachedGuideAsync(playlist, CancellationToken.None);
+        Task<EpgGuide?> second = service.GetCachedGuideAsync(playlist, CancellationToken.None);
+        gate.SetResult(guide);
+        EpgGuide?[] results = await Task.WhenAll(first, second);
+
+        results.Should().OnlyContain(result => result == guide);
+        await _guideStore.Received(1).GetAsync(playlist.Id, Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 71: la resiliencia EPG registrada en DI da 60 s por
+    // intento, 120 s en total y un solo reintento (xmltv.php tarda
+    // generando), y el HttpClient no pone su timeout de 100 s por
+    // debajo del total.
+    [Fact]
+    public void Should_ConfigureEpgResilienceForSlowXmlTv_When_InfrastructureIsRegistered()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<Microsoft.Extensions.Logging.ILoggerFactory>(
+            Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
+        services.AddInfrastructure();
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        HttpClient client = provider.GetRequiredService<IHttpClientFactory>().CreateClient("Epg");
+
+        InfrastructureExtensions.EpgAttemptTimeoutSeconds.Should().Be(60);
+        InfrastructureExtensions.EpgTotalTimeoutSeconds.Should().Be(120);
+        InfrastructureExtensions.EpgMaxRetryAttempts.Should().Be(1);
+        client.Timeout.Should().Be(Timeout.InfiniteTimeSpan);
+    }
+
     private static EpgGuide CreateGuide()
     {
         var programmes = new Dictionary<string, IReadOnlyList<EpgProgramme>>
@@ -363,9 +500,13 @@ public sealed class EpgServiceTests : IDisposable
         return new EpgGuide(programmes, LoadedAt);
     }
 
-    private EpgService CreateService(string body, HttpStatusCode statusCode = HttpStatusCode.OK)
+    private EpgService CreateService(
+        string body,
+        HttpStatusCode statusCode = HttpStatusCode.OK,
+        Exception? exception = null,
+        Func<Task>? beforeRespond = null)
     {
-        _handler = new FakeHandler(body, statusCode);
+        _handler = new FakeHandler(body, statusCode, exception, beforeRespond);
         var services = new ServiceCollection();
         services.AddHttpClient("Epg").ConfigurePrimaryHttpMessageHandler(() => _handler);
         _provider = services.BuildServiceProvider();
@@ -384,18 +525,26 @@ public sealed class EpgServiceTests : IDisposable
     {
         private readonly string _body;
         private readonly HttpStatusCode _statusCode;
+        private readonly Exception? _exception;
+        private readonly Func<Task>? _beforeRespond;
 
-        public FakeHandler(string body, HttpStatusCode statusCode)
+        public FakeHandler(
+            string body,
+            HttpStatusCode statusCode,
+            Exception? exception = null,
+            Func<Task>? beforeRespond = null)
         {
             _body = body;
             _statusCode = statusCode;
+            _exception = exception;
+            _beforeRespond = beforeRespond;
         }
 
         public List<Uri> Requests { get; } = [];
 
         public List<string?> UserAgents { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.RequestUri is not null)
             {
@@ -406,11 +555,20 @@ public sealed class EpgServiceTests : IDisposable
                 ? string.Join(" ", values)
                 : null);
 
-            var response = new HttpResponseMessage(_statusCode)
+            if (_exception is not null)
+            {
+                throw _exception;
+            }
+
+            if (_beforeRespond is not null)
+            {
+                await _beforeRespond();
+            }
+
+            return new HttpResponseMessage(_statusCode)
             {
                 Content = new StringContent(_body, Encoding.UTF8, "application/xml"),
             };
-            return Task.FromResult(response);
         }
     }
 }

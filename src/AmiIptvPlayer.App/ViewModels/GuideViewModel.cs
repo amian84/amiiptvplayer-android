@@ -174,7 +174,7 @@ public sealed partial class GuideViewModel : ObservableObject
             SavedPlaylist? active = _channelsViewModel.ActivePlaylist;
             if (active is null)
             {
-                StatusMessage = "Sin EPG — configúrala en Ajustes.";
+                StatusMessage = "Sin EPG — configúrala en «Mis listas».";
                 return;
             }
 
@@ -218,7 +218,7 @@ public sealed partial class GuideViewModel : ObservableObject
         _totalChannels = 0;
         if (guide is null)
         {
-            StatusMessage = "Sin EPG — configúrala en Ajustes.";
+            StatusMessage = "Sin EPG — configúrala en «Mis listas».";
             return;
         }
 

@@ -4,7 +4,9 @@ using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Errors;
 using AmiIptvPlayer.Domain.Models;
+using AmiIptvPlayer.Domain.Results;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -311,7 +313,8 @@ public sealed class AddPlaylistViewModelTests
         await _cacheStore.Received(1).DeleteAsync(SecondUri, Arg.Any<CancellationToken>());
     }
 
-    // Pauta 69: editar una lista conserva su configuración de EPG.
+    // Pauta 72: el formulario de edición nace con la configuración de
+    // EPG guardada de la lista y guardar sin tocarla la conserva.
     [Fact]
     public async Task Should_KeepEpgConfiguration_When_PlaylistIsEdited()
     {
@@ -322,6 +325,12 @@ public sealed class AddPlaylistViewModelTests
         };
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([First, custom]);
         _viewModel.EditCommand.Execute(custom);
+
+        _viewModel.SelectedEpgSourceMode.Should().Be("Custom");
+        _viewModel.IsCustomEpgSource.Should().BeTrue();
+        _viewModel.IsDefaultEpgSource.Should().BeFalse();
+        _viewModel.EpgUrl.Should().Be("https://example.test/epg.xml");
+
         _viewModel.PlaylistName = "Second renombrada";
 
         await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
@@ -334,7 +343,8 @@ public sealed class AddPlaylistViewModelTests
             Arg.Any<CancellationToken>());
     }
 
-    // Pauta 69: una lista nueva nace con la EPG por defecto. (La
+    // Pautas 69 y 72: una lista nueva nace con la EPG por defecto si
+    // no se toca el picker. (La
     // navegación a Canales falla en tests, sin Shell, y queda recogida
     // en el ViewModel; el guardado ya ocurrió antes.)
     [Fact]
@@ -351,6 +361,248 @@ public sealed class AddPlaylistViewModelTests
                 && saved.EpgMode == EpgSourceMode.Default
                 && saved.EpgCustomUrl == null),
             Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 72: una lista nueva puede nacer en custom con su URL,
+    // guardada atómicamente con la lista tras validarla. (La
+    // navegación a Canales falla en tests, sin Shell; el guardado ya
+    // ocurrió antes.)
+    [Fact]
+    public async Task Should_SaveNewPlaylistWithCustomEpg_When_PlaylistIsAddedInCustomMode()
+    {
+        _viewModel.PlaylistUrl = "https://example.com/nueva.m3u";
+        _viewModel.PlaylistName = "Nueva";
+        _viewModel.SelectedEpgSourceMode = "Custom";
+        _viewModel.EpgUrl = "https://example.test/epg.xml";
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        await _playlistStore.Received(1).SaveAsync(
+            Arg.Is<SavedPlaylist>(saved =>
+                saved.Name == "Nueva"
+                && saved.EpgMode == EpgSourceMode.Custom
+                && saved.EpgCustomUrl == "https://example.test/epg.xml"),
+            Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 72: el picker solo alterna la visibilidad del campo de
+    // URL; no autoguarda la lista ni descarga nada.
+    [Fact]
+    public async Task Should_OnlyToggleUrlFieldVisibility_When_EpgSourceModeChanges()
+    {
+        _viewModel.EditCommand.Execute(Second);
+
+        _viewModel.SelectedEpgSourceMode = "Custom";
+
+        _viewModel.IsCustomEpgSource.Should().BeTrue();
+        _viewModel.IsDefaultEpgSource.Should().BeFalse();
+        await _playlistStore.DidNotReceive().SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+        await _loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
+        await _epgService.DidNotReceive().RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 72: cancelar la edición no filtra los cambios de EPG a la
+    // lista guardada y el formulario vuelve a por defecto y vacío.
+    [Fact]
+    public async Task Should_NotSaveEpgChanges_When_EditIsCancelled()
+    {
+        SavedPlaylist custom = Second with
+        {
+            EpgMode = EpgSourceMode.Custom,
+            EpgCustomUrl = "https://example.test/epg.xml",
+        };
+        _viewModel.EditCommand.Execute(custom);
+        _viewModel.SelectedEpgSourceMode = "Por defecto";
+        _viewModel.EpgUrl = "https://example.test/otra.xml";
+
+        _viewModel.CancelEditCommand.Execute(null);
+
+        _viewModel.SelectedEpgSourceMode.Should().Be("Por defecto");
+        _viewModel.IsCustomEpgSource.Should().BeFalse();
+        _viewModel.EpgUrl.Should().BeEmpty();
+        await _playlistStore.DidNotReceive().SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+
+        _viewModel.EditCommand.Execute(custom);
+        _viewModel.SelectedEpgSourceMode.Should().Be("Custom");
+        _viewModel.EpgUrl.Should().Be("https://example.test/epg.xml");
+    }
+
+    // Pautas 69 y 72: pasar de custom a por defecto conserva la URL
+    // custom guardada, aunque el campo quede oculto.
+    [Fact]
+    public async Task Should_KeepCustomUrl_When_ModeChangesFromCustomToDefaultAndSaves()
+    {
+        SavedPlaylist custom = Second with
+        {
+            EpgMode = EpgSourceMode.Custom,
+            EpgCustomUrl = "https://example.test/epg.xml",
+        };
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([First, custom]);
+        _viewModel.EditCommand.Execute(custom);
+        _viewModel.SelectedEpgSourceMode = "Por defecto";
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        await _playlistStore.Received(1).SaveAsync(
+            Arg.Is<SavedPlaylist>(saved =>
+                saved.Id == "second-id"
+                && saved.EpgMode == EpgSourceMode.Default
+                && saved.EpgCustomUrl == "https://example.test/epg.xml"),
+            Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 72: vaciar la URL custom la guarda a null (permitido, como
+    // al borrarla antes en Ajustes).
+    [Fact]
+    public async Task Should_SaveNullCustomUrl_When_CustomUrlIsCleared()
+    {
+        SavedPlaylist custom = Second with
+        {
+            EpgMode = EpgSourceMode.Custom,
+            EpgCustomUrl = "https://example.test/epg.xml",
+        };
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([First, custom]);
+        _viewModel.EditCommand.Execute(custom);
+        _viewModel.EpgUrl = "   ";
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        await _playlistStore.Received(1).SaveAsync(
+            Arg.Is<SavedPlaylist>(saved =>
+                saved.Id == "second-id"
+                && saved.EpgMode == EpgSourceMode.Custom
+                && saved.EpgCustomUrl == null),
+            Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 72: una URL custom no http/https se rechaza en español
+    // antes de descargar la lista, sin guardar nada.
+    [Fact]
+    public async Task Should_ShowSpanishErrorAndNotSaveOrDownload_When_CustomEpgUrlIsInvalid()
+    {
+        _viewModel.EditCommand.Execute(Second);
+        _viewModel.SelectedEpgSourceMode = "Custom";
+        _viewModel.EpgUrl = "ftp://example.test/epg.xml";
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        _viewModel.StatusMessage.Should().Be(EpgErrors.InvalidUrl.Message);
+        _viewModel.IsBusy.Should().BeFalse();
+        await _loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
+        await _playlistStore.DidNotReceive().SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 72: en por defecto una URL custom legacy guardada se
+    // conserva sin validar, aunque ya no sea una URL válida.
+    [Fact]
+    public async Task Should_KeepLegacyCustomUrlWithoutValidating_When_ModeIsDefault()
+    {
+        SavedPlaylist legacy = Second with
+        {
+            EpgMode = EpgSourceMode.Default,
+            EpgCustomUrl = "legacy-sin-esquema",
+        };
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([First, legacy]);
+        _viewModel.EditCommand.Execute(legacy);
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        await _playlistStore.Received(1).SaveAsync(
+            Arg.Is<SavedPlaylist>(saved =>
+                saved.Id == "second-id"
+                && saved.EpgMode == EpgSourceMode.Default
+                && saved.EpgCustomUrl == "legacy-sin-esquema"),
+            Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 72: aviso en el formulario si en por defecto la URL de la
+    // lista no deriva la guía Xtream; con datos Xtream o en custom no
+    // sale.
+    [Fact]
+    public void Should_ShowDefaultUnavailableWarning_When_PlaylistUrlIsNotXtream()
+    {
+        _viewModel.PlaylistUrl = "https://example.com/lista.m3u";
+        _viewModel.ShowEpgDefaultUnavailableWarning.Should().BeTrue();
+
+        _viewModel.PlaylistUrl = "http://servidor.example.test:8080/get.php?username=usuario&password=clave";
+        _viewModel.ShowEpgDefaultUnavailableWarning.Should().BeFalse();
+
+        _viewModel.PlaylistUrl = "https://example.com/lista.m3u";
+        _viewModel.SelectedEpgSourceMode = "Custom";
+        _viewModel.ShowEpgDefaultUnavailableWarning.Should().BeFalse();
+    }
+
+    // Pauta 72: editar la lista activa cambiando su EPG recarga su
+    // contenido (ReloadAsync) y el enriquecimiento resuelve la fuente
+    // nueva; sin ScheduleEpgRefresh desde el formulario.
+    [Fact]
+    public async Task Should_ReloadWithNewEpgConfiguration_When_EditingTheActivePlaylist()
+    {
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>())
+            .Returns((EpgGuide?)null);
+        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<EpgGuide>(EpgErrors.NotConfigured));
+        await _channelsViewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await _channelsViewModel.WhenEpgEnrichedAsync();
+        _epgService.ClearReceivedCalls();
+
+        SavedPlaylist updated = First with
+        {
+            EpgMode = EpgSourceMode.Custom,
+            EpgCustomUrl = "https://example.test/epg.xml",
+        };
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(updated);
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([updated, Second]);
+        _viewModel.EditCommand.Execute(First);
+        _viewModel.SelectedEpgSourceMode = "Custom";
+        _viewModel.EpgUrl = "https://example.test/epg.xml";
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+        await _channelsViewModel.WhenEpgEnrichedAsync();
+
+        await _playlistStore.Received(1).SaveAsync(
+            Arg.Is<SavedPlaylist>(saved =>
+                saved.Id == "first-id"
+                && saved.EpgMode == EpgSourceMode.Custom
+                && saved.EpgCustomUrl == "https://example.test/epg.xml"),
+            Arg.Any<CancellationToken>());
+        await _epgService.Received().GetCachedGuideAsync(
+            Arg.Is<SavedPlaylist>(playlist =>
+                playlist.Id == "first-id"
+                && playlist.EpgMode == EpgSourceMode.Custom
+                && playlist.EpgCustomUrl == "https://example.test/epg.xml"),
+            Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 72: editar la EPG de una lista que no es la activa no
+    // recarga los canales ni descarga ni refresca ninguna guía.
+    [Fact]
+    public async Task Should_NotReloadOrRefreshEpg_When_EditingANonActivePlaylist()
+    {
+        _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>())
+            .Returns((EpgGuide?)null);
+        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<EpgGuide>(EpgErrors.NotConfigured));
+        await _channelsViewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await _channelsViewModel.WhenEpgEnrichedAsync();
+        _epgService.ClearReceivedCalls();
+        _viewModel.EditCommand.Execute(Second);
+        _viewModel.SelectedEpgSourceMode = "Custom";
+        _viewModel.EpgUrl = "https://example.test/epg.xml";
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        await _playlistStore.Received(1).SaveAsync(
+            Arg.Is<SavedPlaylist>(saved =>
+                saved.Id == "second-id"
+                && saved.EpgMode == EpgSourceMode.Custom
+                && saved.EpgCustomUrl == "https://example.test/epg.xml"),
+            Arg.Any<CancellationToken>());
+        // Descargas: carga inicial y validación de la edición, sin recarga.
+        await _loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
+        await _epgService.DidNotReceive().GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+        await _epgService.DidNotReceive().RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+        _channelsViewModel.VisibleChannels.Should().ContainSingle().Which.Title.Should().Be("First One");
     }
 
     // Pauta 69: borrar una lista borra también su guía EPG y su

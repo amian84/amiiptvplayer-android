@@ -4,7 +4,6 @@ using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
-using AmiIptvPlayer.Domain.Errors;
 using AmiIptvPlayer.Domain.Models;
 using AmiIptvPlayer.Domain.Results;
 using AwesomeAssertions;
@@ -401,11 +400,12 @@ public sealed class SettingsViewModelTests
         viewModel.StatusMessage.Should().Contain("https://github.com/amian84/amiiptvplayer-android");
     }
 
-    // Pautas 60 y 69: la sección de EPG edita la de la lista activa
-    // (se ve su nombre); por defecto viene «Por defecto», sin campo de
-    // URL, y con una lista sin datos Xtream se indica en español.
+    // Pauta 72: en Ajustes ya no se edita la configuración de EPG
+    // (vive en «Mis listas»); la sección muestra la lista activa, el
+    // estado de su guía y avisa en español si su fuente por defecto
+    // no está disponible, apuntando a «Mis listas».
     [Fact]
-    public async Task Should_SelectDefaultEpgSource_When_SettingsAreLoaded()
+    public async Task Should_ShowActivePlaylistAndWarning_When_SettingsAreLoaded()
     {
         SettingsViewModel viewModel = CreateViewModel();
 
@@ -413,11 +413,9 @@ public sealed class SettingsViewModelTests
 
         viewModel.HasActivePlaylist.Should().BeTrue();
         viewModel.EpgPlaylistName.Should().Be("Lista activa: Test");
-        viewModel.SelectedEpgSourceMode.Should().Be("Por defecto");
-        viewModel.IsDefaultEpgSource.Should().BeTrue();
-        viewModel.IsCustomEpgSource.Should().BeFalse();
         viewModel.EpgStatusMessage.Should().Contain("EPG por defecto no disponible");
         viewModel.EpgStatusMessage.Should().Contain("no trae usuario y contraseña de Xtream");
+        viewModel.EpgStatusMessage.Should().Contain("«Mis listas»");
         viewModel.EpgLastUpdated.Should().Be("EPG no cargada.");
     }
 
@@ -435,12 +433,13 @@ public sealed class SettingsViewModelTests
 
         await viewModel.LoadCommand.ExecuteAsync(null);
 
-        viewModel.IsDefaultEpgSource.Should().BeTrue();
         viewModel.EpgStatusMessage.Should().BeNull();
     }
 
+    // Pauta 72: con la activa en custom con URL (configurada en
+    // «Mis listas») no hay aviso de disponibilidad en Ajustes.
     [Fact]
-    public async Task Should_ShowEpgUrlField_When_ActivePlaylistModeIsCustom()
+    public async Task Should_NotWarnAboutEpg_When_ActivePlaylistModeIsCustomWithUrl()
     {
         SettingsViewModel viewModel = CreateViewModel();
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(
@@ -448,61 +447,27 @@ public sealed class SettingsViewModelTests
 
         await viewModel.LoadCommand.ExecuteAsync(null);
 
-        viewModel.SelectedEpgSourceMode.Should().Be("Custom");
-        viewModel.IsCustomEpgSource.Should().BeTrue();
-        viewModel.IsDefaultEpgSource.Should().BeFalse();
-        viewModel.EpgUrl.Should().Be("https://example.test/epg.xml");
+        viewModel.EpgPlaylistName.Should().Be("Lista activa: Test");
+        viewModel.EpgStatusMessage.Should().BeNull();
     }
 
+    // Pauta 72: con la activa en custom sin URL, Ajustes avisa y
+    // apunta a «Mis listas» para escribirla editando la lista.
     [Fact]
-    public async Task Should_SaveModeAndReloadGuide_When_ModeChangesToCustom()
-    {
-        SettingsViewModel viewModel = CreateViewModel();
-        var guide = new EpgGuide(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
-        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(Result.Success<EpgGuide>(guide));
-        await viewModel.LoadCommand.ExecuteAsync(null);
-
-        viewModel.SelectedEpgSourceMode = "Custom";
-        await viewModel.WhenEpgSourceModeChangedAsync();
-
-        viewModel.IsCustomEpgSource.Should().BeTrue();
-        await _playlistStore.Received(1).SaveAsync(
-            Arg.Is<SavedPlaylist>(playlist => playlist.Id == Saved.Id && playlist.EpgMode == EpgSourceMode.Custom),
-            Arg.Any<CancellationToken>());
-        await _epgService.Received(1).RefreshAsync(
-            Arg.Is<SavedPlaylist>(playlist => playlist.EpgMode == EpgSourceMode.Custom),
-            Arg.Any<CancellationToken>());
-        viewModel.EpgStatusMessage.Should().Be("EPG actualizada.");
-        viewModel.IsBusy.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task Should_WarnInSpanish_When_ModeChangesToDefaultWithoutXtreamPlaylist()
+    public async Task Should_WarnAboutMissingCustomUrl_When_ActivePlaylistModeIsCustomWithoutUrl()
     {
         SettingsViewModel viewModel = CreateViewModel();
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(
-            Saved with { EpgMode = EpgSourceMode.Custom, EpgCustomUrl = "https://example.test/epg.xml" });
-        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Failure<EpgGuide>(new DomainError(
-                "epg.default_not_available",
-                "EPG por defecto no disponible: la lista activa no trae usuario y contraseña de Xtream o no hay lista activa. Usa EPG custom.")));
+            Saved with { EpgMode = EpgSourceMode.Custom, EpgCustomUrl = null });
+
         await viewModel.LoadCommand.ExecuteAsync(null);
 
-        viewModel.SelectedEpgSourceMode = "Por defecto";
-        await viewModel.WhenEpgSourceModeChangedAsync();
-
-        viewModel.IsDefaultEpgSource.Should().BeTrue();
-        viewModel.IsCustomEpgSource.Should().BeFalse();
-        await _playlistStore.Received(1).SaveAsync(
-            Arg.Is<SavedPlaylist>(playlist => playlist.Id == Saved.Id && playlist.EpgMode == EpgSourceMode.Default),
-            Arg.Any<CancellationToken>());
-        viewModel.EpgStatusMessage.Should().Contain("EPG por defecto no disponible");
-        viewModel.EpgStatusMessage.Should().Contain("no trae usuario y contraseña de Xtream");
-        viewModel.EpgLastUpdated.Should().Be("EPG no cargada.");
+        viewModel.EpgStatusMessage.Should().Contain("EPG custom no configurada");
+        viewModel.EpgStatusMessage.Should().Contain("«Mis listas»");
     }
 
     [Fact]
-    public async Task Should_RefreshGuide_When_RefreshIsInvokedInDefaultMode()
+    public async Task Should_RefreshGuide_When_RefreshIsInvoked()
     {
         SettingsViewModel viewModel = CreateViewModel();
         var guide = new EpgGuide(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
@@ -511,49 +476,14 @@ public sealed class SettingsViewModelTests
 
         await viewModel.RefreshEpgCommand.ExecuteAsync(null);
 
-        viewModel.IsDefaultEpgSource.Should().BeTrue();
-        await _epgService.Received(1).RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
-        viewModel.EpgStatusMessage.Should().Be("EPG actualizada.");
-    }
-
-    // Pauta 69: la URL custom se guarda en la lista activa y se
-    // refresca su guía.
-    [Fact]
-    public async Task Should_SaveUrlOnActivePlaylistAndRefreshEpg_When_SaveEpgUrlIsInvoked()
-    {
-        SettingsViewModel viewModel = CreateViewModel();
-        var guide = new EpgGuide(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
-        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(Result.Success<EpgGuide>(guide));
-        await viewModel.LoadCommand.ExecuteAsync(null);
-        viewModel.EpgUrl = "https://example.test/epg.xml";
-
-        await viewModel.SaveEpgUrlCommand.ExecuteAsync(null);
-
-        await _playlistStore.Received(1).SaveAsync(
-            Arg.Is<SavedPlaylist>(playlist =>
-                playlist.Id == Saved.Id && playlist.EpgCustomUrl == "https://example.test/epg.xml"),
-            Arg.Any<CancellationToken>());
         await _epgService.Received(1).RefreshAsync(
-            Arg.Is<SavedPlaylist>(playlist => playlist.EpgCustomUrl == "https://example.test/epg.xml"),
+            Arg.Is<SavedPlaylist>(playlist => playlist.Id == Saved.Id),
             Arg.Any<CancellationToken>());
         viewModel.EpgStatusMessage.Should().Be("EPG actualizada.");
     }
 
-    [Fact]
-    public async Task Should_ShowSpanishError_When_SaveEpgUrlIsInvalid()
-    {
-        SettingsViewModel viewModel = CreateViewModel();
-        await viewModel.LoadCommand.ExecuteAsync(null);
-        viewModel.EpgUrl = "not-a-url";
-
-        await viewModel.SaveEpgUrlCommand.ExecuteAsync(null);
-
-        viewModel.EpgStatusMessage.Should().Be("La URL de la EPG no es una URL válida.");
-        await _playlistStore.DidNotReceive().SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
-    }
-
-    // Pauta 69: sin lista activa la sección de EPG lo dice y no guarda
-    // nada en ninguna lista.
+    // Pautas 69 y 72: sin lista activa la sección de EPG lo dice, el
+    // refresco no descarga nada y no se guarda ninguna configuración.
     [Fact]
     public async Task Should_ShowNoActivePlaylist_When_ThereIsNoActivePlaylist()
     {
@@ -567,10 +497,11 @@ public sealed class SettingsViewModelTests
         viewModel.EpgPlaylistName.Should().Be("Sin lista activa");
         viewModel.EpgStatusMessage.Should().Contain("no hay lista activa");
 
-        viewModel.EpgUrl = "https://example.test/epg.xml";
-        await viewModel.SaveEpgUrlCommand.ExecuteAsync(null);
+        await viewModel.RefreshEpgCommand.ExecuteAsync(null);
 
         viewModel.EpgStatusMessage.Should().Contain("no hay lista activa");
+        viewModel.EpgLastUpdated.Should().Be("EPG no cargada.");
+        await _epgService.DidNotReceive().RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
         await _playlistStore.DidNotReceive().SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
     }
 
@@ -700,30 +631,6 @@ public sealed class SettingsViewModelTests
 
         await _appSettingsStore.Received(1).SaveTmdbApiKeyAsync(null, Arg.Any<CancellationToken>());
         viewModel.TmdbStatusMessage.Should().Be("Clave de TMDB borrada.");
-    }
-
-    [Fact]
-    public async Task Should_ShowSpinner_When_EpgUrlIsSaved()
-    {
-        SettingsViewModel viewModel = CreateViewModel();
-        var guide = new EpgGuide(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
-        // La descarga de la guía se retiene hasta que el test la
-        // libera, para que la comprobación del spinner no dependa de
-        // una carrera.
-        var refreshTcs = new TaskCompletionSource<Result<EpgGuide>>();
-        _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(refreshTcs.Task);
-        await viewModel.LoadCommand.ExecuteAsync(null);
-        viewModel.EpgUrl = "https://example.test/epg.xml";
-
-        Task saving = viewModel.SaveEpgUrlCommand.ExecuteAsync(null);
-
-        // Guardar la URL y cargar la guía es trabajo pesado: el spinner
-        // está activo durante la descarga y se baja al terminar.
-        viewModel.IsBusy.Should().BeTrue();
-        refreshTcs.SetResult(Result.Success<EpgGuide>(guide));
-        await saving;
-        viewModel.IsBusy.Should().BeFalse();
-        viewModel.EpgStatusMessage.Should().Be("EPG actualizada.");
     }
 
     [Fact]

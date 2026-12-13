@@ -10,4 +10,5 @@ public sealed record EpgMatchFile(
     string PlaylistId,
     DateTimeOffset EpgLoadedAt,
     List<EpgChannelMatch> Matches,
-    string? SourceHash = null);
+    string? SourceHash = null,
+    string? ChannelIdsHash = null);
