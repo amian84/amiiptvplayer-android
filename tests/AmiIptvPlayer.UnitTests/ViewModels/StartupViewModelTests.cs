@@ -21,7 +21,12 @@ public sealed class StartupViewModelTests
 {
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
     private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
-    private static readonly DateTimeOffset GuideLoadedAt = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+    // «Ahora» del FakeTimeProvider inyectado en ChannelsViewModel: la
+    // guía en caché se fecha respecto a él, no a la fecha de
+    // ejecución, para que el test no caduque con el calendario.
+    private static readonly DateTimeOffset Now = new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
+
+    private static readonly DateTimeOffset GuideLoadedAt = Now.AddHours(-1);
 
     private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
     private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
@@ -42,8 +47,9 @@ public sealed class StartupViewModelTests
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
         _favouriteStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
         _appSettingsStore.GetResetFiltersOnTabChangeAsync(Arg.Any<CancellationToken>()).Returns(true);
-        // Intervalo amplio para que la guía en caché no se refresque en
-        // el arranque y el test no dependa de la fecha de ejecución.
+        // Intervalo amplio y reloj falso fijo: la guía en caché no se
+        // refresca en el arranque y el test no depende de la fecha de
+        // ejecución.
         _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>()).Returns(8760);
         _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
         _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
@@ -60,7 +66,7 @@ public sealed class StartupViewModelTests
             NullLogger<ChannelsViewModel>.Instance,
             _epgService,
             _epgMatchStore,
-            TimeProvider.System,
+            new FakeTimeProvider(Now),
             _epgDiagnosticsStore,
             _variantPicker,
             playbackCoordinator,
@@ -203,5 +209,42 @@ public sealed class StartupViewModelTests
         viewModel.ContinueCommand.Execute(null);
 
         completed.Should().BeFalse();
+    }
+
+    // Doble toque en «Continuar»: LoadCompleted se lanza una sola vez.
+    [Fact]
+    public async Task Should_RaiseLoadCompletedOnce_When_ContinueIsPressedTwice()
+    {
+        StartupViewModel viewModel = CreateViewModel();
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns((SavedPlaylist?)null);
+        int completions = 0;
+        viewModel.LoadCompleted += (_, _) => completions++;
+        await viewModel.StartAsync(TestContext.Current.CancellationToken);
+
+        viewModel.ContinueCommand.Execute(null);
+        viewModel.ContinueCommand.Execute(null);
+
+        completions.Should().Be(1);
+    }
+
+    // Arranque cancelado: el spinner se baja y se puede reintentar.
+    [Fact]
+    public async Task Should_ResetBusyAndAllowRetry_When_StartIsCancelled()
+    {
+        StartupViewModel viewModel = CreateViewModel();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await viewModel.StartAsync(cancellation.Token);
+
+        viewModel.IsBusy.Should().BeFalse();
+        viewModel.HasError.Should().BeFalse();
+
+        bool completed = false;
+        viewModel.LoadCompleted += (_, _) => completed = true;
+        await viewModel.StartAsync(TestContext.Current.CancellationToken);
+
+        completed.Should().BeTrue();
+        viewModel.IsBusy.Should().BeFalse();
     }
 }

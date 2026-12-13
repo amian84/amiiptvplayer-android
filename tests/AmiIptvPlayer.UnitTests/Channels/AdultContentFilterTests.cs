@@ -26,7 +26,7 @@ public sealed class AdultContentFilterTests
     private static readonly Uri EpisodeUri = new("https://example.test/show-s1e1.m3u8");
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
 
-    private static readonly PlaylistCatalog SampleParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null),
+    private static PlaylistCatalog SampleParsed() => TestCatalog.Catalog(TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null),
             TestCatalog.Entry(2, "Peli Adulta", AdultMovieUri, null, "CINE PELÍCULAS XXX", AmiIptvParser.ContentKind.Movie, null, null),
             TestCatalog.Entry(3, "Zorro", MovieUri, null, "Cine", AmiIptvParser.ContentKind.Movie, null, null),
             TestCatalog.Entry(4, "Show Adulto S01E01", AdultEpisodeUri, null, "SERIES XXX", AmiIptvParser.ContentKind.Episode, null, null),
@@ -46,7 +46,7 @@ public sealed class AdultContentFilterTests
     private ChannelsViewModel CreateChannelsViewModel(bool hideAdultContent)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed());
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
@@ -68,7 +68,7 @@ public sealed class AdultContentFilterTests
             NullLogger<ChannelsViewModel>.Instance,
             _epgService,
             _epgMatchStore,
-            TimeProvider.System,
+            new FixedTimeProvider(),
             _epgDiagnosticsStore,
             _variantPicker,
             playbackCoordinator,
@@ -156,5 +156,13 @@ public sealed class AdultContentFilterTests
         series.FilteredSeriesGroups.Select(group => group.Title).Should().NotContain("Show Adulto");
         series.FilteredSeriesGroups.Select(group => group.Title).Should().Contain("Show Normal");
         series.SeriesGroupNames.Should().NotContain("SERIES XXX");
+    }
+
+    private sealed class FixedTimeProvider : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() =>
+            new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
+
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
     }
 }

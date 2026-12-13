@@ -12,6 +12,12 @@ namespace AmiIptvPlayer.App.Platforms.Android;
     ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
 public sealed class MainActivity : MauiAppCompatActivity
 {
+    // Flags de SystemUiFlags que pone la pantalla completa en Android
+    // anterior a 30: al salir solo se quitan estos, sin pisar cualquier
+    // otro flag que la app hubiera puesto.
+    private const SystemUiFlags PlayerSystemUiFlags =
+        SystemUiFlags.Fullscreen | SystemUiFlags.HideNavigation | SystemUiFlags.ImmersiveSticky;
+
     // El reproductor siempre se ve a pantalla completa en horizontal.
     public void SetPlayerFullscreen(bool fullscreen)
     {
@@ -30,9 +36,9 @@ public sealed class MainActivity : MauiAppCompatActivity
                     controller.Hide(WindowInsets.Type.StatusBars() | WindowInsets.Type.NavigationBars());
                 }
             }
-            else
+            else if (Window?.DecorView is { } decorView)
             {
-                Window?.DecorView.SystemUiFlags = SystemUiFlags.Fullscreen | SystemUiFlags.HideNavigation | SystemUiFlags.ImmersiveSticky;
+                decorView.SystemUiFlags |= PlayerSystemUiFlags;
             }
         }
         else
@@ -48,9 +54,11 @@ public sealed class MainActivity : MauiAppCompatActivity
                     controller.Show(WindowInsets.Type.StatusBars() | WindowInsets.Type.NavigationBars());
                 }
             }
-            else
+            else if (Window?.DecorView is { } decorView)
             {
-                Window?.DecorView.SystemUiFlags = SystemUiFlags.Visible;
+                // Solo se quitan los flags de la pantalla completa: el
+                // resto de SystemUiFlags queda como estaba.
+                decorView.SystemUiFlags &= ~PlayerSystemUiFlags;
             }
         }
     }

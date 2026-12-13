@@ -111,6 +111,28 @@ public sealed class PlayerErrorClearingTests
         _player.HasError.Should().BeFalse();
     }
 
+    // Limpiar también invalida el temporizador anterior: si su callback
+    // ya estaba en vuelo y llega un error nuevo, el callback viejo no
+    // debe limpiar el nuevo ni disponer su temporizador.
+    [Fact]
+    public void Should_KeepNewError_When_ClearedErrorTimerFiresAfterNewFailure()
+    {
+        _player.ReportPlaybackFailure("First failure.");
+        ManualTimeProvider.ManualTimer firstTimer = _timeProvider.LatestTimer;
+        _player.ClearError();
+        _player.ReportPlaybackFailure("Second failure.");
+
+        firstTimer.Fire();
+
+        _player.ErrorMessage.Should().Be(PlayerViewModel.PlaybackErrorMessage);
+        _player.HasError.Should().BeTrue();
+
+        _timeProvider.FireLatestTimer();
+
+        _player.ErrorMessage.Should().BeNull();
+        _player.HasError.Should().BeFalse();
+    }
+
     [Fact]
     public async Task Should_ClearSpanishError_When_NewChannelPlaysAfterFailure()
     {

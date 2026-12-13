@@ -28,11 +28,12 @@ public static class InfrastructureExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(TimeProvider.System);
-        services.AddSingleton(PlaylistOptions.Default);
+        var playlistOptions = new PlaylistOptions();
+        services.AddSingleton(playlistOptions);
         services.AddHttpClient<IPlaylistLoader, PlaylistClientAdapter>()
             .AddStandardResilienceHandler(handler =>
             {
-                handler.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(PlaylistOptions.Default.DefaultTimeoutSeconds);
+                handler.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(playlistOptions.DefaultTimeoutSeconds);
             });
         // Las listas guardadas llevan su configuración de EPG (pauta
         // 69); el almacén recibe la configuración global anterior
@@ -109,7 +110,8 @@ public static class InfrastructureExtensions
                 provider.GetRequiredService<IXmlTvParser>(),
                 provider.GetRequiredService<IEpgGuideStore>(),
                 provider.GetRequiredService<ILogger<EpgService>>(),
-                provider.GetRequiredService<ILogService>()));
+                provider.GetRequiredService<ILogService>(),
+                provider.GetRequiredService<PlaylistOptions>()));
         return services;
     }
 

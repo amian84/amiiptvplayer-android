@@ -58,6 +58,7 @@ public sealed class PlaylistCacheStore : IPlaylistCacheStore
         // en el formato de la librería, con su fecha original.
         LegacyCachedPlaylist? legacy = await ReadLegacyAsync(PathForHash(hash), cancellationToken);
         string legacySinglePath = Path.Combine(_folderPath, LegacySingleFileName);
+        bool fromLegacySingle = false;
         if (legacy is null || !Matches(legacy, hash))
         {
             LegacyCachedPlaylist? single = await ReadLegacyAsync(legacySinglePath, cancellationToken);
@@ -67,11 +68,31 @@ public sealed class PlaylistCacheStore : IPlaylistCacheStore
             }
 
             legacy = single;
+            fromLegacySingle = true;
+        }
+
+        PlaylistCatalog migrated;
+        try
+        {
+            migrated = ToCatalog(legacy, options);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Forma legacy inesperada: no hay copia aprovechable y
+            // toca descargar; nunca se lanza (contrato del almacén).
+            _ = ex;
+            return null;
+        }
+
+        bool saved = await SaveCoreAsync(sourceUrl, migrated, cancellationToken);
+        if (saved && fromLegacySingle)
+        {
+            // La copia única antigua se borra solo tras guardar la
+            // migrada: si guardar falla, la antigua sigue ahí para
+            // el próximo arranque y no hay que redescargar (HTTP 429).
             DeleteQuietly(legacySinglePath);
         }
 
-        PlaylistCatalog migrated = ToCatalog(legacy, options);
-        await SaveAsync(sourceUrl, migrated, cancellationToken);
         return migrated;
     }
 
@@ -79,6 +100,11 @@ public sealed class PlaylistCacheStore : IPlaylistCacheStore
     {
         ArgumentNullException.ThrowIfNull(sourceUrl);
         ArgumentNullException.ThrowIfNull(catalog);
+        await SaveCoreAsync(sourceUrl, catalog, cancellationToken);
+    }
+
+    private async Task<bool> SaveCoreAsync(Uri sourceUrl, PlaylistCatalog catalog, CancellationToken cancellationToken)
+    {
         string hash = SourceUrlHash.Compute(sourceUrl);
         try
         {
@@ -102,10 +128,12 @@ public sealed class PlaylistCacheStore : IPlaylistCacheStore
                 MetadataPathForHash(hash),
                 JsonSerializer.SerializeToUtf8Bytes(metadata, LegacyOptions),
                 cancellationToken);
+            return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _ = ex;
+            return false;
         }
     }
 
@@ -170,8 +198,11 @@ public sealed class PlaylistCacheStore : IPlaylistCacheStore
         {
             return await PlaylistLoader.LoadJsonFileAsync(path, options, cancellationToken);
         }
-        catch (Exception ex) when (ex is PlaylistFormatException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // Fichero ilegible (formato antiguo, JSON corrupto, forma
+            // inesperada): no hay copia y lo trata la migración o la
+            // descarga. La cancelación sí se propaga.
             _ = ex;
             return null;
         }
@@ -212,11 +243,16 @@ public sealed class PlaylistCacheStore : IPlaylistCacheStore
             LegacyCachedPlaylist? legacy = await Task.Run(
                 () => JsonSerializer.Deserialize<LegacyCachedPlaylist>(json, LegacyOptions),
                 cancellationToken);
-            return legacy is { Playlist.Channels: not null } && SourceUrlHash.IsFileNameSafe(legacy.SourceUrlHash)
+            return legacy is { Playlist.Channels: not null }
+                && SourceUrlHash.IsFileNameSafe(legacy.SourceUrlHash)
+                && legacy.Playlist.Channels.All(channel =>
+                    channel is not null
+                    && channel.Title is not null
+                    && channel.StreamUrl is not null)
                 ? legacy
                 : null;
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _ = ex;
             return null;
@@ -225,6 +261,8 @@ public sealed class PlaylistCacheStore : IPlaylistCacheStore
 
     private static PlaylistCatalog ToCatalog(LegacyCachedPlaylist legacy, PlaylistCatalogOptions options)
     {
+        // ReadLegacyAsync ya validó la forma (Playlist y Channels no
+        // nulos, canales con título y URL); el compilador no lo ve.
         var entries = legacy.Playlist!.Channels!
             .Select(channel => new PlaylistEntry(
                 channel.Number,

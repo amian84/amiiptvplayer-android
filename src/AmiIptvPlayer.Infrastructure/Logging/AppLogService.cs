@@ -10,7 +10,8 @@ namespace AmiIptvPlayer.Infrastructure.Logging;
 // Rotación simple: si el fichero supera MaxFileSizeBytes (1 MB), se
 // conserva solo la segunda mitad (las líneas más recientes) antes de
 // añadir la nueva. Nunca lanza: cualquier fallo de E/S se traga en
-// silencio. Seguridad: toda URL (http/https) se redacta como [url]
+// silencio. Seguridad: toda URL (http/https/rtsp) se redacta como [url] y
+// las credenciales sueltas en query (username=/password=) también
 // antes de escribir, porque las URLs de las listas pueden llevar
 // credenciales y nunca deben quedar en el fichero.
 public sealed class AppLogService : ILogService
@@ -19,10 +20,17 @@ public sealed class AppLogService : ILogService
 
     // Una URL con credenciales («https://usuario:clave@host/lista.m3u»)
     // se redacta entera: el patrón empieza en el esquema y llega hasta
-    // el primer espacio o carácter de cierre.
+    // el primer espacio o carácter de cierre. Sin distinguir
+    // mayúsculas (HTTPS://...) y también rtsp://, frecuente en IPTV.
     private static readonly Regex UrlPattern = new(
-        @"https?://[^\s""'<>]+",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        @"(?:https?|rtsp)://[^\s""'<>]+",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    // Credenciales sueltas sin esquema («xmltv.php?username=u&password=p»):
+    // se redacta el valor, conservando el nombre del parámetro.
+    private static readonly Regex CredentialPattern = new(
+        @"(?<name>username|password|passwd|pwd|token|api[_-]?key)=[^&\s""'<>]+",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     private readonly object _gate = new();
     private readonly string _filePath;
@@ -110,23 +118,26 @@ public sealed class AppLogService : ILogService
     private string FormatLine(string level, string tag, string message, Exception? exception)
     {
         string timestamp = _timeProvider.GetLocalNow().ToString("yyyy-MM-dd HH:mm:ss.fff zzz", CultureInfo.InvariantCulture);
+        string safeTag = RedactUrls(SingleLine(tag ?? string.Empty));
         string text = RedactUrls(SingleLine(message));
-        if (exception is not null)
+        for (Exception? current = exception; current is not null; current = current.InnerException)
         {
-            text += " | " + exception.GetType().Name + ": " + RedactUrls(SingleLine(exception.Message));
-            if (!string.IsNullOrWhiteSpace(exception.StackTrace))
-            {
-                text += " | Stack: " + RedactUrls(SingleLine(exception.StackTrace));
-            }
+            text += " | " + current.GetType().Name + ": " + RedactUrls(SingleLine(current.Message));
         }
 
-        return $"{timestamp} [{level}] [{tag}] {text}";
+        if (exception is not null && !string.IsNullOrWhiteSpace(exception.StackTrace))
+        {
+            text += " | Stack: " + RedactUrls(SingleLine(exception.StackTrace));
+        }
+
+        return $"{timestamp} [{level}] [{safeTag}] {text}";
     }
 
     private static string SingleLine(string value) =>
         value.Replace('\r', ' ').Replace('\n', ' ');
 
-    private static string RedactUrls(string value) => UrlPattern.Replace(value, "[url]");
+    private static string RedactUrls(string value) =>
+        CredentialPattern.Replace(UrlPattern.Replace(value, "[url]"), "${name}=[redacted]");
 
     // Si el fichero supera el máximo, se conserva solo la segunda mitad
     // (las líneas más recientes), desde el primer salto de línea

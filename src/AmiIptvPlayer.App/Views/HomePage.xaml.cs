@@ -36,12 +36,13 @@ public sealed partial class HomePage : ContentPage
 
     // El stream en línea no se pudo cargar o decodificar: mismo mensaje
     // en español que en el reproductor a pantalla completa y el error
-    // apuntado en «Notificaciones» (pauta 73). El detalle técnico solo
-    // va a logs.
+    // apuntado en «Notificaciones» (pauta 73). El detalle crudo del
+    // evento no va a ILogger: puede traer la URL del stream con
+    // credenciales y ese sink no redacta; solo se registra el fallo.
     private void OnInlineMediaFailed(object? sender, ExoPlayerMediaFailedEventArgs e)
     {
         _viewModel.ReportInlinePlaybackFailure();
-        LogInlinePlaybackFailed(e.ErrorMessage ?? "Unknown playback failure.");
+        LogInlinePlaybackFailed();
     }
 
     // El stream en línea abrió bien: se limpia cualquier error anterior
@@ -127,6 +128,6 @@ public sealed partial class HomePage : ContentPage
         }
     }
 
-    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Inline playback failed: {Reason}")]
-    private partial void LogInlinePlaybackFailed(string reason);
+    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Inline playback failed.")]
+    private partial void LogInlinePlaybackFailed();
 }

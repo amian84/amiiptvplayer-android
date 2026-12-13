@@ -233,7 +233,9 @@ public sealed partial class PlayerPage : ContentPage
         {
             IReadOnlyList<Page>? stack = Shell.Current?.Navigation?.NavigationStack;
             return PlayerViewModel.OriginRouteFromPageTypeNames(
-                stack?.Select(static page => page?.GetType().Name).ToList());
+                stack?
+                    .Select(static page => page?.GetType().Name)
+                    .ToList());
         }
         catch (Exception ex)
         {

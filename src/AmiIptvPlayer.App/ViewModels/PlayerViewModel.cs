@@ -33,7 +33,12 @@ public sealed partial class PlayerViewModel : ObservableObject
 
     // Temporizador del borrado automático del error y secuencia del
     // error que lo armó: si llega otro error mientras tanto, el
-    // temporizador viejo no debe borrar el nuevo.
+    // temporizador viejo no debe borrar el nuevo. El callback corre en
+    // un hilo del pool y SetError/ClearError en el de UI, así que los
+    // tres comparten lock: sin él, un error nuevo podía entrar entre la
+    // comprobación de secuencia del callback viejo y su borrado, y el
+    // callback disponía el temporizador nuevo y limpiaba el error nuevo.
+    private readonly object _errorTimerLock = new();
     private ITimer? _errorTimer;
     private int _errorSequence;
 
@@ -186,7 +191,9 @@ public sealed partial class PlayerViewModel : ObservableObject
             title is null
                 ? "No se pudo reproducir el canal."
                 : $"No se pudo reproducir el canal «{title}».");
-        LogPlaybackFailed(errorDetail ?? "Unknown playback failure.");
+        // A ILogger solo va el texto fijo: el detalle crudo puede traer
+        // la URL del stream con credenciales y ese sink no redacta.
+        LogPlaybackFailed();
         // El detalle técnico lo escribe el servicio de logs: las URLs
         // que pueda traer se redactan allí antes de escribir.
         _logService.LogError("Reproducción", $"Fallo de reproducción: {errorDetail ?? "sin detalle"}.");
@@ -206,9 +213,16 @@ public sealed partial class PlayerViewModel : ObservableObject
     // próxima vez que se abra el reproductor.
     public void ClearError()
     {
-        _errorTimer?.Dispose();
-        _errorTimer = null;
-        ErrorMessage = null;
+        lock (_errorTimerLock)
+        {
+            // La secuencia también avanza al limpiar: un callback ya en
+            // vuelo del temporizador dispuesto no debe limpiar un error
+            // posterior.
+            _errorSequence++;
+            _errorTimer?.Dispose();
+            _errorTimer = null;
+            ErrorMessage = null;
+        }
     }
 
     // Muestra el error y arma su borrado automático al cabo de
@@ -216,23 +230,30 @@ public sealed partial class PlayerViewModel : ObservableObject
     // mensaje visible siempre tiene sus 8 segundos completos.
     private void SetError(string message)
     {
-        ErrorMessage = message;
-        int sequence = Interlocked.Increment(ref _errorSequence);
-        _errorTimer?.Dispose();
-        _errorTimer = _timeProvider.CreateTimer(OnErrorExpired, sequence, ErrorDisplayDuration, Timeout.InfiniteTimeSpan);
+        lock (_errorTimerLock)
+        {
+            ErrorMessage = message;
+            int sequence = ++_errorSequence;
+            _errorTimer?.Dispose();
+            _errorTimer = _timeProvider.CreateTimer(OnErrorExpired, sequence, ErrorDisplayDuration, Timeout.InfiniteTimeSpan);
+        }
     }
 
     // El temporizador de borrado automático ha vencido: solo limpia el
     // error que lo armó; si mientras tanto llegó otro error, ese tiene
     // su propio temporizador. Corre en un hilo del pool: el binding de
-    // MAUI lleva el cambio de propiedad al hilo de UI.
+    // MAUI lleva el cambio de propiedad al hilo de UI. La comprobación
+    // y el borrado van bajo el mismo lock que SetError/ClearError.
     private void OnErrorExpired(object? state)
     {
-        if (state is int sequence && sequence == _errorSequence)
+        lock (_errorTimerLock)
         {
-            _errorTimer?.Dispose();
-            _errorTimer = null;
-            ErrorMessage = null;
+            if (state is int sequence && sequence == _errorSequence)
+            {
+                _errorTimer?.Dispose();
+                _errorTimer = null;
+                ErrorMessage = null;
+            }
         }
     }
 
@@ -346,6 +367,6 @@ public sealed partial class PlayerViewModel : ObservableObject
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to play the selected channel.")]
     private partial void LogPlayChannelFailed(Exception exception);
 
-    [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "Playback failed: {Reason}")]
-    private partial void LogPlaybackFailed(string reason);
+    [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "Playback failed.")]
+    private partial void LogPlaybackFailed();
 }

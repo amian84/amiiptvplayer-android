@@ -206,4 +206,16 @@ public sealed class SeriesListViewModelTests
         viewModel.FilteredSeriesGroups.Should().HaveCount(85);
     }
 
+    [Fact]
+    public async Task Should_ClearErrorMessage_When_RefilterSucceeds()
+    {
+        SeriesListViewModel viewModel = CreateViewModel();
+        await viewModel.EnterAsync(TestContext.Current.CancellationToken);
+        viewModel.ErrorMessage = "Error anterior que ya no vale.";
+
+        await viewModel.ApplyFilterAsync(TestContext.Current.CancellationToken);
+
+        viewModel.ErrorMessage.Should().BeNull();
+        viewModel.FilteredSeriesGroups.Should().NotBeEmpty();
+    }
 }

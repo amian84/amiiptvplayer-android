@@ -20,7 +20,7 @@ public sealed class AppLogServiceTests : IDisposable
     private string LogPath => Path.Combine(_directory, "logs", "app-debug.log");
 
     private AppLogService CreateService(long maxFileSizeBytes = AppLogService.MaxFileSizeBytes) =>
-        new(LogPath, TimeProvider.System, maxFileSizeBytes);
+        new(LogPath, new FixedTimeProvider(), maxFileSizeBytes);
 
     [Fact]
     public void Should_WriteLine_When_Enabled()
@@ -158,7 +158,7 @@ public sealed class AppLogServiceTests : IDisposable
     public void Should_NotThrow_When_FileCannotBeWritten()
     {
         Directory.CreateDirectory(_directory);
-        var service = new AppLogService(_directory, TimeProvider.System);
+        var service = new AppLogService(_directory, new FixedTimeProvider());
         service.SetEnabled(true);
 
         Action act = () => service.LogInfo("Lista", "Lista cargada.");
@@ -182,5 +182,61 @@ public sealed class AppLogServiceTests : IDisposable
         AppLogService service = CreateService();
 
         (await service.ExistsAsync(TestContext.Current.CancellationToken)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Should_RedactUppercaseAndRtspUrls_When_MessageContainsThem()
+    {
+        AppLogService service = CreateService();
+        service.SetEnabled(true);
+
+        service.LogInfo("Lista", "Fallo HTTPS://usuario:clave@example.com/lista.m3u y rtsp://example.com/stream?password=secreta");
+
+        string content = File.ReadAllText(LogPath);
+        content.Should().Contain("[url]");
+        content.Should().NotContain("clave");
+        content.Should().NotContain("secreta");
+        content.Should().NotContain("example.com");
+    }
+
+    [Fact]
+    public void Should_RedactBareCredentials_When_MessageHasQueryWithoutScheme()
+    {
+        AppLogService service = CreateService();
+        service.SetEnabled(true);
+
+        service.LogWarning("EPG", "xmltv.php?username=pepe&password=secreta falló");
+
+        string content = File.ReadAllText(LogPath);
+        content.Should().Contain("username=[redacted]");
+        content.Should().Contain("password=[redacted]");
+        content.Should().NotContain("pepe");
+        content.Should().NotContain("secreta");
+    }
+
+    [Fact]
+    public void Should_SanitizeTagAndIncludeInnerException_When_LoggingError()
+    {
+        AppLogService service = CreateService();
+        service.SetEnabled(true);
+        var exception = new InvalidOperationException(
+            "externa https://example.com/a?password=secreta",
+            new IOException("interna"));
+
+        service.LogError("Etiqueta\ncon salto", "Fallo.", exception);
+
+        string content = File.ReadAllText(LogPath);
+        content.Should().Contain("[Etiqueta con salto]");
+        content.Should().Contain("InvalidOperationException");
+        content.Should().Contain("IOException: interna");
+        content.Should().NotContain("secreta");
+    }
+
+    private sealed class FixedTimeProvider : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() =>
+            new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
+
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
     }
 }

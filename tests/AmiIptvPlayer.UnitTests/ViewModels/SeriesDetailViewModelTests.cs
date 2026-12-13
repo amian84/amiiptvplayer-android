@@ -199,4 +199,30 @@ public sealed class SeriesDetailViewModelTests
     [InlineData(3, 2, "3 episodios · 2 temporadas")]
     public void Should_BuildSummary_When_CountsAreGiven(int episodeCount, int seasonCount, string expected) =>
         SeriesDetailViewModel.BuildSummary(episodeCount, seasonCount).Should().Be(expected);
+
+    [Fact]
+    public void Should_Throw_When_BuildSummaryCountsAreNegative()
+    {
+        Action negativeEpisodes = () => SeriesDetailViewModel.BuildSummary(-1, 1);
+        Action negativeSeasons = () => SeriesDetailViewModel.BuildSummary(1, -1);
+
+        negativeEpisodes.Should().Throw<ArgumentOutOfRangeException>();
+        negativeSeasons.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public async Task Should_ClearStaleError_When_LoadSeriesSucceeds()
+    {
+        ChannelsViewModel channels = await CreateChannelsViewModelAsync();
+        var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance)
+        {
+            ErrorMessage = "Error anterior que ya no vale.",
+        };
+
+        await detail.LoadSeriesAsync(channels.QuerySeriesWindow(null, null, 0, 40).Items[0].Key);
+
+        detail.ErrorMessage.Should().BeNull();
+        detail.IsBusy.Should().BeFalse();
+        detail.Title.Should().Be("Sausage Party: Foodtopia");
+    }
 }

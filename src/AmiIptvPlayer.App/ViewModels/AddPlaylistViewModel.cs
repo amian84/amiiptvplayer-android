@@ -100,7 +100,13 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
             || EpgSource.DeriveDefaultUrl(playlistUri) is null);
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNotBusy))]
     private bool _isBusy;
+
+    // Con una operación en marcha (guardar, activar, borrar) los
+    // botones se deshabilitan y los comandos se ignoran: nada de
+    // borrar o editar otra lista en paralelo contra el mismo store.
+    public bool IsNotBusy => !IsBusy;
 
     [ObservableProperty]
     private string? _statusMessage;
@@ -124,6 +130,11 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     [RelayCommand]
     private async Task LoadSavedPlaylistsAsync(CancellationToken cancellationToken)
     {
+        if (IsBusy)
+        {
+            return;
+        }
+
         // Cargar las listas deja la UI no responsiva si hay muchas:
         // el spinner se activa y se cede una vez para que se pinte.
         IsBusy = true;
@@ -164,6 +175,11 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     private void Edit(SavedPlaylist playlist)
     {
         ArgumentNullException.ThrowIfNull(playlist);
+        if (IsBusy)
+        {
+            return;
+        }
+
         EditingPlaylistId = playlist.Id;
         PlaylistUrl = playlist.Url.ToString();
         PlaylistName = playlist.Name;
@@ -180,6 +196,11 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     [RelayCommand]
     private void CancelEdit()
     {
+        if (IsBusy)
+        {
+            return;
+        }
+
         ResetForm();
         StatusMessage = null;
     }
@@ -218,7 +239,19 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveAndLoadAsync(CancellationToken cancellationToken)
     {
-        if (!Uri.TryCreate(PlaylistUrl, UriKind.Absolute, out Uri? uri))
+        if (IsBusy)
+        {
+            return;
+        }
+
+        // Pegar con espacios alrededor es lo normal: se recorta todo
+        // antes de validar y guardar, igual que ya se hacía con la
+        // URL custom de la EPG.
+        PlaylistUrl = PlaylistUrl.Trim();
+        PlaylistName = PlaylistName.Trim();
+        UserAgent = UserAgent.Trim();
+        if (!Uri.TryCreate(PlaylistUrl, UriKind.Absolute, out Uri? uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
             StatusMessage = "La URL de la lista no es válida.";
             return;
@@ -227,6 +260,12 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         if (string.IsNullOrWhiteSpace(UserAgent))
         {
             StatusMessage = "El User-Agent no puede estar vacío.";
+            return;
+        }
+
+        if (TimeoutSeconds is < 5 or > 300)
+        {
+            StatusMessage = "El timeout debe estar entre 5 y 300 segundos.";
             return;
         }
 
@@ -302,13 +341,28 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
                 await _playlistCacheStore.DeleteAsync(previous.Url, cancellationToken);
             }
 
+            // La lista ya está guardada: el formulario se limpia ya,
+            // antes de recargar o navegar, para que un fallo posterior
+            // no se reporte como «no se pudo guardar» ni reintentar
+            // cree un duplicado con Id nuevo.
             if (!editing)
             {
                 await _playlistStore.SetActiveAsync(saved.Id, cancellationToken);
                 _logService.LogInfo("Lista", $"Lista guardada y activada: {saved.Name}, {entries} entradas, EPG {EpgModeLabel(epgMode)}.");
-                await LoadSavedPlaylistsCoreAsync(cancellationToken);
-                await _channelsViewModel.ReloadAsync(cancellationToken);
-                await Shell.Current.GoToAsync("//ChannelsPage");
+                ResetForm();
+                StatusMessage = $"Lista guardada y activada: {saved.Name}.";
+                try
+                {
+                    await LoadSavedPlaylistsCoreAsync(cancellationToken);
+                    await _channelsViewModel.ReloadAsync(cancellationToken);
+                    await Shell.Current.GoToAsync("//ChannelsPage");
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    StatusMessage = $"Lista guardada y activada: {saved.Name}. No se pudo abrir Canales.";
+                    LogSaveAndLoadFailed(ex);
+                }
+
                 return;
             }
 
@@ -320,14 +374,21 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
             // la activa sigue como estaba. Sin ScheduleEpgRefresh
             // desde el formulario: ReloadAsync ya enriquece.
             _logService.LogInfo("Lista", $"Lista editada: {saved.Name}, {entries} entradas, EPG {EpgModeLabel(epgMode)}.");
-            await LoadSavedPlaylistsCoreAsync(cancellationToken);
-            if (activeBefore?.Id == saved.Id)
-            {
-                await _channelsViewModel.ReloadAsync(cancellationToken);
-            }
-
             ResetForm();
             StatusMessage = $"Lista actualizada: {saved.Name}.";
+            try
+            {
+                await LoadSavedPlaylistsCoreAsync(cancellationToken);
+                if (activeBefore?.Id == saved.Id)
+                {
+                    await _channelsViewModel.ReloadAsync(cancellationToken);
+                }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                StatusMessage = $"Lista actualizada: {saved.Name}. No se pudo recargar su contenido.";
+                LogSaveAndLoadFailed(ex);
+            }
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -344,6 +405,11 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     private async Task SetActiveAsync(SavedPlaylist playlist, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(playlist);
+        if (IsBusy)
+        {
+            return;
+        }
+
         // Activar otra lista la recarga (refresco) y la marca como
         // activa: el spinner se activa y se cede una vez para que se
         // pinte antes del trabajo pesado.
@@ -352,10 +418,21 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         {
             await Task.Yield();
             await _playlistStore.SetActiveAsync(playlist.Id, cancellationToken);
-            await LoadSavedPlaylistsCoreAsync(cancellationToken);
-            await _channelsViewModel.ReloadAsync(cancellationToken);
             StatusMessage = $"Lista activa: {playlist.Name}.";
             _logService.LogInfo("Lista", $"Lista activada: {playlist.Name}.");
+            try
+            {
+                await LoadSavedPlaylistsCoreAsync(cancellationToken);
+                await _channelsViewModel.ReloadAsync(cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                // La lista sí quedó activa; lo que falló fue recargar
+                // su contenido, y el mensaje lo dice así.
+                StatusMessage = $"Lista activa: {playlist.Name}. No se pudo recargar su contenido.";
+                LogSetActiveFailed(ex);
+                _logService.LogError("Lista", $"No se pudo recargar la lista activada: {playlist.Name}.", ex);
+            }
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -373,8 +450,17 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     private async Task DeleteAsync(SavedPlaylist playlist, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(playlist);
+        if (IsBusy)
+        {
+            return;
+        }
+
+        IsBusy = true;
         try
         {
+            await Task.Yield();
+            SavedPlaylist? activeBefore = await _playlistStore.GetActiveAsync(cancellationToken);
+            bool wasActive = activeBefore?.Id == playlist.Id;
             await _playlistStore.DeleteAsync(playlist.Id, cancellationToken);
 
             // Borrar la lista borra también su copia local (pauta 67),
@@ -398,12 +484,32 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
                 await _epgMatchStore.DeleteAsync(playlist.Id, cancellationToken);
             }
 
+            // Si se estaba editando esta lista, el formulario se
+            // limpia: guardar la resucitaría con el mismo Id.
+            if (EditingPlaylistId == playlist.Id)
+            {
+                ResetForm();
+            }
+
             await LoadSavedPlaylistsCoreAsync(cancellationToken);
+            StatusMessage = $"Lista borrada: {playlist.Name}.";
+
+            // Si era la activa, su contenido no puede seguir cargado
+            // en Canales como si nada: se recarga (sin lista activa,
+            // la app muestra ese estado).
+            if (wasActive)
+            {
+                await _channelsViewModel.ReloadAsync(cancellationToken);
+            }
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             StatusMessage = "No se pudo borrar la lista.";
             LogDeleteFailed(ex);
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 

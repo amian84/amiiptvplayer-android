@@ -25,6 +25,8 @@ public sealed partial class MoviesAllViewModel : ObservableObject
     private int _filterSequence;
     private Task _pendingFilterTask = Task.CompletedTask;
     private int _busyCount;
+    private bool _suppressGroupRefilter;
+    private bool _navigatingToDetail;
 
     public MoviesAllViewModel(ChannelsViewModel channelsViewModel, ILogger<MoviesAllViewModel> logger)
     {
@@ -72,7 +74,7 @@ public sealed partial class MoviesAllViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The movies could not be loaded.";
+            ErrorMessage = "No se pudieron cargar las películas.";
             LogLoadFailed(ex);
         }
         finally
@@ -111,6 +113,9 @@ public sealed partial class MoviesAllViewModel : ObservableObject
             _totalMovies = total;
             foreach (ChannelItemViewModel item in items)
             {
+                // Creado en segundo plano: favorito y EPG pueden haber
+                // cambiado mientras se consultaba la ventana.
+                _channelsViewModel.RefreshCreatedItemState(item);
                 VisibleMovies.Add(item);
             }
         }
@@ -131,7 +136,17 @@ public sealed partial class MoviesAllViewModel : ObservableObject
 
         if (!MovieGroupNames.Contains(SelectedMovieGroupName))
         {
-            SelectedMovieGroupName = ChannelsViewModel.AllGroupsLabel;
+            // EnterAsync refiltra justo después: sin suprimir, el
+            // cambio de grupo lanzaría un segundo refiltro en carrera.
+            _suppressGroupRefilter = true;
+            try
+            {
+                SelectedMovieGroupName = ChannelsViewModel.AllGroupsLabel;
+            }
+            finally
+            {
+                _suppressGroupRefilter = false;
+            }
         }
     }
 
@@ -179,10 +194,12 @@ public sealed partial class MoviesAllViewModel : ObservableObject
             VisibleMovies.Clear();
             foreach (ChannelItemViewModel item in items)
             {
+                _channelsViewModel.RefreshCreatedItemState(item);
                 VisibleMovies.Add(item);
             }
 
             HasNoMovies = total == 0;
+            ErrorMessage = null;
         }
         finally
         {
@@ -204,8 +221,15 @@ public sealed partial class MoviesAllViewModel : ObservableObject
         IsBusy = _busyCount > 0;
     }
 
-    partial void OnSelectedMovieGroupNameChanged(string value) =>
+    partial void OnSelectedMovieGroupNameChanged(string value)
+    {
+        if (_suppressGroupRefilter)
+        {
+            return;
+        }
+
         _ = SafeFireAndForget.RunAsync(ApplyMovieFilterAsync(), _logger);
+    }
 
     partial void OnSearchTextChanged(string value) =>
         _ = SafeFireAndForget.RunAsync(ApplyMovieFilterAsync(), _logger);
@@ -218,13 +242,26 @@ public sealed partial class MoviesAllViewModel : ObservableObject
         }
 
         SelectedMovie = null;
+        if (_navigatingToDetail)
+        {
+            return;
+        }
+
+        _navigatingToDetail = true;
         _ = SafeFireAndForget.RunAsync(NavigateToMovieDetailAsync(value), _logger);
     }
 
-    private static async Task NavigateToMovieDetailAsync(ChannelItemViewModel movie)
+    private async Task NavigateToMovieDetailAsync(ChannelItemViewModel movie)
     {
         ArgumentNullException.ThrowIfNull(movie);
-        await Shell.Current.GoToAsync(MovieDetailViewModel.MovieDetailRoute(movie));
+        try
+        {
+            await Shell.Current.GoToAsync(MovieDetailViewModel.MovieDetailRoute(movie));
+        }
+        finally
+        {
+            _navigatingToDetail = false;
+        }
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the movies list.")]

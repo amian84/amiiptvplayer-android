@@ -18,4 +18,14 @@ public sealed record SavedPlaylist(
     int TimeoutSeconds,
     DateTimeOffset? LastUpdatedUtc,
     EpgSourceMode? EpgMode = null,
-    string? EpgCustomUrl = null);
+    string? EpgCustomUrl = null)
+{
+    // ToString redactado: la URL de la lista y la EPG custom pueden
+    // llevar credenciales y nunca deben salir en un log o mensaje.
+    public override string ToString() =>
+        $"SavedPlaylist {{ Id = {Id}, Name = {Name}, UrlHost = {Url?.Host}, "
+        + $"EpgMode = {EpgMode}, EpgCustomUrlHost = {HostOf(EpgCustomUrl)} }}";
+
+    private static string? HostOf(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ? uri.Host : null;
+}

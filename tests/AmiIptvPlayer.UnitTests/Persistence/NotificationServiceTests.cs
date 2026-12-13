@@ -124,8 +124,72 @@ public sealed class NotificationServiceTests : IDisposable
         service.Notify(NotificationLevel.Info, "Hola.");
         await service.LoadAsync(CancellationToken.None);
 
-        changes.Should().BeGreaterThan(0);
+        changes.Should().Be(2); // Notify + LoadAsync (barrera de la cola)
         service.Notifications.Should().ContainSingle();
+    }
+
+
+    [Fact]
+    public async Task Should_UseInjectedId_When_NotificationIsAdded()
+    {
+        var expectedId = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        var service = new NotificationService(
+            new JsonFileStore<List<AppNotification>>(Path.Combine(_directory, "notifications.json")),
+            _timeProvider,
+            () => expectedId);
+
+        service.Notify(NotificationLevel.Info, "Hola.");
+        await service.LoadAsync(CancellationToken.None);
+
+        service.Notifications.Should().ContainSingle().Which.Id.Should().Be(expectedId);
+    }
+
+    // Un suscriptor de Changed que lanza no rompe la cola ni hace
+    // que las operaciones lancen.
+    [Fact]
+    public async Task Should_NotThrow_When_ChangedSubscriberThrows()
+    {
+        NotificationService service = CreateService();
+        service.Changed += (_, _) => throw new InvalidOperationException("boom");
+
+        service.Notify(NotificationLevel.Info, "Hola.");
+        await service.LoadAsync(CancellationToken.None);
+        await service.MarkAllReadAsync(CancellationToken.None);
+
+        service.Notifications.Should().ContainSingle();
+        service.UnreadCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Should_NotDismiss_When_TokenIsAlreadyCancelled()
+    {
+        NotificationService service = CreateService();
+        service.Notify(NotificationLevel.Info, "Hola.");
+        await service.LoadAsync(CancellationToken.None);
+        Guid id = service.Notifications[0].Id;
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        Func<Task> act = () => service.DismissAsync(id, cancelled.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        service.Notifications.Should().ContainSingle();
+    }
+
+    // Entradas nulas de un JSON con forma corrupta se descartan.
+    [Fact]
+    public async Task Should_SkipNullEntries_When_StoredJsonHasNulls()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(
+            Path.Combine(_directory, "notifications.json"),
+            """[null,{"Id":"11111111-2222-3333-4444-555555555555","Timestamp":"2026-12-13T15:00:00+01:00","Level":"Info","Message":"Hola.","IsRead":false}]""",
+            TestContext.Current.CancellationToken);
+        NotificationService service = CreateService();
+
+        await service.LoadAsync(CancellationToken.None);
+
+        service.Notifications.Should().ContainSingle().Which.Message.Should().Be("Hola.");
     }
 
     private sealed class FixedTimeProvider : TimeProvider

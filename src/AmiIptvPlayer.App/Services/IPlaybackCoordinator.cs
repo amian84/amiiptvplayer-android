@@ -6,7 +6,7 @@ namespace AmiIptvPlayer.App.Services;
 // sonando, en qué reproductor y si está sonando o en pausa, para que
 // nunca suenen dos canales a la vez y para reanudar al volver a una
 // vista con reproductor. Es estado puro, sin depender de la UI, así
-// que se puede probar sin Shell ni MediaElement.
+// que se puede probar sin Shell ni ExoPlayerView.
 public interface IPlaybackCoordinator
 {
     PlaybackTarget ActiveTarget { get; }
@@ -17,7 +17,7 @@ public interface IPlaybackCoordinator
 
     // Se dispara cada vez que cambia el estado (Play/Pause/Resume/
     // StopAll). Los ViewModels leen el estado del coordinador en el
-    // manejador y aplican la fuente de su propio MediaElement.
+    // manejador y aplican la fuente de su propio ExoPlayerView.
     event EventHandler? PlaybackChanged;
 
     void Play(PlaybackTarget target, ChannelItemViewModel channel);

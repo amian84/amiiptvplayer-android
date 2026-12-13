@@ -21,7 +21,8 @@ public sealed class ChannelsErrorClearingTests
     private static readonly Uri SportUri = new("https://example.test/sport-one.m3u8");
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
 
-    private static readonly PlaylistCatalog SampleParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null),
+    // Catálogo nuevo por test (sin estado mutable compartido).
+    private static PlaylistCatalog SampleCatalog() => TestCatalog.Catalog(TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null),
             TestCatalog.Entry(2, "Sport One", SportUri, null, "Sports", AmiIptvParser.ContentKind.Live, null, null));
 
     private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
@@ -37,7 +38,7 @@ public sealed class ChannelsErrorClearingTests
         IEpgDiagnosticsStore epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
         IChannelVariantPicker variantPicker = Substitute.For<IChannelVariantPicker>();
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleCatalog());
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);

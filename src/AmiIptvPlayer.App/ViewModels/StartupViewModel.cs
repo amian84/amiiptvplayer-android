@@ -35,6 +35,7 @@ public sealed partial class StartupViewModel : ObservableObject
     private readonly ILogger<StartupViewModel> _logger;
     private readonly ILogService _logService;
     private bool _started;
+    private bool _loadCompletedRaised;
 
     public StartupViewModel(
         ChannelsViewModel channelsViewModel,
@@ -190,7 +191,14 @@ public sealed partial class StartupViewModel : ObservableObject
             CurrentStepText = "Listo";
             IsBusy = false;
             _logService.LogInfo("Arranque", "Arranque completado (EPG en segundo plano).");
-            LoadCompleted?.Invoke(this, EventArgs.Empty);
+            RaiseLoadCompleted();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Arranque cancelado: ni spinner pegado ni arranque dado
+            // por hecho; el próximo OnAppearing puede reintentarlo.
+            IsBusy = false;
+            _started = false;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -216,6 +224,19 @@ public sealed partial class StartupViewModel : ObservableObject
         }
 
         _logService.LogInfo("Arranque", "Continuar a la app pulsado.");
+        RaiseLoadCompleted();
+    }
+
+    // LoadCompleted se lanza una sola vez: un doble toque en
+    // «Continuar» no debe sustituir la ventana dos veces.
+    private void RaiseLoadCompleted()
+    {
+        if (_loadCompletedRaised)
+        {
+            return;
+        }
+
+        _loadCompletedRaised = true;
         LoadCompleted?.Invoke(this, EventArgs.Empty);
     }
 

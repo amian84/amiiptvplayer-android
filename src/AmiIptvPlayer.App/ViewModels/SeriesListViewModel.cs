@@ -25,6 +25,7 @@ public sealed partial class SeriesListViewModel : ObservableObject
     private int _busyCount;
     private int _totalSeries;
     private bool _loadingMore;
+    private bool _suppressGroupRefilter;
 
     public SeriesListViewModel(ChannelsViewModel channelsViewModel, ILogger<SeriesListViewModel> logger)
     {
@@ -79,7 +80,7 @@ public sealed partial class SeriesListViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The series could not be loaded.";
+            ErrorMessage = "No se pudieron cargar las series.";
             LogLoadFailed(ex);
         }
         finally
@@ -99,7 +100,17 @@ public sealed partial class SeriesListViewModel : ObservableObject
 
         if (!SeriesGroupNames.Contains(SelectedSeriesGroupName))
         {
-            SelectedSeriesGroupName = ChannelsViewModel.AllGroupsLabel;
+            // EnterAsync refiltra justo después: sin suprimir, el
+            // cambio de grupo lanzaría un segundo refiltro en carrera.
+            _suppressGroupRefilter = true;
+            try
+            {
+                SelectedSeriesGroupName = ChannelsViewModel.AllGroupsLabel;
+            }
+            finally
+            {
+                _suppressGroupRefilter = false;
+            }
         }
     }
 
@@ -151,6 +162,7 @@ public sealed partial class SeriesListViewModel : ObservableObject
             }
 
             OnPropertyChanged(nameof(HasNoSeriesGroups));
+            ErrorMessage = null;
         }
         finally
         {
@@ -213,8 +225,15 @@ public sealed partial class SeriesListViewModel : ObservableObject
         IsBusy = _busyCount > 0;
     }
 
-    partial void OnSelectedSeriesGroupNameChanged(string value) =>
+    partial void OnSelectedSeriesGroupNameChanged(string value)
+    {
+        if (_suppressGroupRefilter)
+        {
+            return;
+        }
+
         _ = SafeFireAndForget.RunAsync(ApplyFilterAsync(), _logger);
+    }
 
     partial void OnSearchTextChanged(string value) =>
         _ = SafeFireAndForget.RunAsync(ApplyFilterAsync(), _logger);

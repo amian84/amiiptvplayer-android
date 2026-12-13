@@ -1,6 +1,9 @@
+using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.Views;
 using AmiIptvPlayer.Application.Ports;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AmiIptvPlayer.App;
 
@@ -42,7 +45,14 @@ public sealed partial class AppShell : Shell
 
         _notificationService.Changed += OnNotificationsChanged;
         UpdateNotificationsTitle();
-        _ = _notificationService.LoadAsync(CancellationToken.None);
+        // La carga inicial va con dueño (SafeFireAndForget): un fallo
+        // al leer el registro queda en el log, no en una tarea
+        // descartada sin observar.
+        ILogger<AppShell> logger = Handler?.MauiContext?.Services
+            .GetService<ILogger<AppShell>>() ?? NullLogger<AppShell>.Instance;
+        _ = SafeFireAndForget.RunAsync(
+            _notificationService.LoadAsync(CancellationToken.None),
+            logger);
     }
 
     private void OnNotificationsChanged(object? sender, EventArgs e) =>

@@ -5,22 +5,13 @@
              x:Class="AmiIptvPlayer.App.Views.GuidePage"
              x:DataType="viewmodels:GuideViewModel"
              Title="Guía">
-  <Grid RowDefinitions="Auto,Auto,*,Auto" Padding="12" RowSpacing="8">
+  <Grid RowDefinitions="Auto,*,Auto" Padding="12" RowSpacing="8">
     <Picker Grid.Row="0"
             Title="Grupo"
             ItemsSource="{Binding GroupNames}"
             SelectedItem="{Binding SelectedGroupName}" />
-    <VerticalStackLayout Grid.Row="1"
-                         Spacing="8"
-                         HorizontalOptions="Center"
-                         IsVisible="{Binding IsBusy}">
-      <ActivityIndicator IsRunning="{Binding IsBusy}" />
-      <Label Text="Cargando guía…"
-             HorizontalOptions="Center"
-             TextColor="{DynamicResource SecondaryTextColor}" />
-    </VerticalStackLayout>
     <CollectionView x:Name="RowsView"
-                    Grid.Row="2"
+                    Grid.Row="1"
                     ItemsSource="{Binding Rows}"
                     RemainingItemsThreshold="5"
                     RemainingItemsThresholdReachedCommand="{Binding LoadMoreRowsCommand}">
@@ -64,7 +55,7 @@
         </DataTemplate>
       </CollectionView.ItemTemplate>
     </CollectionView>
-    <Border Grid.Row="3"
+    <Border Grid.Row="2"
             Padding="12"
             BackgroundColor="{DynamicResource CardBackgroundColor}"
             StrokeShape="RoundRectangle 12,12,12,12"
@@ -81,9 +72,27 @@
                TextColor="{DynamicResource SecondaryTextColor}" />
       </VerticalStackLayout>
     </Border>
-    <Label Grid.Row="3"
+    <Label Grid.Row="2"
            Text="{Binding StatusMessage}"
            IsVisible="{Binding HasNoSelection}"
            TextColor="{DynamicResource SecondaryTextColor}" />
+    <!-- Overlay de carga: último hijo del layout raíz, por encima de
+         toda la parrilla, con fondo semitransparente que cubre la
+         página (y bloquea los toques) mientras IsBusy. -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="3"
+          BackgroundColor="#80000000"
+          InputTransparent="False"
+          IsVisible="{Binding IsBusy}">
+      <VerticalStackLayout Spacing="8"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center">
+        <ActivityIndicator IsRunning="{Binding IsBusy}"
+                           Color="{DynamicResource AccentColor}" />
+        <Label Text="Cargando guía…"
+               HorizontalOptions="Center"
+               TextColor="White" />
+      </VerticalStackLayout>
+    </Grid>
   </Grid>
 </ContentPage>

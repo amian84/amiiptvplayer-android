@@ -122,7 +122,7 @@ public sealed class StoresTests : IDisposable
             """{"Playlists":[{"Id":"id","Name":"Test","Url":"https://example.com/playlist.m3u","UserAgent":"Agent","TimeoutSeconds":30,"RefreshOnStart":true,"LastUpdatedUtc":null}],"ActiveId":"id"}""",
             TestContext.Current.CancellationToken);
         var store = new SavedPlaylistStore(
-            TimeProvider.System,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero)),
             new JsonFileStore<SavedPlaylistsFile>(path));
 
         IReadOnlyList<SavedPlaylist> all = await store.GetAllAsync(CancellationToken.None);
@@ -149,7 +149,7 @@ public sealed class StoresTests : IDisposable
         var legacyUrlStore = new JsonFileStore<string>(PathFor("epg-url.json"));
         await legacyUrlStore.WriteAsync("https://example.test/epg.xml", CancellationToken.None);
         var store = new SavedPlaylistStore(
-            TimeProvider.System,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero)),
             new JsonFileStore<SavedPlaylistsFile>(path),
             legacySettings,
             legacyUrlStore);
@@ -166,7 +166,7 @@ public sealed class StoresTests : IDisposable
         // Persistida: una lectura nueva ya trae la configuración sin
         // volver a migrar.
         var reread = new SavedPlaylistStore(
-            TimeProvider.System,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero)),
             new JsonFileStore<SavedPlaylistsFile>(path));
         (await reread.GetActiveAsync(CancellationToken.None))!.EpgMode.Should().Be(EpgSourceMode.Custom);
     }
@@ -184,7 +184,7 @@ public sealed class StoresTests : IDisposable
         IAppSettingsStore legacySettings = Substitute.For<IAppSettingsStore>();
         legacySettings.GetEpgSourceModeAsync(Arg.Any<CancellationToken>()).Returns(EpgSourceMode.Custom);
         var store = new SavedPlaylistStore(
-            TimeProvider.System,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero)),
             new JsonFileStore<SavedPlaylistsFile>(path),
             legacySettings,
             new JsonFileStore<string>(PathFor("epg-url.json")));
@@ -207,7 +207,7 @@ public sealed class StoresTests : IDisposable
         IAppSettingsStore legacySettings = Substitute.For<IAppSettingsStore>();
         legacySettings.GetEpgSourceModeAsync(Arg.Any<CancellationToken>()).Returns(EpgSourceMode.Default);
         var store = new SavedPlaylistStore(
-            TimeProvider.System,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero)),
             new JsonFileStore<SavedPlaylistsFile>(path),
             legacySettings,
             new JsonFileStore<string>(PathFor("epg-url.json")));
@@ -216,6 +216,99 @@ public sealed class StoresTests : IDisposable
 
         active!.EpgMode.Should().Be(EpgSourceMode.Custom);
         active.EpgCustomUrl.Should().Be("https://example.test/suya.xml");
+    }
+
+
+    // ActiveId colgante (lista borrada): la configuración global
+    // pasa a la primera lista, no se pierde.
+    [Fact]
+    public async Task Should_MigrateGlobalEpgConfigToFirstPlaylist_When_ActiveIdIsDangling()
+    {
+        string path = PathFor("playlists.json");
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(
+            path,
+            """{"Playlists":[{"Id":"una","Name":"Una","Url":"https://example.com/una.m3u","UserAgent":"Agent","TimeoutSeconds":30,"LastUpdatedUtc":null}],"ActiveId":"borrada"}""",
+            TestContext.Current.CancellationToken);
+        IAppSettingsStore legacySettings = Substitute.For<IAppSettingsStore>();
+        legacySettings.GetEpgSourceModeAsync(Arg.Any<CancellationToken>()).Returns(EpgSourceMode.Custom);
+        var store = new SavedPlaylistStore(
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero)),
+            new JsonFileStore<SavedPlaylistsFile>(path),
+            legacySettings,
+            new JsonFileStore<string>(PathFor("epg-url.json")));
+
+        IReadOnlyList<SavedPlaylist> all = await store.GetAllAsync(CancellationToken.None);
+
+        all.Should().ContainSingle().Which.EpgMode.Should().Be(EpgSourceMode.Custom);
+    }
+
+    [Fact]
+    public async Task Should_ReturnEmpty_When_StoredPlaylistsCollectionIsNull()
+    {
+        string path = PathFor("playlists.json");
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(
+            path,
+            """{"Playlists":null,"ActiveId":null}""",
+            TestContext.Current.CancellationToken);
+        var store = new SavedPlaylistStore(
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero)),
+            new JsonFileStore<SavedPlaylistsFile>(path));
+
+        (await store.GetAllAsync(CancellationToken.None)).Should().BeEmpty();
+    }
+
+    // JSON corrupto: se aparta a .corrupt y no se sobrescribe en
+    // silencio con el siguiente guardado.
+    [Fact]
+    public async Task Should_QuarantineCorruptJson_When_FileIsNotValidJson()
+    {
+        string path = PathFor("playlists.json");
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(path, "{esto no es json", TestContext.Current.CancellationToken);
+        var store = new JsonFileStore<SavedPlaylistsFile>(path);
+
+        SavedPlaylistsFile? result = await store.ReadAsync(CancellationToken.None);
+
+        result.Should().BeNull();
+        File.Exists(path).Should().BeFalse();
+        (await File.ReadAllTextAsync(path + ".corrupt", TestContext.Current.CancellationToken))
+            .Should().Be("{esto no es json");
+    }
+
+    [Fact]
+    public async Task Should_NotLeaveTemporaryFile_When_ValueIsWritten()
+    {
+        string path = PathFor("playlists.json");
+        var store = new JsonFileStore<SavedPlaylistsFile>(path);
+
+        await store.WriteAsync(new SavedPlaylistsFile([], null), CancellationToken.None);
+
+        File.Exists(path).Should().BeTrue();
+        File.Exists(path + ".tmp").Should().BeFalse();
+    }
+
+    // ToString redactado: ni la URL de la lista ni la EPG custom
+    // (con credenciales) salen en un log.
+    [Fact]
+    public void Should_RedactUrls_When_SavedPlaylistIsPrinted()
+    {
+        var playlist = new SavedPlaylist(
+            "id",
+            "Test",
+            new Uri("https://example.com/get.php?username=u&password=secret"),
+            "Agent",
+            30,
+            null,
+            EpgSourceMode.Custom,
+            "https://epg.example.com/xmltv.php?username=u&password=secret2");
+
+        string text = playlist.ToString();
+
+        text.Should().Contain("example.com");
+        text.Should().NotContain("secret");
+        text.Should().NotContain("username");
     }
 
     private sealed class FixedTimeProvider : TimeProvider

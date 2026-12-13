@@ -115,7 +115,7 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The episode could not be loaded.";
+            ErrorMessage = "No se pudo cargar el episodio.";
             LogLoadFailed(ex);
         }
         finally
@@ -144,14 +144,14 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
         await _channelsViewModel.InitializeAsync(cancellationToken);
         if (!Uri.TryCreate(episodeKey, UriKind.Absolute, out Uri? streamUrl))
         {
-            LogEpisodeNotFound(episodeKey);
+            LogEpisodeNotFound();
             return;
         }
 
         ChannelItemViewModel? episode = _channelsViewModel.FindItemByStreamUrl(streamUrl);
         if (episode is null)
         {
-            LogEpisodeNotFound(episodeKey);
+            LogEpisodeNotFound();
             return;
         }
 
@@ -207,7 +207,7 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The episode could not be played.";
+            ErrorMessage = "No se pudo reproducir el episodio.";
             LogPlayFailed(ex);
         }
         finally
@@ -219,8 +219,10 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the episode detail.")]
     private partial void LogLoadFailed(Exception exception);
 
-    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Episode detail requested for unknown episode key: {EpisodeKey}")]
-    private partial void LogEpisodeNotFound(string episodeKey);
+    // La clave es la URL del stream y puede llevar credenciales:
+    // nunca se loguea, solo que no se encontró.
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Episode detail requested for an unknown episode.")]
+    private partial void LogEpisodeNotFound();
 
     [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "Failed to play the episode from its detail.")]
     private partial void LogPlayFailed(Exception exception);

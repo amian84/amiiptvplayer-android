@@ -27,7 +27,11 @@ public sealed class SavedPlaylistItemViewModel
 
     public string Name => SavedPlaylist.Name;
 
-    public string Url => SavedPlaylist.Url.ToString();
+    // Solo el servidor: la URL completa de una lista Xtream lleva
+    // usuario y contraseña en la query y no debe verse en la tarjeta
+    // (capturas, miradas por encima del hombro). La URL entera solo
+    // se ve en el formulario al editar la lista.
+    public string Host => SavedPlaylist.Url.Host;
 
     // Solo hay una lista activa: la tarjeta de la activa lleva la marca
     // «Activa» y su botón de activar queda deshabilitado (pauta 63),

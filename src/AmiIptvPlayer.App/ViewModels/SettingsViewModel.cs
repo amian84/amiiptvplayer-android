@@ -145,7 +145,18 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
-        await LoadEpgConfigAsync(active, CancellationToken.None);
+        // La sección EPG espera la última actualización de la guía:
+        // si mientras tanto llegó un refresco más nuevo, este ya no
+        // aplica ni la sección ni los contadores.
+        await LoadEpgConfigAsync(
+            active,
+            CancellationToken.None,
+            () => sequence == _countsRefreshSequence);
+        if (sequence != _countsRefreshSequence)
+        {
+            return;
+        }
+
         ChannelCount = channelCount;
         SavedPlaylistCount = savedPlaylistCount;
         FavouriteCount = favouriteCount;
@@ -332,7 +343,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            StatusMessage = "The settings could not be loaded.";
+            StatusMessage = "No se pudieron cargar los ajustes.";
             LogLoadFailed(ex);
         }
         finally
@@ -501,7 +512,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            TmdbStatusMessage = "The TMDB API key could not be saved.";
+            TmdbStatusMessage = "No se pudo guardar la clave de TMDB.";
             LogSaveTmdbApiKeyFailed(ex);
         }
     }
@@ -556,7 +567,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            DebugLogStatusMessage = "The debug log could not be shared.";
+            DebugLogStatusMessage = "No se pudo compartir el registro de depuración.";
             LogShareDebugLogFailed(ex);
         }
     }
@@ -572,7 +583,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            StatusMessage = "The history could not be cleared.";
+            StatusMessage = "No se pudo borrar el historial.";
             LogClearHistoryFailed(ex);
         }
     }
@@ -589,7 +600,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            StatusMessage = "The favourites page could not be opened.";
+            StatusMessage = "No se pudo abrir la página de favoritos.";
             LogNavigateToFavouritesFailed(ex);
         }
     }
@@ -604,7 +615,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            StatusMessage = "The playlists page could not be opened.";
+            StatusMessage = "No se pudo abrir la página de listas.";
             LogNavigateToAddPlaylistFailed(ex);
         }
     }
@@ -619,7 +630,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            StatusMessage = "The themes page could not be opened.";
+            StatusMessage = "No se pudo abrir la página de temas.";
             LogNavigateToThemesFailed(ex);
         }
     }
@@ -650,14 +661,24 @@ public sealed partial class SettingsViewModel : ObservableObject
     // de lista activa con Ajustes en pantalla, la sección pasa a
     // mostrar la guía de la nueva. La configuración (modo y URL
     // custom) no se toca aquí.
-    private async Task LoadEpgConfigAsync(SavedPlaylist? active, CancellationToken cancellationToken)
+    private async Task LoadEpgConfigAsync(
+        SavedPlaylist? active,
+        CancellationToken cancellationToken,
+        Func<bool>? isCurrent = null)
     {
-        _activePlaylist = active;
-        HasActivePlaylist = active is not null;
-        EpgPlaylistName = active is null ? "Sin lista activa" : $"Lista activa: {active.Name}";
         DateTimeOffset? lastUpdated = active is null
             ? null
             : await _epgService.GetLastUpdatedAsync(active, cancellationToken);
+        if (isCurrent is not null && !isCurrent())
+        {
+            // Un refresco más nuevo ya está en marcha: no pisar su
+            // sección EPG con los datos de este.
+            return;
+        }
+
+        _activePlaylist = active;
+        HasActivePlaylist = active is not null;
+        EpgPlaylistName = active is null ? "Sin lista activa" : $"Lista activa: {active.Name}";
         EpgLastUpdated = lastUpdated is null ? "EPG no cargada." : $"EPG actualizada: {lastUpdated:dd/MM/yyyy HH:mm}.";
         UpdateEpgAvailabilityStatus();
     }
@@ -704,7 +725,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _ = SafeFireAndForget.RunAsync(
             _appSettingsStore.SaveResetFiltersOnTabChangeAsync(value, CancellationToken.None),
             _logger,
-            _ => StatusMessage = "The setting could not be saved.");
+            _ => StatusMessage = "No se pudo guardar el ajuste.");
     }
 
     partial void OnHideSeparatorsChanged(bool value)
@@ -717,7 +738,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _ = SafeFireAndForget.RunAsync(
             _appSettingsStore.SaveHideSeparatorsAsync(value, CancellationToken.None),
             _logger,
-            _ => StatusMessage = "The setting could not be saved.");
+            _ => StatusMessage = "No se pudo guardar el ajuste.");
     }
 
     partial void OnGroupChannelsChanged(bool value)
@@ -730,7 +751,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _ = SafeFireAndForget.RunAsync(
             _appSettingsStore.SaveGroupChannelsAsync(value, CancellationToken.None),
             _logger,
-            _ => StatusMessage = "The setting could not be saved.");
+            _ => StatusMessage = "No se pudo guardar el ajuste.");
     }
 
     partial void OnHideAdultContentChanged(bool value)
@@ -743,7 +764,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _ = SafeFireAndForget.RunAsync(
             _appSettingsStore.SaveHideAdultContentAsync(value, CancellationToken.None),
             _logger,
-            _ => StatusMessage = "The setting could not be saved.");
+            _ => StatusMessage = "No se pudo guardar el ajuste.");
     }
 
     // Interruptor de registros de depuración (pauta 47): guarda el
@@ -772,7 +793,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _ = SafeFireAndForget.RunAsync(
             _appSettingsStore.SaveDebugLoggingEnabledAsync(value, CancellationToken.None),
             _logger,
-            _ => StatusMessage = "The setting could not be saved.");
+            _ => StatusMessage = "No se pudo guardar el ajuste.");
     }
 
     partial void OnEpgRefreshIntervalHoursChanged(int value)
@@ -785,7 +806,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _ = SafeFireAndForget.RunAsync(
             _appSettingsStore.SaveEpgRefreshIntervalHoursAsync(value, CancellationToken.None),
             _logger,
-            _ => StatusMessage = "The setting could not be saved.");
+            _ => StatusMessage = "No se pudo guardar el ajuste.");
     }
 
     partial void OnPlaylistRefreshIntervalHoursChanged(int value)
@@ -798,7 +819,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _ = SafeFireAndForget.RunAsync(
             _appSettingsStore.SavePlaylistRefreshIntervalHoursAsync(value, CancellationToken.None),
             _logger,
-            _ => StatusMessage = "The setting could not be saved.");
+            _ => StatusMessage = "No se pudo guardar el ajuste.");
     }
 
     partial void OnRefreshPlaylistOnStartupChanged(bool value)
@@ -811,7 +832,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _ = SafeFireAndForget.RunAsync(
             _appSettingsStore.SaveRefreshPlaylistOnStartupAsync(value, CancellationToken.None),
             _logger,
-            _ => StatusMessage = "The setting could not be saved.");
+            _ => StatusMessage = "No se pudo guardar el ajuste.");
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the settings.")]

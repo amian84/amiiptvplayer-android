@@ -186,6 +186,52 @@ public sealed class XmlTvParserTests
         guide.GetProgrammes("news.one")[0].Title.Should().Be("Evening News");
     }
 
+
+    // Un offset imposible (+15:00) descarta solo ese programa, no
+    // tumba la guía entera.
+    [Fact]
+    public void Should_SkipProgramme_When_OffsetIsBeyondFourteenHours()
+    {
+        var parser = new XmlTvParser(new FixedTimeProvider(FixedNow));
+        const string xml = """
+            <tv>
+              <programme start="20261209180000 +1500" stop="20261209190000 +1500" channel="News.One">
+                <title>Imposible</title>
+              </programme>
+              <programme start="20261209180000 +1400" stop="20261209190000 +1400" channel="News.One">
+                <title>Valido</title>
+              </programme>
+            </tv>
+            """;
+
+        EpgGuide guide = Parse(parser, xml);
+
+        guide.GetProgrammes("news.one").Should().ContainSingle()
+            .Which.Title.Should().Be("Valido");
+    }
+
+    // El DOCTYPE típico de las guías XMLTV reales se ignora (no se
+    // resuelve el DTD externo) y la guía carga igual.
+    [Fact]
+    public void Should_Parse_When_DocumentDeclaresDoctype()
+    {
+        var parser = new XmlTvParser(new FixedTimeProvider(FixedNow));
+        const string xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE tv SYSTEM "xmltv.dtd">
+            <tv>
+              <programme start="20261209180000 +0100" stop="20261209190000 +0100" channel="News.One">
+                <title>Noticias</title>
+              </programme>
+            </tv>
+            """;
+
+        EpgGuide guide = Parse(parser, xml);
+
+        guide.GetProgrammes("news.one").Should().ContainSingle()
+            .Which.Title.Should().Be("Noticias");
+    }
+
     private static EpgGuide Parse(XmlTvParser parser, string xml)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));

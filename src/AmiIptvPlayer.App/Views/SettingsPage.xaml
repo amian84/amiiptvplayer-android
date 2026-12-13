@@ -5,123 +5,137 @@
              x:Class="AmiIptvPlayer.App.Views.SettingsPage"
              x:DataType="viewmodels:SettingsViewModel"
              Title="Ajustes">
-  <ScrollView>
-    <VerticalStackLayout Padding="16" Spacing="14" HorizontalOptions="Fill">
+  <Grid>
+    <ScrollView>
+      <VerticalStackLayout Padding="16" Spacing="14" HorizontalOptions="Fill">
+        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+          <Border Grid.Column="0" Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
+            <VerticalStackLayout HorizontalOptions="Center">
+              <Label Text="{Binding ChannelCount}" FontSize="20" FontAttributes="Bold" HorizontalOptions="Center" />
+              <Label Text="Canales" FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" HorizontalOptions="Center" />
+            </VerticalStackLayout>
+          </Border>
+          <Border Grid.Column="1" Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
+            <VerticalStackLayout HorizontalOptions="Center">
+              <Label Text="{Binding FavouriteCount}" FontSize="20" FontAttributes="Bold" HorizontalOptions="Center" />
+              <Label Text="Favoritos" FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" HorizontalOptions="Center" />
+            </VerticalStackLayout>
+          </Border>
+          <Border Grid.Column="2" Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
+            <VerticalStackLayout HorizontalOptions="Center">
+              <Label Text="{Binding HistoryCount}" FontSize="20" FontAttributes="Bold" HorizontalOptions="Center" />
+              <Label Text="Historial" FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" HorizontalOptions="Center" />
+            </VerticalStackLayout>
+          </Border>
+        </Grid>
+        <Label Text="{Binding SavedPlaylistCount, StringFormat='Listas guardadas: {0}'}" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <Label Grid.Column="0" Text="Restablecer filtros al cambiar de pestaña" VerticalOptions="Center" />
+          <Switch Grid.Column="1" IsToggled="{Binding ResetFiltersOnTabChange}" />
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <Label Grid.Column="0" Text="Ocultar canales separadores" VerticalOptions="Center" />
+          <Switch Grid.Column="1" IsToggled="{Binding HideSeparators}" />
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <Label Grid.Column="0" Text="Agrupar canales repetidos" VerticalOptions="Center" />
+          <Switch Grid.Column="1" IsToggled="{Binding GroupChannels}" />
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <Label Grid.Column="0" Text="Ocultar contenido para adultos" VerticalOptions="Center" />
+          <Switch Grid.Column="1" IsToggled="{Binding HideAdultContent}" />
+        </Grid>
+        <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
+          <VerticalStackLayout Spacing="8">
+            <Label Text="Lista" FontAttributes="Bold" />
+            <Label Text="La lista activa se guarda en local y al arrancar se entra con la copia guardada. Si la copia es más antigua que el intervalo o está activado el refresco al arrancar, se actualiza en segundo plano sin bloquear la entrada." FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <Label Grid.Column="0" Text="Actualizar lista cada" VerticalOptions="Center" />
+              <Picker Grid.Column="1"
+                      ItemsSource="{Binding PlaylistRefreshIntervalOptions}"
+                      SelectedItem="{Binding PlaylistRefreshIntervalHours}" />
+              <Label Grid.Column="2" Text="horas" VerticalOptions="Center" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <Label Grid.Column="0" Text="Refrescar la lista al arrancar" VerticalOptions="Center" />
+              <Switch Grid.Column="1" IsToggled="{Binding RefreshPlaylistOnStartup}" />
+            </Grid>
+            <Button Text="Refrescar lista ahora" Command="{Binding RefreshPlaylistCommand}" />
+            <Label Text="{Binding PlaylistStatusMessage}" />
+          </VerticalStackLayout>
+        </Border>
+        <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
+          <VerticalStackLayout Spacing="8">
+            <Label Text="Guía de TV (EPG)" FontAttributes="Bold" />
+            <Label Text="{Binding EpgPlaylistName}"
+                   FontSize="12"
+                   TextColor="{DynamicResource SecondaryTextColor}" />
+            <Label Text="Cada lista guardada tiene su propia configuración de EPG y su copia de la guía: la fuente (por defecto o custom) y su URL se editan en «Mis listas», al añadir o editar la lista. Aquí se refresca la guía de la lista activa."
+                   FontSize="12"
+                   TextColor="{DynamicResource SecondaryTextColor}" />
+            <Button Text="Refrescar EPG" Command="{Binding RefreshEpgCommand}" IsEnabled="{Binding HasActivePlaylist}" />
+            <Label Text="{Binding EpgStatusMessage}" />
+            <Label Text="{Binding EpgLastUpdated}" FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <Label Grid.Column="0" Text="Actualizar EPG cada" VerticalOptions="Center" />
+              <Picker Grid.Column="1"
+                      ItemsSource="{Binding EpgRefreshIntervalOptions}"
+                      SelectedItem="{Binding EpgRefreshIntervalHours}" />
+              <Label Grid.Column="2" Text="horas" VerticalOptions="Center" />
+            </Grid>
+            <Button Text="Compartir registro EPG" Command="{Binding ShareEpgDiagnosticsCommand}" />
+          </VerticalStackLayout>
+        </Border>
+        <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
+          <VerticalStackLayout Spacing="8">
+            <Label Text="TMDB" FontAttributes="Bold" />
+            <Label Text="Clave API de TMDB (opcional). La pone cada usuario que quiera información extra de películas y series; sin clave se muestra solo la información de la lista." FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
+            <Entry Placeholder="Tu clave de TMDB"
+                   Text="{Binding TmdbApiKey}"
+                   IsPassword="True"
+                   IsSpellCheckEnabled="False"
+                   IsTextPredictionEnabled="False" />
+            <Button Text="Guardar clave TMDB" Command="{Binding SaveTmdbApiKeyCommand}" />
+            <Label Text="{Binding TmdbStatusMessage}" />
+          </VerticalStackLayout>
+        </Border>
+        <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
+          <VerticalStackLayout Spacing="8">
+            <Label Text="Registros de depuración" FontAttributes="Bold" />
+            <Label Text="Guarda lo que hace la app en un fichero para ver el error exacto cuando algo falla. Actívalo solo para depurar; el fichero se limita a 1 MB y nunca guarda URLs completas ni claves." FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <Label Grid.Column="0" Text="Registros de depuración" VerticalOptions="Center" />
+              <Switch Grid.Column="1" IsToggled="{Binding DebugLoggingEnabled}" />
+            </Grid>
+            <Button Text="Compartir registro" Command="{Binding ShareDebugLogCommand}" />
+            <Label Text="{Binding DebugLogStatusMessage}" />
+          </VerticalStackLayout>
+        </Border>
+        <Button Text="Mis listas" Command="{Binding GoToPlaylistsCommand}" />
+        <Button Text="Temas" Command="{Binding GoToThemesCommand}" />
+        <Button Text="Favoritos" Command="{Binding GoToFavouritesCommand}" />
+        <Button Text="Descargas" Command="{Binding ShowDownloadsInfoCommand}" />
+        <Button Text="Borrar historial" Command="{Binding ClearHistoryCommand}" />
+        <Button Text="Acerca de Ami IPTV" Command="{Binding ShowAboutCommand}" />
+        <Label Text="{Binding StatusMessage}" />
+        <Label Text="{Binding AppVersion, StringFormat='Versión {0}'}" TextColor="{DynamicResource SecondaryTextColor}" />
+      </VerticalStackLayout>
+    </ScrollView>
+    <!-- Overlay de carga: último hijo del layout raíz, por encima de
+         todo el contenido, con fondo semitransparente que cubre la
+         página (y bloquea los toques) mientras IsBusy. -->
+    <Grid BackgroundColor="#80000000"
+          InputTransparent="False"
+          IsVisible="{Binding IsBusy}">
       <VerticalStackLayout Spacing="8"
                            HorizontalOptions="Center"
-                           IsVisible="{Binding IsBusy}">
-        <ActivityIndicator IsRunning="{Binding IsBusy}" />
+                           VerticalOptions="Center">
+        <ActivityIndicator IsRunning="{Binding IsBusy}"
+                           Color="{DynamicResource AccentColor}" />
         <Label Text="Cargando ajustes…"
                HorizontalOptions="Center"
-               TextColor="{DynamicResource SecondaryTextColor}" />
+               TextColor="White" />
       </VerticalStackLayout>
-      <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-        <Border Grid.Column="0" Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
-          <VerticalStackLayout HorizontalOptions="Center">
-            <Label Text="{Binding ChannelCount}" FontSize="20" FontAttributes="Bold" HorizontalOptions="Center" />
-            <Label Text="Canales" FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" HorizontalOptions="Center" />
-          </VerticalStackLayout>
-        </Border>
-        <Border Grid.Column="1" Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
-          <VerticalStackLayout HorizontalOptions="Center">
-            <Label Text="{Binding FavouriteCount}" FontSize="20" FontAttributes="Bold" HorizontalOptions="Center" />
-            <Label Text="Favoritos" FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" HorizontalOptions="Center" />
-          </VerticalStackLayout>
-        </Border>
-        <Border Grid.Column="2" Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
-          <VerticalStackLayout HorizontalOptions="Center">
-            <Label Text="{Binding HistoryCount}" FontSize="20" FontAttributes="Bold" HorizontalOptions="Center" />
-            <Label Text="Historial" FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" HorizontalOptions="Center" />
-          </VerticalStackLayout>
-        </Border>
-      </Grid>
-      <Label Text="{Binding SavedPlaylistCount, StringFormat='Listas guardadas: {0}'}" />
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <Label Grid.Column="0" Text="Restablecer filtros al cambiar de pestaña" VerticalOptions="Center" />
-        <Switch Grid.Column="1" IsToggled="{Binding ResetFiltersOnTabChange}" />
-      </Grid>
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <Label Grid.Column="0" Text="Ocultar canales separadores" VerticalOptions="Center" />
-        <Switch Grid.Column="1" IsToggled="{Binding HideSeparators}" />
-      </Grid>
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <Label Grid.Column="0" Text="Agrupar canales repetidos" VerticalOptions="Center" />
-        <Switch Grid.Column="1" IsToggled="{Binding GroupChannels}" />
-      </Grid>
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <Label Grid.Column="0" Text="Ocultar contenido para adultos" VerticalOptions="Center" />
-        <Switch Grid.Column="1" IsToggled="{Binding HideAdultContent}" />
-      </Grid>
-      <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
-        <VerticalStackLayout Spacing="8">
-          <Label Text="Lista" FontAttributes="Bold" />
-          <Label Text="La lista activa se guarda en local y al arrancar se entra con la copia guardada. Si la copia es más antigua que el intervalo o está activado el refresco al arrancar, se actualiza en segundo plano sin bloquear la entrada." FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-            <Label Grid.Column="0" Text="Actualizar lista cada" VerticalOptions="Center" />
-            <Picker Grid.Column="1"
-                    ItemsSource="{Binding PlaylistRefreshIntervalOptions}"
-                    SelectedItem="{Binding PlaylistRefreshIntervalHours}" />
-            <Label Grid.Column="2" Text="horas" VerticalOptions="Center" />
-          </Grid>
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <Label Grid.Column="0" Text="Refrescar la lista al arrancar" VerticalOptions="Center" />
-            <Switch Grid.Column="1" IsToggled="{Binding RefreshPlaylistOnStartup}" />
-          </Grid>
-          <Button Text="Refrescar lista ahora" Command="{Binding RefreshPlaylistCommand}" />
-          <Label Text="{Binding PlaylistStatusMessage}" />
-        </VerticalStackLayout>
-      </Border>
-      <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
-        <VerticalStackLayout Spacing="8">
-          <Label Text="Guía de TV (EPG)" FontAttributes="Bold" />
-          <Label Text="{Binding EpgPlaylistName}"
-                 FontSize="12"
-                 TextColor="{DynamicResource SecondaryTextColor}" />
-          <Label Text="Cada lista guardada tiene su propia configuración de EPG y su copia de la guía: la fuente (por defecto o custom) y su URL se editan en «Mis listas», al añadir o editar la lista. Aquí se refresca la guía de la lista activa."
-                 FontSize="12"
-                 TextColor="{DynamicResource SecondaryTextColor}" />
-          <Button Text="Refrescar EPG" Command="{Binding RefreshEpgCommand}" IsEnabled="{Binding HasActivePlaylist}" />
-          <Label Text="{Binding EpgStatusMessage}" />
-          <Label Text="{Binding EpgLastUpdated}" FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-            <Label Grid.Column="0" Text="Actualizar EPG cada" VerticalOptions="Center" />
-            <Picker Grid.Column="1"
-                    ItemsSource="{Binding EpgRefreshIntervalOptions}"
-                    SelectedItem="{Binding EpgRefreshIntervalHours}" />
-            <Label Grid.Column="2" Text="horas" VerticalOptions="Center" />
-          </Grid>
-          <Button Text="Compartir registro EPG" Command="{Binding ShareEpgDiagnosticsCommand}" />
-        </VerticalStackLayout>
-      </Border>
-      <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
-        <VerticalStackLayout Spacing="8">
-          <Label Text="TMDB" FontAttributes="Bold" />
-          <Label Text="Clave API de TMDB (opcional). La pone cada usuario que quiera información extra de películas y series; sin clave se muestra solo la información de la lista." FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
-          <Entry Placeholder="Tu clave de TMDB" Text="{Binding TmdbApiKey}" />
-          <Button Text="Guardar clave TMDB" Command="{Binding SaveTmdbApiKeyCommand}" />
-          <Label Text="{Binding TmdbStatusMessage}" />
-        </VerticalStackLayout>
-      </Border>
-      <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
-        <VerticalStackLayout Spacing="8">
-          <Label Text="Registros de depuración" FontAttributes="Bold" />
-          <Label Text="Guarda lo que hace la app en un fichero para ver el error exacto cuando algo falla. Actívalo solo para depurar; el fichero se limita a 1 MB y nunca guarda URLs completas ni claves." FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <Label Grid.Column="0" Text="Registros de depuración" VerticalOptions="Center" />
-            <Switch Grid.Column="1" IsToggled="{Binding DebugLoggingEnabled}" />
-          </Grid>
-          <Button Text="Compartir registro" Command="{Binding ShareDebugLogCommand}" />
-          <Label Text="{Binding DebugLogStatusMessage}" />
-        </VerticalStackLayout>
-      </Border>
-      <Button Text="Mis listas" Command="{Binding GoToPlaylistsCommand}" />
-      <Button Text="Temas" Command="{Binding GoToThemesCommand}" />
-      <Button Text="Favoritos" Command="{Binding GoToFavouritesCommand}" />
-      <Button Text="Descargas" Command="{Binding ShowDownloadsInfoCommand}" />
-      <Button Text="Borrar historial" Command="{Binding ClearHistoryCommand}" />
-      <Button Text="Acerca de Ami IPTV" Command="{Binding ShowAboutCommand}" />
-      <Label Text="{Binding StatusMessage}" />
-      <Label Text="{Binding AppVersion, StringFormat='Versión {0}'}" TextColor="{DynamicResource SecondaryTextColor}" />
-    </VerticalStackLayout>
-  </ScrollView>
+    </Grid>
+  </Grid>
 </ContentPage>

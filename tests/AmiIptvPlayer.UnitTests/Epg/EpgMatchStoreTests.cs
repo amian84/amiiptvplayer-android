@@ -114,4 +114,20 @@ public sealed class EpgMatchStoreTests : IDisposable
         (await store.GetAsync("playlist-1", CancellationToken.None)).Should().BeNull();
         (await store.GetAsync("playlist-2", CancellationToken.None)).Should().NotBeNull();
     }
+
+    [Fact]
+    public async Task Should_ReturnEmptyMatches_When_StoredMatchesAreNull()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(
+            Path.Combine(_directory, "epg-matches.json"),
+            """{"PlaylistId":"playlist-1","EpgLoadedAt":"2026-12-09T20:00:00+00:00","Matches":null,"SourceHash":"hash-fuente"}""",
+            TestContext.Current.CancellationToken);
+        EpgMatchStore store = CreateStore();
+
+        EpgMatchSet? loaded = await store.GetAsync("playlist-1", CancellationToken.None);
+
+        loaded.Should().NotBeNull();
+        loaded!.Matches.Should().BeEmpty();
+    }
 }

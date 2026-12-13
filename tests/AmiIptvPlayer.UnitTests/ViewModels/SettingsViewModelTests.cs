@@ -106,7 +106,7 @@ public sealed class SettingsViewModelTests
             NullLogger<ChannelsViewModel>.Instance,
             _epgService,
             Substitute.For<IEpgMatchStore>(),
-            TimeProvider.System,
+            new FakeTimeProvider(new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero)),
             _epgDiagnosticsStore,
             Substitute.For<IChannelVariantPicker>(),
             playbackCoordinator,
@@ -416,7 +416,7 @@ public sealed class SettingsViewModelTests
 
         await viewModel.LoadCommand.ExecuteAsync(null);
 
-        viewModel.StatusMessage.Should().Be("The settings could not be loaded.");
+        viewModel.StatusMessage.Should().Be("No se pudieron cargar los ajustes.");
     }
 
     // Pauta 50: la app distribuida es GPL-3.0 por la extensión FFmpeg
@@ -766,5 +766,41 @@ public sealed class SettingsViewModelTests
         await viewModel.ShareDebugLogCommand.ExecuteAsync(null);
 
         viewModel.DebugLogStatusMessage.Should().Be("Aún no hay registro de depuración.");
+    }
+
+    // Dos refrescos de contadores solapados: el viejo, retenido
+    // esperando la última actualización de la EPG, no pisa la sección
+    // EPG que ya aplicó el nuevo al terminar después.
+    [Fact]
+    public async Task Should_NotApplyStaleEpgSection_When_CountsRefreshOverlaps()
+    {
+        ChannelsViewModel channels = CreateChannelsViewModel();
+        SettingsViewModel viewModel = CreateViewModel(channels);
+        var staleGate = new TaskCompletionSource<DateTimeOffset?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        DateTimeOffset freshUpdated = new(2026, 12, 13, 10, 0, 0, TimeSpan.Zero);
+        _epgService.GetLastUpdatedAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>())
+            .Returns(staleGate.Task, Task.FromResult<DateTimeOffset?>(freshUpdated));
+
+        channels.ActivePlaylistId = Saved.Id;
+        for (int i = 0; i < 100 && !_epgService.ReceivedCalls().Any(); i++)
+        {
+            await Task.Yield();
+        }
+
+        channels.ChannelCount = 2;
+        for (int i = 0; i < 100 && viewModel.EpgLastUpdated is null; i++)
+        {
+            await Task.Yield();
+        }
+
+        viewModel.EpgLastUpdated.Should().Be($"EPG actualizada: {freshUpdated:dd/MM/yyyy HH:mm}.");
+
+        staleGate.SetResult(new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero));
+        for (int i = 0; i < 20; i++)
+        {
+            await Task.Yield();
+        }
+
+        viewModel.EpgLastUpdated.Should().Be($"EPG actualizada: {freshUpdated:dd/MM/yyyy HH:mm}.");
     }
 }

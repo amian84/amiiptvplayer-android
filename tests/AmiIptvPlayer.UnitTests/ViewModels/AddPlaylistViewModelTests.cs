@@ -67,7 +67,7 @@ public sealed class AddPlaylistViewModelTests
             NullLogger<ChannelsViewModel>.Instance,
             _epgService,
             _epgMatchStore,
-            TimeProvider.System,
+            new FakeTimeProvider(new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero)),
             _epgDiagnosticsStore,
             _variantPicker,
             playbackCoordinator,
@@ -616,5 +616,128 @@ public sealed class AddPlaylistViewModelTests
 
         await _epgGuideStore.Received(1).DeleteAsync("first-id", Arg.Any<CancellationToken>());
         await _epgMatchStore.Received(1).DeleteAsync("first-id", Arg.Any<CancellationToken>());
+    }
+
+    // La tarjeta de una lista guardada solo muestra el servidor: la
+    // URL completa de Xtream lleva usuario y contraseña en la query.
+    [Fact]
+    public async Task Should_ShowOnlyHost_When_SavedPlaylistsAreLoaded()
+    {
+        var xtream = new SavedPlaylist(
+            "xtream-id",
+            "Xtream",
+            new Uri("http://servidor.example.test:8080/get.php?username=usuario&password=secreto"),
+            "Agent",
+            30,
+            null);
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([xtream]);
+
+        await _viewModel.LoadSavedPlaylistsCommand.ExecuteAsync(null);
+
+        _viewModel.SavedPlaylists.Should().ContainSingle()
+            .Which.Host.Should().Be("servidor.example.test");
+    }
+
+    // Pegar la URL con espacios alrededor no debe rechazarla, y el
+    // nombre y el User-Agent se guardan recortados.
+    [Fact]
+    public async Task Should_TrimFormFields_When_PlaylistIsSaved()
+    {
+        _viewModel.PlaylistUrl = "  https://example.com/nueva.m3u  ";
+        _viewModel.PlaylistName = "  Nueva  ";
+        _viewModel.UserAgent = "  MiAgent  ";
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        await _playlistStore.Received(1).SaveAsync(
+            Arg.Is<SavedPlaylist>(saved =>
+                saved.Name == "Nueva"
+                && saved.Url == new Uri("https://example.com/nueva.m3u")
+                && saved.UserAgent == "MiAgent"),
+            Arg.Any<CancellationToken>());
+    }
+
+    // La URL de la lista tiene que ser http/https, como la de la EPG
+    // custom: otra cosa se rechaza en español sin descargar ni guardar.
+    [Fact]
+    public async Task Should_ShowSpanishErrorAndNotSave_When_PlaylistUrlIsNotHttp()
+    {
+        _viewModel.PlaylistUrl = "ftp://example.com/lista.m3u";
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        _viewModel.StatusMessage.Should().Be("La URL de la lista no es válida.");
+        await _loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
+        await _playlistStore.DidNotReceive().SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    [InlineData(301)]
+    [InlineData(999999)]
+    public async Task Should_ShowSpanishErrorAndNotSave_When_TimeoutIsOutOfRange(int timeoutSeconds)
+    {
+        _viewModel.PlaylistUrl = "https://example.com/nueva.m3u";
+        _viewModel.TimeoutSeconds = timeoutSeconds;
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        _viewModel.StatusMessage.Should().Be("El timeout debe estar entre 5 y 300 segundos.");
+        await _playlistStore.DidNotReceive().SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+    }
+
+    // Guardar una lista nueva navega a Canales; si la navegación
+    // falla (en tests no hay Shell), el mensaje dice la verdad —la
+    // lista sí se guardó— y el formulario queda limpio para que
+    // reintentar no cree un duplicado.
+    [Fact]
+    public async Task Should_ReportSavedAndResetForm_When_NavigationAfterSaveFails()
+    {
+        _viewModel.PlaylistUrl = "https://example.com/nueva.m3u";
+        _viewModel.PlaylistName = "Nueva";
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        await _playlistStore.Received(1).SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+        _viewModel.StatusMessage.Should().Be("Lista guardada y activada: Nueva. No se pudo abrir Canales.");
+        _viewModel.PlaylistUrl.Should().BeEmpty();
+        _viewModel.PlaylistName.Should().BeEmpty();
+        _viewModel.IsBusy.Should().BeFalse();
+    }
+
+    // Borrar la lista activa que se estaba editando: el formulario se
+    // limpia (guardar la resucitaría), hay mensaje de estado y el
+    // contenido cargado se recarga sin ella.
+    [Fact]
+    public async Task Should_ResetFormAndReloadChannels_When_ActivePlaylistBeingEditedIsDeleted()
+    {
+        await _channelsViewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        _channelsViewModel.VisibleChannels.Should().ContainSingle().Which.Title.Should().Be("First One");
+        _viewModel.EditCommand.Execute(First);
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Second]);
+        // Activa al inicializar y al comprobar el borrado; tras borrarla,
+        // la recarga ya no encuentra lista activa.
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(First, First, (SavedPlaylist?)null);
+
+        await _viewModel.DeleteCommand.ExecuteAsync(First);
+
+        _viewModel.IsEditing.Should().BeFalse();
+        _viewModel.PlaylistUrl.Should().BeEmpty();
+        _viewModel.StatusMessage.Should().Be("Lista borrada: First.");
+        _viewModel.IsBusy.Should().BeFalse();
+        _channelsViewModel.HasNoPlaylist.Should().BeTrue();
+    }
+
+    // Con una operación en marcha, borrar (o guardar/activar/editar)
+    // se ignora: nada en paralelo contra el mismo store.
+    [Fact]
+    public async Task Should_IgnoreDelete_When_AnotherOperationIsBusy()
+    {
+        _viewModel.IsBusy = true;
+
+        await _viewModel.DeleteCommand.ExecuteAsync(First);
+
+        await _playlistStore.DidNotReceive().DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 }

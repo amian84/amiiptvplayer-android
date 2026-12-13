@@ -25,6 +25,6 @@ public sealed partial class ThemesPage : ContentPage
         _ = SafeFireAndForget.RunAsync(
             _viewModel.LoadCommand.ExecuteAsync(null),
             _logger,
-            _ => _viewModel.ErrorMessage = "The theme could not be loaded.");
+            _ => _viewModel.ErrorMessage = "No se pudo cargar el tema.");
     }
 }

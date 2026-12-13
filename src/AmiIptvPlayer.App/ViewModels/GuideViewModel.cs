@@ -160,7 +160,7 @@ public sealed partial class GuideViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            StatusMessage = "The guide could not be loaded.";
+            StatusMessage = "No se pudo cargar la guía.";
             LogLoadFailed(ex);
         }
         finally
@@ -215,6 +215,8 @@ public sealed partial class GuideViewModel : ObservableObject
         HasEpg = guide is not null;
         HasSelection = false;
         SelectedProgramme = null;
+        SelectedChannelTitle = null;
+        IsLiveSelected = false;
         SelectedProgrammeInfo = null;
         SelectedProgrammeStatusText = null;
         Rows.Clear();
@@ -227,8 +229,11 @@ public sealed partial class GuideViewModel : ObservableObject
         }
 
         StatusMessage = null;
+        // Snapshot del grupo antes de salir del hilo de UI: el
+        // delegado no debe leer la propiedad cuando corra.
+        string groupName = SelectedGroupName;
         (List<GuideRow> rows, int nextSkip, int totalChannels) =
-            await Task.Run(() => LoadRowWindow(guide, SelectedGroupName, skip: 0));
+            await Task.Run(() => LoadRowWindow(guide, groupName, skip: 0));
         if (sequence != _buildSequence)
         {
             return;

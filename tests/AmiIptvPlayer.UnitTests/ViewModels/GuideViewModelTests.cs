@@ -20,6 +20,8 @@ public sealed class GuideViewModelTests
     private static readonly Uri SportUri = new("https://example.test/sport-one.m3u8");
 
 
+    private static readonly DateTimeOffset FixedNow = new(2026, 12, 13, 16, 30, 0, TimeSpan.Zero);
+
     private readonly PlaybackCoordinator _playbackCoordinator = new();
     private readonly PlayerViewModel _player;
 
@@ -110,7 +112,7 @@ public sealed class GuideViewModelTests
             NullLogger<ChannelsViewModel>.Instance,
             Substitute.For<IEpgService>(),
             Substitute.For<IEpgMatchStore>(),
-            TimeProvider.System,
+            new FakeTimeProvider(FixedNow),
             Substitute.For<IEpgDiagnosticsStore>(),
             Substitute.For<IChannelVariantPicker>(),
             _playbackCoordinator,
@@ -119,7 +121,7 @@ public sealed class GuideViewModelTests
             channels,
             Substitute.For<IEpgService>(),
             _player,
-            TimeProvider.System,
+            new FakeTimeProvider(FixedNow),
             NullLogger<GuideViewModel>.Instance);
     }
 
@@ -130,7 +132,7 @@ public sealed class GuideViewModelTests
 
     private static GuideProgrammeItem LiveProgramme(ChannelItemViewModel channel)
     {
-        DateTimeOffset now = TimeProvider.System.GetUtcNow();
+        DateTimeOffset now = FixedNow;
         return new GuideProgrammeItem(
             channel,
             new EpgProgramme("news.es", "News", now.AddHours(-1), now.AddHours(1), null, null, null),

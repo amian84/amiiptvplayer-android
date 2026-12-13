@@ -17,10 +17,13 @@ namespace AmiIptvPlayer.App.Platforms.Android.Handlers;
 // AmiIptvPlayer.Media3.Ffmpeg) aporta decodificadores software de audio
 // (AC-3/E-AC-3) cuando el dispositivo no tiene decodificador hardware.
 // DefaultRenderersFactory carga esos renderers por reflexión; el código
-// C# nunca llama a las clases FFmpeg. Todo es defensivo: ningún método
-// lanza (null-checks y try/catch), para que un fallo del reproductor no
+// C# nunca llama a las clases FFmpeg. Casi todo es defensivo
+// (null-checks y try/catch), para que un fallo del reproductor no
 // pueda reventar la app como el NullReferenceException del primer play
-// a pantalla completa (pauta 52).
+// a pantalla completa (pauta 52). La única excepción es
+// CreatePlatformView, que falla rápido si no hay MauiContext o el
+// ExoPlayer no se puede construir: sin reproductor no hay vista que
+// mostrar y seguir con un manejador a medias sería peor.
 // CA1001: el listener se libera en DisconnectHandler, que es el ciclo
 // de vida del manejador en MAUI (el manejador nunca se Disposea).
 #pragma warning disable CA1001
@@ -186,33 +189,62 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
 
     protected override void DisconnectHandler(PlayerView platformView)
     {
-        try
+        // Cada paso va en su propio try: si quitar el listener o parar
+        // lanza, el resto (y sobre todo Release) se ejecuta igual. Con
+        // un solo try, una excepción temprana dejaba el ExoPlayer sin
+        // liberar y potencialmente sonando desacoplado de la vista.
+        IExoPlayer? player = _player;
+        PlayerListener? listener = _listener;
+        ReleaseStep(ReleasePlaybackClaim, "No se pudo soltar el reclamo de reproducción.");
+        if (listener is not null)
         {
-            ReleasePlaybackClaim();
-            if (_listener is not null)
+            ReleaseStep(() => player?.RemoveListener(listener), "No se pudo quitar el listener del reproductor.");
+            try
             {
-                _player?.RemoveListener(_listener);
-                _listener.Dispose();
+                listener.Dispose();
+            }
+            catch (Exception ex)
+            {
+                LogError("No se pudo liberar el listener del reproductor.", ex);
+            }
+            finally
+            {
                 _listener = null;
             }
+        }
 
-            // Parar y vaciar antes de liberar (pauta 55): un manejador
-            // desconectado no puede seguir sonando ni conservar la
-            // fuente para resucitar si la vista se vuelve a montar.
-            platformView.Player = null;
-            _player?.Stop();
-            _player?.ClearMediaItems();
-            _player?.Release();
+        // Parar y vaciar antes de liberar (pauta 55): un manejador
+        // desconectado no puede seguir sonando ni conservar la fuente
+        // para resucitar si la vista se vuelve a montar.
+        ReleaseStep(() => platformView.Player = null, "No se pudo desacoplar el reproductor de la vista.");
+        try
+        {
+            ReleaseStep(() => player?.Stop(), "No se pudo parar el reproductor al liberarlo.");
+            ReleaseStep(() => player?.ClearMediaItems(), "No se pudo vaciar el reproductor al liberarlo.");
+        }
+        finally
+        {
+            ReleaseStep(() => player?.Release(), "No se pudo liberar el reproductor.");
+            _player = null;
+            _currentUrl = null;
+            _audioTracksLogged = false;
+        }
+
+        base.DisconnectHandler(platformView);
+    }
+
+    // Un paso de la liberación en DisconnectHandler: si lanza, queda en
+    // el log y los demás pasos se ejecutan igual.
+    private void ReleaseStep(Action step, string errorMessage)
+    {
+        try
+        {
+            step();
         }
         catch (Exception ex)
         {
-            LogError("No se pudo liberar el reproductor.", ex);
+            LogError(errorMessage, ex);
         }
-
-        _player = null;
-        _currentUrl = null;
-        _audioTracksLogged = false;
-        base.DisconnectHandler(platformView);
     }
 
     private static void MapSource(ExoPlayerViewHandler handler, ExoPlayerView view) =>
@@ -249,8 +281,20 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         }
     }
 
-    private static void MapAspect(ExoPlayerViewHandler handler, ExoPlayerView view) =>
-        handler.ApplyAspect(handler.PlatformView, view.Aspect);
+    private static void MapAspect(ExoPlayerViewHandler handler, ExoPlayerView view)
+    {
+        try
+        {
+            // PlatformView se evalúa dentro del try, como en
+            // MapShouldShowPlaybackControls: si el manejador aún no
+            // tiene vista de plataforma, no debe lanzar fuera.
+            handler.ApplyAspect(handler.PlatformView, view.Aspect);
+        }
+        catch (Exception ex)
+        {
+            handler.LogError("No se pudo aplicar el aspecto del reproductor.", ex);
+        }
+    }
 
     // Fuente nueva: se carga solo si la URL ha cambiado (un rebind de la
     // misma URL no reinicia el stream); vaciarla para el reproductor.
@@ -279,10 +323,11 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
             if (string.Equals(_currentUrl, url, StringComparison.Ordinal))
             {
                 // Misma fuente: no se reinicia el stream, pero el estado
-                // se reafirma (pauta 55): si el coordinador dice que
-                // suena, este reproductor es el único que suena; si dice
-                // pausa, el nativo se pausa aunque la fuente no cambie.
-                if (VirtualView.IsPlaying)
+                // se reafirma (pauta 55) con el mismo criterio que una
+                // fuente nueva: solo suena si ShouldAutoPlay e IsPlaying
+                // lo piden; en caso contrario el nativo se pausa aunque
+                // la fuente no cambie.
+                if (VirtualView.ShouldAutoPlay && VirtualView.IsPlaying)
                 {
                     ClaimPlayback();
                     player.Play();

@@ -23,11 +23,14 @@ public sealed class ChannelsViewModelTests
     private static readonly Uri SportUri = new("https://example.test/sport-one.m3u8");
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
 
-    private static readonly PlaylistCatalog SampleParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null),
+    // Catálogo nuevo por test: el de la librería cachea claves de
+    // agrupación, así que compartirlo entre tests en paralelo es
+    // estado mutable compartido.
+    private static PlaylistCatalog SampleCatalog() => TestCatalog.Catalog(TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null),
             TestCatalog.Entry(2, "Movie One", MovieUri, null, "Movies", AmiIptvParser.ContentKind.Movie, null, null),
             TestCatalog.Entry(3, "Sport One", SportUri, null, "Sports", AmiIptvParser.ContentKind.Live, null, null));
 
-    private static readonly PlaylistCatalog ReloadedParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null));
+    private static PlaylistCatalog ReloadedCatalog() => TestCatalog.Catalog(TestCatalog.Entry(1, "News One", NewsUri, null, "News", AmiIptvParser.ContentKind.Live, null, null));
 
     private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
@@ -62,7 +65,7 @@ public sealed class ChannelsViewModelTests
         IPlaylistLoader effectiveLoader = loader ?? Substitute.For<IPlaylistLoader>();
         if (loader is null)
         {
-            effectiveLoader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+            effectiveLoader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleCatalog());
         }
 
         var service = new PlaylistService(effectiveLoader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
@@ -201,7 +204,7 @@ public sealed class ChannelsViewModelTests
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
         loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
-            .Returns(SampleParsed, ReloadedParsed);
+            .Returns(SampleCatalog(), ReloadedCatalog());
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -296,11 +299,11 @@ public sealed class ChannelsViewModelTests
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         var picked = new TaskCompletionSource<int?>();
-        bool pickerCalled = false;
+        var pickerCalled = new TaskCompletionSource();
         _variantPicker.PickVariantAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                pickerCalled = true;
+                pickerCalled.TrySetResult();
                 return picked.Task;
             });
 
@@ -311,13 +314,11 @@ public sealed class ChannelsViewModelTests
         ChannelItemViewModel sport = viewModel.VisibleChannels.First(channel => channel.Title == "Sport One");
 
         viewModel.SelectedChannel = grouped;
-        await WaitUntilAsync(() => pickerCalled);
+        await pickerCalled.Task;
 
+        // Con el picker bloqueado, el guard está activo y la segunda
+        // selección se ignora en el acto (sin esperas).
         viewModel.SelectedChannel = sport;
-        for (int i = 0; i < 50; i++)
-        {
-            await Task.Yield();
-        }
 
         picked.SetResult(0);
         await WaitUntilAsync(() => _player.CurrentChannel is not null);
@@ -680,7 +681,7 @@ public sealed class ChannelsViewModelTests
             },
             new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
 
-        ChannelsViewModel.FindProgrammes(guide, new Channel(1, "Canal Desconocido", NewsUri, "https://static.epg.best/es/LA1.es.png", "Spain", DomainContentKind.Live, null, null))
+        ChannelsViewModel.FindProgrammes(guide, new Channel(1, "Canal Desconocido", NewsUri, "https://example.test/es/LA1.es.png", "Spain", DomainContentKind.Live, null, null))
             .Should().ContainSingle(programme => programme.Title == "Telediario");
         ChannelsViewModel.FindProgrammes(guide, new Channel(2, "Canal Desconocido", NewsUri, "https://example.test/picons/la1.png", "Spain", DomainContentKind.Live, null, null))
             .Should().BeEmpty();
@@ -715,7 +716,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_IncludeConflict_When_TvgIdConflictsWithTitle()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         var guide = new EpgGuide(
             new Dictionary<string, IReadOnlyList<EpgProgramme>>
             {
@@ -803,7 +804,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_WriteEpgDiagnostics_When_ListIsEnriched()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         var guide = new EpgGuide(
             new Dictionary<string, IReadOnlyList<EpgProgramme>>
             {
@@ -866,7 +867,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_UsePersistedMatches_When_SavedMatchesAreValid()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow);
         _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
         _epgMatchStore.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
@@ -886,7 +887,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_RegenerateMatches_When_SavedMatchesAreStale()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow);
         _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
         _epgMatchStore.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
@@ -909,7 +910,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_RefreshEpg_When_CachedGuideIsOlderThanRefreshInterval()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         EpgGuide oldGuide = CreateLiveGuide(FixedNow.AddHours(-25));
         EpgGuide freshGuide = CreateLiveGuide(FixedNow);
         _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(oldGuide);
@@ -928,7 +929,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_NotRefreshEpg_When_CachedGuideIsWithinRefreshInterval()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow.AddHours(-1));
         _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
         ChannelsViewModel viewModel = CreateViewModel();
@@ -946,7 +947,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_DownloadGuide_When_NoCachedGuideForCurrentSource()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow);
         _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns((EpgGuide?)null);
         _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(Result.Success(guide));
@@ -965,7 +966,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_RegenerateMatches_When_EpgSourceChanges()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow) with { SourceHash = "fuente-nueva" };
         _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
         _epgMatchStore.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
@@ -991,7 +992,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_ClearProgrammes_When_EpgSourceBecomesUnavailable()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow);
         _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>())
             .Returns(guide, (EpgGuide?)null);
@@ -1015,7 +1016,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_CoalesceEnrichment_When_PlaylistIsReappliedWhileEpgIsInFlight()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow);
         var guideGate = new TaskCompletionSource<EpgGuide?>(TaskCreationOptions.RunContinuationsAsynchronously);
         _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guideGate.Task);
@@ -1038,7 +1039,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_KeepAppliedGuide_When_BackgroundRefreshOfExpiredGuideFails()
     {
-        var timeProvider = new FixedTimeProvider(FixedNow);
+        var timeProvider = new FakeTimeProvider(FixedNow);
         _timeProvider = timeProvider;
         var guide = new EpgGuide(
             new Dictionary<string, IReadOnlyList<EpgProgramme>>
@@ -1064,7 +1065,7 @@ public sealed class ChannelsViewModelTests
         await viewModel.WhenEpgEnrichedAsync();
         viewModel.VisibleChannels[0].HasEpgProgramme.Should().BeTrue();
 
-        timeProvider.UtcNow = FixedNow.AddHours(25);
+        timeProvider.Advance(TimeSpan.FromHours(25));
         await viewModel.ReloadAsync(TestContext.Current.CancellationToken);
         await viewModel.WhenEpgEnrichedAsync();
 
@@ -1079,7 +1080,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_NotRetryEpgImmediately_When_BackgroundEnrichmentFailed()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns((EpgGuide?)null);
         _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>())
             .Returns(Result.Failure<EpgGuide>(EpgErrors.DownloadFailed("La descarga agotó el tiempo de espera (example.test).")));
@@ -1104,7 +1105,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_ReusePersistedMatches_When_GuideWasRedownloadedWithSameChannelIds()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow) with { SourceHash = "fuente" };
         _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
         _epgMatchStore.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
@@ -1128,7 +1129,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_PersistEmptyMatches_When_NoChannelMatchesTheGuide()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         var guide = new EpgGuide(
             new Dictionary<string, IReadOnlyList<EpgProgramme>>
             {
@@ -1164,7 +1165,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_ReuseEmptyPersistedMatches_When_SavedSetIsEmpty()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow) with { SourceHash = "fuente" };
         _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guide);
         _epgMatchStore.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
@@ -1233,7 +1234,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_LoadPlaylistWithoutWaitingForEpg_When_EpgIsSlow()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         EpgGuide guide = CreateLiveGuide(FixedNow);
         var guideGate = new TaskCompletionSource<EpgGuide?>(TaskCreationOptions.RunContinuationsAsynchronously);
         _epgService.GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(guideGate.Task);
@@ -1520,17 +1521,38 @@ public sealed class ChannelsViewModelTests
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
         loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ParsedWith(
             TestCatalog.Entry(1, "La 1 HD 1080", NewsUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
-            TestCatalog.Entry(2, "La 1 HD", MovieUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null)));
+            TestCatalog.Entry(2, "La 1 HD", MovieUri, null, "Spain", AmiIptvParser.ContentKind.Live, null, null),
+            TestCatalog.Entry(3, "Sport One", SportUri, null, "Sports", AmiIptvParser.ContentKind.Live, null, null)));
+        var picked = new TaskCompletionSource<int?>();
+        var pickerCalled = new TaskCompletionSource();
         _variantPicker.PickVariantAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
-            .Returns((int?)null);
+            .Returns(_ =>
+            {
+                pickerCalled.TrySetResult();
+                return picked.Task;
+            });
         ChannelsViewModel viewModel = CreateViewModel(loader);
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel grouped = viewModel.VisibleChannels.First(channel => channel.Title == "La 1 HD 1080");
+        ChannelItemViewModel sport = viewModel.VisibleChannels.First(channel => channel.Title == "Sport One");
 
-        viewModel.SelectedChannel = viewModel.VisibleChannels[0];
-        await WaitUntilAsync(() => _player.CurrentChannel is not null);
+        viewModel.SelectedChannel = grouped;
+        await pickerCalled.Task;
+        picked.SetResult(null);
 
-        _player.CurrentChannel.Should().BeNull();
-        await _historyStore.DidNotReceive().AddAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>());
+        // Seleccionar otro canal prueba que la selección cancelada
+        // terminó (guard liberado) sin reproducir el agrupado: se
+        // reintenta la selección hasta que el guard se libera.
+        for (int i = 0; i < 10_000 && _player.CurrentChannel != sport; i++)
+        {
+            viewModel.SelectedChannel = sport;
+            await Task.Yield();
+        }
+
+        _player.CurrentChannel.Should().Be(sport);
+        await _historyStore.Received(1).AddAsync(SportUri, Arg.Any<CancellationToken>());
+        await _historyStore.DidNotReceive().AddAsync(NewsUri, Arg.Any<CancellationToken>());
+        await _historyStore.DidNotReceive().AddAsync(MovieUri, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1777,7 +1799,7 @@ public sealed class ChannelsViewModelTests
     public async Task Should_NotReloadPlaylist_When_ChangingTabs()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleCatalog());
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -1802,7 +1824,7 @@ public sealed class ChannelsViewModelTests
             attempts++;
             return attempts == 1
                 ? throw new HttpRequestException("boom")
-                : SampleParsed;
+                : SampleCatalog();
         });
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
@@ -1831,7 +1853,7 @@ public sealed class ChannelsViewModelTests
             attempts++;
             return attempts == 1
                 ? throw new InvalidOperationException("boom")
-                : SampleParsed;
+                : SampleCatalog();
         });
         ChannelsViewModel viewModel = CreateViewModel(loader);
 
@@ -1852,7 +1874,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_UseCachedPlaylist_When_CacheIsFresh()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedCatalog(FixedNow));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
@@ -1873,7 +1895,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_DownloadPlaylistInBackground_When_CacheIsStale()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedCatalog(FixedNow.AddHours(-6)));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
         var download = new TaskCompletionSource<PlaylistCatalog>();
@@ -1909,10 +1931,10 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_DownloadPlaylistInBackground_When_RefreshOnStartupIsEnabled()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedCatalog(FixedNow));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ReloadedParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(ReloadedCatalog());
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore, refreshPlaylistOnStartup: true);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -1928,10 +1950,10 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_DownloadPlaylist_When_ThereIsNoCacheForTheActiveList()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         IPlaylistCacheStore cacheStore = CacheStoreReturning(null);
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleCatalog());
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -1948,7 +1970,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_UseEachPlaylistCopyWithoutDownloading_When_ActivePlaylistChanges()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         var otherUri = new Uri("https://example.com/other.m3u");
         var other = new SavedPlaylist("other-id", "Other", otherUri, "Agent", 30, null);
         PlaylistCatalog otherCached = TestCatalog.Catalog(
@@ -1987,7 +2009,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_KeepCachedPlaylistWithoutError_When_BackgroundRefreshFails()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedCatalog(FixedNow.AddHours(-6)));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
         loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
@@ -2015,7 +2037,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_KeepCachedPlaylist_When_ForcedRefreshFails()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedCatalog(FixedNow));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
         loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
@@ -2037,10 +2059,10 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_DownloadPlaylist_When_RefreshIsForced()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         IPlaylistCacheStore cacheStore = CacheStoreReturning(CachedCatalog(FixedNow));
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleCatalog());
         ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
 
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
@@ -2061,7 +2083,7 @@ public sealed class ChannelsViewModelTests
     [Fact]
     public async Task Should_UseEachPlaylistGuideWithoutDownloading_When_ActivePlaylistChanges()
     {
-        _timeProvider = new FixedTimeProvider(FixedNow);
+        _timeProvider = new FakeTimeProvider(FixedNow);
         var otherUri = new Uri("https://example.com/other.m3u");
         var other = new SavedPlaylist("other-id", "Other", otherUri, "Agent", 30, null);
         EpgGuide GuideFor(string channelId, string title) => new(
@@ -2208,26 +2230,22 @@ public sealed class ChannelsViewModelTests
             },
             loadedAt);
 
-    private sealed class FixedTimeProvider : TimeProvider
-    {
-        public FixedTimeProvider(DateTimeOffset utcNow)
-        {
-            UtcNow = utcNow;
-        }
-
-        public DateTimeOffset UtcNow { get; set; }
-
-        public override DateTimeOffset GetUtcNow() => UtcNow;
-    }
-
-    // Bounded condition polling for the fire-and-forget selection path:
-    // no wall-clock waits, the loop only yields until the task completes.
+    // Espera acotada por condición para el camino fire-and-forget de
+    // selección: sin reloj de pared, solo cede el hilo; si la
+    // condición no se cumple, el test falla en vez de seguir a ciegas.
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        for (int i = 0; i < 100 && !condition(); i++)
+        for (int i = 0; i < 10_000; i++)
         {
+            if (condition())
+            {
+                return;
+            }
+
             await Task.Yield();
         }
+
+        throw new TimeoutException("La condición esperada no se cumplió.");
     }
 
     // Pauta 59: al cambiar la búsqueda, IsBusy se activa en el acto
@@ -2296,5 +2314,27 @@ public sealed class ChannelsViewModelTests
         busyStates.Should().Contain(true);
         viewModel.IsBusy.Should().BeFalse();
         viewModel.VisibleChannels.Should().ContainSingle(item => item.Title == "Sport One");
+    }
+
+    [Fact]
+    public async Task Should_RefreshFavouriteAndProgramme_When_CreatedItemStateIsRefreshed()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenEpgEnrichedAsync();
+        ChannelItemViewModel sport = viewModel.VisibleChannels.First(item => item.Title == "Sport One");
+        sport.IsFavourite = false;
+        sport.CurrentProgrammeTitle = "Programa viejo";
+        sport.CurrentProgrammeStart = FixedNow;
+        sport.CurrentProgrammeEnd = FixedNow.AddHours(1);
+        sport.CurrentProgrammeDescription = "Descripción vieja";
+
+        viewModel.RefreshCreatedItemState(sport);
+
+        sport.IsFavourite.Should().BeTrue();
+        sport.CurrentProgrammeTitle.Should().BeNull();
+        sport.CurrentProgrammeStart.Should().BeNull();
+        sport.CurrentProgrammeEnd.Should().BeNull();
+        sport.CurrentProgrammeDescription.Should().BeNull();
     }
 }

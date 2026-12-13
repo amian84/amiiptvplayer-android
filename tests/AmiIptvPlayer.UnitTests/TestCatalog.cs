@@ -35,3 +35,19 @@ internal static class TestCatalog
             options,
             loadedAt);
 }
+
+// Reloj falso compartido: hora fija que solo avanza cuando el test lo
+// pide, para que ningún test dependa del reloj de pared.
+internal sealed class FakeTimeProvider : TimeProvider
+{
+    private DateTimeOffset _utcNow;
+
+    public FakeTimeProvider(DateTimeOffset utcNow)
+    {
+        _utcNow = utcNow;
+    }
+
+    public override DateTimeOffset GetUtcNow() => _utcNow;
+
+    public void Advance(TimeSpan delta) => _utcNow = _utcNow.Add(delta);
+}

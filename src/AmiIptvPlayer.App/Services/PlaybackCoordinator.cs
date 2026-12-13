@@ -61,6 +61,14 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
 
     public void ResumePlayback(PlaybackTarget target)
     {
+        // Misma guarda que Play: reanudar hacia None dejaría el estado
+        // incoherente (IsPlaying true sin reproductor activo, ambos
+        // ViewModels vaciando su fuente).
+        if (target == PlaybackTarget.None)
+        {
+            throw new ArgumentOutOfRangeException(nameof(target), target, "Playback requires a target.");
+        }
+
         if (CurrentChannel is null)
         {
             return;

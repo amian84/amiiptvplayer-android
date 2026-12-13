@@ -20,6 +20,18 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     // de logs antes del primer paso del arranque.
     public const string DebugLoggingEnabledKey = "app_debug_logging_enabled";
 
+    // Opciones que ofrece Ajustes para cada periodicidad: un valor
+    // guardado fuera de estas opciones (legacy, corrupto o el 0 que
+    // puede empujar el Picker al quedar sin selección) se normaliza
+    // al defecto al leer y al guardar, para que el Picker nunca
+    // quede en blanco ni se guarde un intervalo imposible.
+    private static readonly int[] EpgRefreshIntervalOptions = [6, 12, 24, 48, 168];
+
+    private static readonly int[] PlaylistRefreshIntervalOptions = [1, 3, 5, 12, 24];
+
+    private static int NormalizeInterval(int hours, int[] options, int defaultHours) =>
+        options.Contains(hours) ? hours : defaultHours;
+
     public Task<bool> GetResetFiltersOnTabChangeAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -37,8 +49,11 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         string stored = Preferences.Get(EpgSourceModeKey, IAppSettingsStore.DefaultEpgSourceMode.ToString());
+        // TryParse acepta también numéricos ("7"): sin IsDefined, un
+        // valor guardado así daría un modo indefinido.
         return Task.FromResult(
             Enum.TryParse(stored, ignoreCase: true, out EpgSourceMode mode)
+                && Enum.IsDefined(mode)
                 ? mode
                 : IAppSettingsStore.DefaultEpgSourceMode);
     }
@@ -53,26 +68,38 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     public Task<int> GetEpgRefreshIntervalHoursAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(Preferences.Get(EpgRefreshIntervalHoursKey, IAppSettingsStore.DefaultEpgRefreshIntervalHours));
+        int stored = Preferences.Get(EpgRefreshIntervalHoursKey, IAppSettingsStore.DefaultEpgRefreshIntervalHours);
+        return Task.FromResult(NormalizeInterval(
+            stored,
+            EpgRefreshIntervalOptions,
+            IAppSettingsStore.DefaultEpgRefreshIntervalHours));
     }
 
     public Task SaveEpgRefreshIntervalHoursAsync(int hours, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Preferences.Set(EpgRefreshIntervalHoursKey, hours);
+        Preferences.Set(
+            EpgRefreshIntervalHoursKey,
+            NormalizeInterval(hours, EpgRefreshIntervalOptions, IAppSettingsStore.DefaultEpgRefreshIntervalHours));
         return Task.CompletedTask;
     }
 
     public Task<int> GetPlaylistRefreshIntervalHoursAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(Preferences.Get(PlaylistRefreshIntervalHoursKey, IAppSettingsStore.DefaultPlaylistRefreshIntervalHours));
+        int stored = Preferences.Get(PlaylistRefreshIntervalHoursKey, IAppSettingsStore.DefaultPlaylistRefreshIntervalHours);
+        return Task.FromResult(NormalizeInterval(
+            stored,
+            PlaylistRefreshIntervalOptions,
+            IAppSettingsStore.DefaultPlaylistRefreshIntervalHours));
     }
 
     public Task SavePlaylistRefreshIntervalHoursAsync(int hours, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Preferences.Set(PlaylistRefreshIntervalHoursKey, hours);
+        Preferences.Set(
+            PlaylistRefreshIntervalHoursKey,
+            NormalizeInterval(hours, PlaylistRefreshIntervalOptions, IAppSettingsStore.DefaultPlaylistRefreshIntervalHours));
         return Task.CompletedTask;
     }
 

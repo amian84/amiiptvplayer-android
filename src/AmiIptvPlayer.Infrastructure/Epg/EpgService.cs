@@ -38,6 +38,7 @@ public sealed partial class EpgService : IEpgService, IDisposable
     private readonly IEpgGuideStore _guideStore;
     private readonly ILogger<EpgService> _logger;
     private readonly ILogService _logService;
+    private readonly PlaylistOptions _options;
 
     // Las descargas se serializan: cambiar la configuración en
     // Ajustes mientras el enriquecimiento en segundo plano descarga no
@@ -49,22 +50,28 @@ public sealed partial class EpgService : IEpgService, IDisposable
     // Guía y Ajustes: resultado de la copia local ya resuelto en esta
     // sesión por lista+fuente y operaciones en vuelo por la misma
     // clave (id|hash de la fuente, nunca la URL). Todo acceso va bajo
-    // _stateLock. Pauta 77: el resultado se recuerda también cuando
-    // no hay copia o la guardada es de otra fuente (null): antes solo
-    // se recordaba la guía válida y cada llamada (enriquecimiento,
-    // Guía, Ajustes) volvía a leer el fichero entero, 566-1.182 ms
-    // varias veces seguidas. Una descarga nueva actualiza su clave.
+    // _stateLock. Pauta 77: la guía válida ya resuelta se recuerda
+    // para no releer el fichero entero en cada llamada; un resultado
+    // null no se recuerda, para recoger una copia que aparezca
+    // después sin reiniciar. Una descarga nueva actualiza su clave.
     private readonly object _stateLock = new();
     private readonly Dictionary<string, EpgGuide?> _cachedGuides = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Task<Result<EpgGuide>>> _inFlightRefreshes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Task<EpgGuide?>> _inFlightCachedLoads = new(StringComparer.Ordinal);
+
+    // Última fuente pedida por lista: una descarga de una fuente ya
+    // superada (encolada tras el lock mientras se cambiaba la
+    // configuración) no debe sobrescribir la copia local de la
+    // fuente nueva al terminar.
+    private readonly Dictionary<string, string> _latestSourceByPlaylist = new(StringComparer.Ordinal);
 
     public EpgService(
         IHttpClientFactory httpClientFactory,
         IXmlTvParser parser,
         IEpgGuideStore guideStore,
         ILogger<EpgService> logger,
-        ILogService logService)
+        ILogService logService,
+        PlaylistOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(httpClientFactory);
         ArgumentNullException.ThrowIfNull(parser);
@@ -76,6 +83,7 @@ public sealed partial class EpgService : IEpgService, IDisposable
         _guideStore = guideStore;
         _logger = logger;
         _logService = logService;
+        _options = options ?? PlaylistOptions.Default;
     }
 
     public void Dispose() => _downloadLock.Dispose();
@@ -100,7 +108,12 @@ public sealed partial class EpgService : IEpgService, IDisposable
         }
 
         string url = effective.Value.Trim();
-        string key = InFlightKey(playlist.Id, EpgSource.ComputeSourceHash(url));
+        string sourceHash = EpgSource.ComputeSourceHash(url);
+        string key = InFlightKey(playlist.Id, sourceHash);
+        lock (_stateLock)
+        {
+            _latestSourceByPlaylist[playlist.Id] = sourceHash;
+        }
         Task<Result<EpgGuide>> task;
         lock (_stateLock)
         {
@@ -181,9 +194,9 @@ public sealed partial class EpgService : IEpgService, IDisposable
         {
             if (_cachedGuides.TryGetValue(key, out EpgGuide? inMemory))
             {
-                // Ya resuelta en esta sesión para esta lista y fuente
-                // (guía válida, sin copia o copia de otra fuente): no
-                // se vuelve a leer el fichero (pauta 77).
+                // Guía válida ya resuelta en esta sesión para esta
+                // lista y fuente: no se vuelve a leer el fichero
+                // (pauta 77).
                 return inMemory;
             }
 
@@ -214,15 +227,39 @@ public sealed partial class EpgService : IEpgService, IDisposable
         try
         {
             long started = Stopwatch.GetTimestamp();
-            EpgGuide? stored = await _guideStore.GetAsync(playlist.Id, CancellationToken.None);
-            stored ??= await MigrateLegacyGuideAsync(playlist, sourceHash, CancellationToken.None);
+            EpgGuide? stored;
+            bool readFailed = false;
+            try
+            {
+                stored = await _guideStore.GetAsync(playlist.Id, CancellationToken.None);
+                if (stored is null || !IsFromSource(stored, sourceHash))
+                {
+                    // Sin copia, o copia de otra fuente: la guía
+                    // única anterior aún puede ser de esta fuente y
+                    // se aprovecha migrándola.
+                    stored = await MigrateLegacyGuideAsync(playlist, sourceHash, CancellationToken.None)
+                        ?? stored;
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Un fallo leyendo la copia no propaga a los que
+                // esperan ni se recuerda: se devuelve null y la
+                // próxima llamada lo reintenta.
+                _logService.LogWarning("EPG", $"No se pudo leer la copia local de la guía ({ex.GetType().Name}).");
+                stored = null;
+                readFailed = true;
+            }
 
             // La copia solo vale si vino de la fuente que la lista
             // tiene configurada ahora: al cambiar de modo, de URL
             // custom o de URL de la lista, la guía anterior no se
             // muestra y el enriquecimiento descarga la de la fuente
-            // nueva. El resultado (también null) queda recordado por
-            // lista+fuente para no releer el fichero (pauta 77).
+            // nueva. El resultado (también el null: sin copia o de
+            // otra fuente) queda recordado por lista+fuente para no
+            // releer el fichero en cada llamada (pauta 77); una
+            // descarga posterior lo sobrescribe. Solo un fallo de
+            // lectura no se recuerda, para reintentarlo.
             EpgGuide? guide = stored is not null && IsFromSource(stored, sourceHash)
                 ? stored
                 : null;
@@ -230,15 +267,17 @@ public sealed partial class EpgService : IEpgService, IDisposable
             {
                 // Una descarga terminada mientras se leía la copia
                 // deja una guía más nueva en memoria: no se pisa.
-                if (!_cachedGuides.TryGetValue(key, out EpgGuide? current)
-                    || current is null
-                    || (guide is not null && current.LoadedAt <= guide.LoadedAt))
+                if (!readFailed
+                    && (guide is null
+                        || !_cachedGuides.TryGetValue(key, out EpgGuide? current)
+                        || current is null
+                        || current.LoadedAt <= guide.LoadedAt))
                 {
                     _cachedGuides[key] = guide;
                 }
-                else
+                else if (_cachedGuides.TryGetValue(key, out EpgGuide? cached) && cached is not null)
                 {
-                    guide = current;
+                    guide = cached;
                 }
             }
 
@@ -294,8 +333,17 @@ public sealed partial class EpgService : IEpgService, IDisposable
             return null;
         }
 
-        await _guideStore.SaveAsync(playlist.Id, legacy, cancellationToken);
-        await _guideStore.ClearLegacyAsync(cancellationToken);
+        try
+        {
+            await _guideStore.SaveAsync(playlist.Id, legacy, cancellationToken);
+            await _guideStore.ClearLegacyAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Guardar la migración es best-effort: la guía legacy se
+            // sirve igual aunque no se pueda persistir su copia.
+            _logService.LogWarning("EPG", $"No se pudo guardar la guía anterior migrada ({ex.GetType().Name}).");
+        }
         _logService.LogInfo("EPG", $"Guía EPG anterior aprovechada para la lista {playlist.Name}.");
         return legacy;
     }
@@ -334,7 +382,7 @@ public sealed partial class EpgService : IEpgService, IDisposable
             // Xtream respondía HTTP 401 aunque la misma URL de
             // xmltv.php cargaba en Chrome.
             string userAgent = string.IsNullOrWhiteSpace(playlist.UserAgent)
-                ? PlaylistOptions.Default.DefaultUserAgent
+                ? _options.DefaultUserAgent
                 : playlist.UserAgent;
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             // Sin validar: es el User-Agent que el usuario configuró
@@ -370,15 +418,33 @@ public sealed partial class EpgService : IEpgService, IDisposable
                     return _parser.Parse(stream, cancellationToken);
                 },
                 cancellationToken);
+            string sourceHash = EpgSource.ComputeSourceHash(url);
             EpgGuide guide = parsed with
             {
-                SourceHash = EpgSource.ComputeSourceHash(url),
+                SourceHash = sourceHash,
                 SourceHost = uri.Host,
             };
-            await _guideStore.SaveAsync(playlist.Id, guide, cancellationToken);
+            bool isLatestSource;
             lock (_stateLock)
             {
-                _cachedGuides[InFlightKey(playlist.Id, guide.SourceHash!)] = guide;
+                isLatestSource = !_latestSourceByPlaylist.TryGetValue(playlist.Id, out string? latest)
+                    || string.Equals(latest, sourceHash, StringComparison.Ordinal);
+                _cachedGuides[InFlightKey(playlist.Id, sourceHash)] = guide;
+            }
+
+            if (isLatestSource)
+            {
+                try
+                {
+                    await _guideStore.SaveAsync(playlist.Id, guide, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Persistir es best-effort: la guía descargada y
+                    // parseada se sirve y queda en memoria aunque el
+                    // disco falle; no fracasa todo el refresco.
+                    _logService.LogWarning("EPG", $"No se pudo guardar la copia local de la guía ({ex.GetType().Name}).");
+                }
             }
 
             int programmeCount = guide.ProgrammesByChannel.Values.Sum(programmes => programmes.Count);

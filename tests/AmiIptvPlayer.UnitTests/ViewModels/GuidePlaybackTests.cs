@@ -27,7 +27,10 @@ public sealed class GuidePlaybackTests
     private static readonly Uri XxxUri = new("https://example.test/cine-xxx.m3u8");
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
 
-    private static readonly PlaylistCatalog SampleParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "La 1 HD 1080", La1Hd1080Uri, null, "General", AmiIptvParser.ContentKind.Live, "la1.es", null),
+    private static readonly DateTimeOffset FixedNow = new(2026, 12, 13, 16, 30, 0, TimeSpan.Zero);
+
+    // Catálogo nuevo por test (sin estado mutable compartido).
+    private static PlaylistCatalog SampleCatalog() => TestCatalog.Catalog(TestCatalog.Entry(1, "La 1 HD 1080", La1Hd1080Uri, null, "General", AmiIptvParser.ContentKind.Live, "la1.es", null),
             TestCatalog.Entry(2, "La 1 HD", La1HdUri, null, "General", AmiIptvParser.ContentKind.Live, "la1.es", null),
             TestCatalog.Entry(3, "Antena 3 HD", Antena3HdUri, null, "General", AmiIptvParser.ContentKind.Live, "antena3.es", null),
             TestCatalog.Entry(4, "Antena 3", Antena3Uri, null, "General", AmiIptvParser.ContentKind.Live, "antena3.es", null),
@@ -37,7 +40,7 @@ public sealed class GuidePlaybackTests
 
     private static EpgGuide LiveGuide()
     {
-        DateTimeOffset now = TimeProvider.System.GetUtcNow();
+        DateTimeOffset now = FixedNow;
         DateTimeOffset start = now.AddHours(-1);
         DateTimeOffset end = now.AddHours(1);
         return new EpgGuide(
@@ -70,7 +73,7 @@ public sealed class GuidePlaybackTests
         IEpgDiagnosticsStore epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
         IChannelVariantPicker variantPicker = Substitute.For<IChannelVariantPicker>();
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(catalog ?? SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(catalog ?? SampleCatalog());
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
@@ -94,7 +97,7 @@ public sealed class GuidePlaybackTests
             NullLogger<ChannelsViewModel>.Instance,
             channelsEpgService,
             epgMatchStore,
-            TimeProvider.System,
+            new FakeTimeProvider(FixedNow),
             epgDiagnosticsStore,
             variantPicker,
             coordinator,
@@ -103,7 +106,7 @@ public sealed class GuidePlaybackTests
             channels,
             guideEpgService,
             player,
-            TimeProvider.System,
+            new FakeTimeProvider(FixedNow),
             NullLogger<GuideViewModel>.Instance,
             variantPicker);
         return new Setup(channels, guide, player, coordinator, appSettingsStore, variantPicker);
@@ -264,7 +267,7 @@ public sealed class GuidePlaybackTests
     [Fact]
     public async Task Should_StartAtLiveProgramme_When_GuideHasPastProgrammes()
     {
-        DateTimeOffset now = TimeProvider.System.GetUtcNow();
+        DateTimeOffset now = FixedNow;
         var guide = new EpgGuide(
             new Dictionary<string, IReadOnlyList<EpgProgramme>>
             {
@@ -298,7 +301,7 @@ public sealed class GuidePlaybackTests
     [Fact]
     public async Task Should_CreateOnlyFirstRowWindow_When_GuideHasManyChannels()
     {
-        DateTimeOffset now = TimeProvider.System.GetUtcNow();
+        DateTimeOffset now = FixedNow;
         var entries = new List<PlaylistEntry>(85);
         var programmes = new Dictionary<string, IReadOnlyList<EpgProgramme>>();
         for (int i = 1; i <= 85; i++)
@@ -335,5 +338,21 @@ public sealed class GuidePlaybackTests
         await setup.Guide.LoadMoreRowsCommand.ExecuteAsync(null);
 
         setup.Guide.Rows.Should().HaveCount(85);
+    }
+
+    [Fact]
+    public async Task Should_ClearSelection_When_GuideIsReloaded()
+    {
+        Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
+        setup.Guide.SelectProgrammeCommand.Execute(setup.Guide.Rows[0].Programmes[0]);
+        setup.Guide.SelectedChannelTitle.Should().NotBeNullOrWhiteSpace();
+        setup.Guide.IsLiveSelected.Should().BeTrue();
+
+        await setup.Guide.ReloadAsync(TestContext.Current.CancellationToken);
+
+        setup.Guide.HasSelection.Should().BeFalse();
+        setup.Guide.SelectedProgramme.Should().BeNull();
+        setup.Guide.SelectedChannelTitle.Should().BeNull();
+        setup.Guide.IsLiveSelected.Should().BeFalse();
     }
 }

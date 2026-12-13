@@ -90,5 +90,13 @@ public sealed class EpgMatchStore : IEpgMatchStore
     private static EpgMatchSet? ToMatchSet(EpgMatchFile? file) =>
         file is null || string.IsNullOrWhiteSpace(file.PlaylistId)
             ? null
-            : new EpgMatchSet(file.PlaylistId, file.EpgLoadedAt, file.Matches, file.SourceHash, file.ChannelIdsHash);
+            : new EpgMatchSet(
+                file.PlaylistId,
+                file.EpgLoadedAt,
+                // Colección o entradas nulas de un JSON con forma
+                // corrupta se normalizan a vacío en vez de reventar
+                // en el consumidor.
+                (file.Matches ?? []).Where(match => match is not null).ToList(),
+                file.SourceHash,
+                file.ChannelIdsHash);
 }

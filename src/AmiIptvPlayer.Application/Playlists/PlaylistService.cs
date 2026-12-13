@@ -58,30 +58,41 @@ public sealed partial class PlaylistService
         }
         catch (InvalidPlaylistFormatException ex)
         {
-            LogInvalidPlaylist(_logger, playlistUri.Host, ex);
-            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(ex.Message));
+            LogInvalidPlaylist(_logger, playlistUri.Host, ex.GetType().Name);
+            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(InvalidFormatDetail));
+        }
+        catch (TimeoutException ex)
+        {
+            // El adaptador traduce el timeout de Polly
+            // (TimeoutRejectedException) a TimeoutException: es un
+            // fallo esperado de la descarga, no una excepción que
+            // escape a la UI.
+            LogDownloadFailed(_logger, playlistUri.Host, ex.GetType().Name);
+            return Result.Failure<PlaylistCatalog>(PlaylistErrors.DownloadFailed("La descarga agotó el tiempo de espera."));
         }
         catch (HttpRequestException ex)
         {
-            LogDownloadFailed(_logger, playlistUri.Host, ex);
+            // Incluye el circuito abierto de Polly, que el adaptador
+            // traduce a HttpRequestException.
+            LogDownloadFailed(_logger, playlistUri.Host, ex.GetType().Name);
             return Result.Failure<PlaylistCatalog>(PlaylistErrors.DownloadFailed(DownloadFailureDetail(ex)));
         }
         catch (OperationCanceledException ex)
         {
-            LogLoadCancelled(_logger, playlistUri.Host, ex);
+            LogLoadCancelled(_logger, playlistUri.Host, ex.GetType().Name);
             return cancellationToken.IsCancellationRequested
                 ? Result.Failure<PlaylistCatalog>(PlaylistErrors.Cancelled)
                 : Result.Failure<PlaylistCatalog>(PlaylistErrors.DownloadFailed("La descarga agotó el tiempo."));
         }
         catch (UriFormatException ex)
         {
-            LogInvalidPlaylist(_logger, playlistUri.Host, ex);
-            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(ex.Message));
+            LogInvalidPlaylist(_logger, playlistUri.Host, ex.GetType().Name);
+            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(InvalidFormatDetail));
         }
         catch (ArgumentException ex)
         {
-            LogInvalidPlaylist(_logger, playlistUri.Host, ex);
-            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(ex.Message));
+            LogInvalidPlaylist(_logger, playlistUri.Host, ex.GetType().Name);
+            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(InvalidFormatDetail));
         }
     }
 
@@ -97,25 +108,31 @@ public sealed partial class PlaylistService
         }
         catch (InvalidPlaylistFormatException ex)
         {
-            LogInvalidTextPlaylist(_logger, ex);
-            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(ex.Message));
+            LogInvalidTextPlaylist(_logger, ex.GetType().Name);
+            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(InvalidFormatDetail));
         }
         catch (OperationCanceledException ex)
         {
-            LogTextLoadCancelled(_logger, ex);
+            LogTextLoadCancelled(_logger, ex.GetType().Name);
             return Result.Failure<PlaylistCatalog>(PlaylistErrors.Cancelled);
         }
         catch (UriFormatException ex)
         {
-            LogInvalidTextPlaylist(_logger, ex);
-            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(ex.Message));
+            LogInvalidTextPlaylist(_logger, ex.GetType().Name);
+            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(InvalidFormatDetail));
         }
         catch (ArgumentException ex)
         {
-            LogInvalidTextPlaylist(_logger, ex);
-            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(ex.Message));
+            LogInvalidTextPlaylist(_logger, ex.GetType().Name);
+            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(InvalidFormatDetail));
         }
     }
+
+    // Detalle fijo en español: el mensaje crudo de la excepción
+    // podría llevar la URL de la lista con sus credenciales (Xtream
+    // lleva username/password en la query) y nunca debe llegar a la
+    // UI ni a los logs; solo se registra el tipo de error.
+    private const string InvalidFormatDetail = "El contenido descargado no es una lista M3U válida.";
 
     // Detalle del fallo de descarga para la UI, en español y sin el
     // mensaje crudo de la excepción, que podría llevar la URL de la
@@ -125,20 +142,22 @@ public sealed partial class PlaylistService
             ? $"El servidor respondió HTTP {(int)statusCode}."
             : "No se pudo conectar con el servidor de la lista.";
 
-    // Only the host is logged: playlist URLs can carry credentials
-    // (Xtream user/password or signed URLs) in their userinfo or query.
-    [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Playlist {PlaylistHost} is not a valid M3U playlist")]
-    private static partial void LogInvalidPlaylist(ILogger logger, string playlistHost, Exception exception);
+    // Only the host and the error type are logged: playlist URLs can
+    // carry credentials (Xtream user/password or signed URLs) in
+    // their userinfo or query, and exception messages can embed the
+    // full URL, so the exception object never reaches the logger.
+    [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Playlist {PlaylistHost} is not a valid M3U playlist: {ErrorType}")]
+    private static partial void LogInvalidPlaylist(ILogger logger, string playlistHost, string errorType);
 
-    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Playlist {PlaylistHost} could not be downloaded")]
-    private static partial void LogDownloadFailed(ILogger logger, string playlistHost, Exception exception);
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Playlist {PlaylistHost} could not be downloaded: {ErrorType}")]
+    private static partial void LogDownloadFailed(ILogger logger, string playlistHost, string errorType);
 
-    [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "Playlist {PlaylistHost} load was cancelled")]
-    private static partial void LogLoadCancelled(ILogger logger, string playlistHost, Exception exception);
+    [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "Playlist {PlaylistHost} load was cancelled: {ErrorType}")]
+    private static partial void LogLoadCancelled(ILogger logger, string playlistHost, string errorType);
 
-    [LoggerMessage(EventId = 4, Level = LogLevel.Warning, Message = "The provided text is not a valid M3U playlist")]
-    private static partial void LogInvalidTextPlaylist(ILogger logger, Exception exception);
+    [LoggerMessage(EventId = 4, Level = LogLevel.Warning, Message = "The provided text is not a valid M3U playlist: {ErrorType}")]
+    private static partial void LogInvalidTextPlaylist(ILogger logger, string errorType);
 
-    [LoggerMessage(EventId = 5, Level = LogLevel.Warning, Message = "Playlist load from text was cancelled")]
-    private static partial void LogTextLoadCancelled(ILogger logger, Exception exception);
+    [LoggerMessage(EventId = 5, Level = LogLevel.Warning, Message = "Playlist load from text was cancelled: {ErrorType}")]
+    private static partial void LogTextLoadCancelled(ILogger logger, string errorType);
 }

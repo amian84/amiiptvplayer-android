@@ -14,4 +14,11 @@ public sealed record Channel(
     string? Group,
     ContentKind Kind,
     string? TvgId,
-    TimeSpan? Duration);
+    TimeSpan? Duration)
+{
+    // ToString redactado: la URL del stream puede llevar
+    // credenciales y nunca debe salir en un log o mensaje.
+    public override string ToString() =>
+        $"Channel {{ Number = {Number}, Title = {Title}, StreamUrlHost = {StreamUrl?.Host}, "
+        + $"Group = {Group}, Kind = {Kind}, TvgId = {TvgId} }}";
+}

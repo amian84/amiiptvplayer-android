@@ -217,6 +217,23 @@ public sealed class PlaylistCacheStoreTests : IDisposable
         (await GetAsync(store, PlaylistUri)).Should().BeNull();
     }
 
+
+    // Legacy con forma corrupta (canales nulos): no hay copia y no
+    // lanza.
+    [Fact]
+    public async Task Should_ReturnNull_When_LegacyCopyHasNullChannels()
+    {
+        Directory.CreateDirectory(_directory);
+        string hash = SourceUrlHash.Compute(PlaylistUri);
+        await File.WriteAllTextAsync(
+            PathFor("playlist-cache.json"),
+            "{\"SourceUrlHash\":\"" + hash + "\",\"LoadedAt\":\"2026-12-11T06:00:00+00:00\",\"Playlist\":{\"Channels\":null,\"Groups\":[],\"EpgUrl\":null}}",
+            TestContext.Current.CancellationToken);
+        var store = new PlaylistCacheStore(_directory);
+
+        (await GetAsync(store, PlaylistUri)).Should().BeNull();
+    }
+
     // La copia tal como la guardaba la app antes del motor común:
     // hash de la URL, fecha y la lista con sus canales en PascalCase.
     private static string LegacyJson(Uri uri) =>

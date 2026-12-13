@@ -15,7 +15,7 @@ public sealed class PlaylistServiceTests
 {
     private static readonly Uri PlaylistUri = new("https://example.com/playlist.m3u");
 
-    private static readonly PlaylistCatalog SampleParsed = TestCatalog.Catalog(TestCatalog.Entry(1, "News One", new Uri("news-one", UriKind.Relative), "https://example.test/news.png", "News", AmiIptvParser.ContentKind.Live, "news.one", null),
+    private static PlaylistCatalog SampleParsed() => TestCatalog.Catalog(TestCatalog.Entry(1, "News One", new Uri("news-one", UriKind.Relative), "https://example.test/news.png", "News", AmiIptvParser.ContentKind.Live, "news.one", null),
             TestCatalog.Entry(2, "Sport One", new Uri("https://example.test/sport-one.m3u8"), null, "Sports", AmiIptvParser.ContentKind.Live, "sport.one", null));
 
     private static PlaylistService CreateService(IPlaylistLoader loader) =>
@@ -35,7 +35,7 @@ public sealed class PlaylistServiceTests
     [Fact]
     public async Task Should_ReturnCatalog_When_LoaderSucceeds()
     {
-        PlaylistService service = CreateService(LoaderReturning(SampleParsed));
+        PlaylistService service = CreateService(LoaderReturning(SampleParsed()));
 
         Result<PlaylistCatalog> result = await service.LoadAsync(PlaylistUri, PlaylistCatalogOptions.Default, CancellationToken.None);
 
@@ -139,7 +139,7 @@ public sealed class PlaylistServiceTests
     [Fact]
     public async Task Should_LoadPlaylistFromText_When_TextIsValid()
     {
-        PlaylistService service = CreateService(LoaderReturning(SampleParsed));
+        PlaylistService service = CreateService(LoaderReturning(SampleParsed()));
 
         Result<PlaylistCatalog> result = await service.LoadFromTextAsync("#EXTM3U", PlaylistCatalogOptions.Default, CancellationToken.None);
 
@@ -173,5 +173,38 @@ public sealed class PlaylistServiceTests
 
         result.IsFailure.Should().BeTrue();
         result.DomainError!.Code.Should().Be("playlist.cancelled");
+    }
+
+    [Fact]
+    public async Task Should_ReturnDownloadFailure_When_LoaderTimesOut()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PlaylistCatalog>(new TimeoutException()));
+        PlaylistService service = CreateService(loader);
+
+        Result<PlaylistCatalog> result = await service.LoadAsync(PlaylistUri, PlaylistCatalogOptions.Default, CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.DomainError!.Code.Should().Be("playlist.download_failed");
+        result.DomainError.Message.Should().Contain("agotó el tiempo");
+    }
+
+    // El mensaje crudo de la excepción puede llevar la URL con
+    // credenciales: nunca llega a la UI.
+    [Fact]
+    public async Task Should_NotLeakExceptionMessage_When_LoaderThrowsWithCredentialsInMessage()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PlaylistCatalog>(
+                new InvalidPlaylistFormatException("Bad https://example.com/get.php?username=u&password=secret")));
+        PlaylistService service = CreateService(loader);
+
+        Result<PlaylistCatalog> result = await service.LoadAsync(PlaylistUri, PlaylistCatalogOptions.Default, CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.DomainError!.Message.Should().NotContain("secret");
+        result.DomainError.Message.Should().NotContain("username");
     }
 }

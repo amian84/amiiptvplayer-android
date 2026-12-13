@@ -5,7 +5,7 @@
              x:Class="AmiIptvPlayer.App.Views.NotificationsPage"
              x:DataType="viewmodels:NotificationsViewModel"
              Title="Notificaciones">
-  <Grid RowDefinitions="Auto,*" Padding="12" RowSpacing="8">
+  <Grid RowDefinitions="Auto,Auto,*" Padding="12" RowSpacing="8">
     <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
       <Label Grid.Column="0"
              Text="Registro interno de la app: cargas de lista y EPG y errores. Desplaza una notificación para borrarla."
@@ -17,7 +17,11 @@
               Command="{Binding ClearAllCommand}"
               IsVisible="{Binding HasNotifications}" />
     </Grid>
-    <CollectionView Grid.Row="1"
+    <Label Grid.Row="1"
+           Text="{Binding StatusMessage}"
+           IsVisible="{Binding HasStatusMessage}"
+           TextColor="{DynamicResource LiveBadgeColor}" />
+    <CollectionView Grid.Row="2"
                     ItemsSource="{Binding Items}"
                     SelectionMode="None">
       <CollectionView.EmptyView>

@@ -545,6 +545,69 @@ public sealed class EpgServiceTests : IDisposable
         client.Timeout.Should().Be(Timeout.InfiniteTimeSpan);
     }
 
+
+    // Guardar la guía descargada es best-effort: si el disco falla,
+    // la guía se devuelve igual y queda en memoria.
+    [Fact]
+    public async Task Should_ReturnDownloadedGuide_When_SavingItFails()
+    {
+        EpgGuide guide = CreateGuide();
+        _parser.Parse(Arg.Any<Stream>(), Arg.Any<CancellationToken>()).Returns(guide);
+        _guideStore.SaveAsync(Arg.Any<string>(), Arg.Any<EpgGuide>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new IOException("disco lleno")));
+        EpgService service = CreateService("<tv></tv>");
+        SavedPlaylist playlist = CustomPlaylist();
+
+        Result<EpgGuide> result = await service.RefreshAsync(playlist, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        (await service.GetCachedGuideAsync(playlist, CancellationToken.None)).Should().NotBeNull();
+    }
+
+    // Un fallo al leer la copia local no se propaga ni se recuerda
+    // toda la sesión: la siguiente llamada reintenta.
+    [Fact]
+    public async Task Should_RetryCachedLoad_When_StoreFailsOnce()
+    {
+        EpgGuide guide = CreateGuide() with
+        {
+            SourceHash = EpgSource.ComputeSourceHash(ValidUrl),
+            SourceHost = "example.test",
+        };
+        SavedPlaylist playlist = CustomPlaylist();
+        _guideStore.GetAsync(playlist.Id, Arg.Any<CancellationToken>())
+            .Returns(
+                Task.FromException<EpgGuide?>(new IOException("disco")),
+                Task.FromResult<EpgGuide?>(guide));
+        EpgService service = CreateService("<tv></tv>");
+
+        (await service.GetCachedGuideAsync(playlist, CancellationToken.None)).Should().BeNull();
+        (await service.GetCachedGuideAsync(playlist, CancellationToken.None)).Should().Be(guide);
+    }
+
+    // La copia por lista es de otra fuente pero la legacy es de la
+    // actual: se aprovecha y se migra la legacy.
+    [Fact]
+    public async Task Should_UseLegacyGuide_When_PerPlaylistCopyIsFromAnotherSource()
+    {
+        SavedPlaylist playlist = CustomPlaylist();
+        EpgGuide otherSource = CreateGuide() with { SourceHash = "otra-fuente", SourceHost = "otra.example.test" };
+        EpgGuide legacy = CreateGuide() with
+        {
+            SourceHash = EpgSource.ComputeSourceHash(ValidUrl),
+            SourceHost = "example.test",
+        };
+        _guideStore.GetAsync(playlist.Id, Arg.Any<CancellationToken>()).Returns(otherSource);
+        _guideStore.GetLegacyAsync(Arg.Any<CancellationToken>()).Returns(legacy);
+        EpgService service = CreateService("<tv></tv>");
+
+        EpgGuide? result = await service.GetCachedGuideAsync(playlist, CancellationToken.None);
+
+        result.Should().Be(legacy);
+        await _guideStore.Received(1).SaveAsync(playlist.Id, legacy, Arg.Any<CancellationToken>());
+        await _guideStore.Received(1).ClearLegacyAsync(Arg.Any<CancellationToken>());
+    }
+
     private static EpgGuide CreateGuide()
     {
         var programmes = new Dictionary<string, IReadOnlyList<EpgProgramme>>

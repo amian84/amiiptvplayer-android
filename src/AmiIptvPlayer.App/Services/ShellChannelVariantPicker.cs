@@ -29,8 +29,19 @@ public sealed class ShellChannelVariantPicker : IChannelVariantPicker
             return 0;
         }
 
+        Shell? shell = Shell.Current;
+        if (shell is null)
+        {
+            // Sin Shell no hay donde mostrar la hoja: se trata como
+            // cancelación en vez de lanzar NullReferenceException.
+            return null;
+        }
+
         string[] labels = variantLabels.ToArray();
-        string? chosen = await Shell.Current.DisplayActionSheetAsync(Title, CancelLabel, null, labels);
+        string? chosen = await shell.DisplayActionSheetAsync(Title, CancelLabel, null, labels);
+        // Cancelado con la hoja abierta: no se devuelve la variante
+        // elegida como si nada.
+        cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(chosen) || chosen == CancelLabel)
         {
             return null;

@@ -124,4 +124,40 @@ public sealed class EpgGuideStoreTests : IDisposable
 
         (await store.GetLegacyAsync(CancellationToken.None)).Should().BeNull();
     }
+
+    // Una guía descargada vacía (0 programas) con su fuente es una
+    // copia válida: no fuerza re-descargar en cada arranque.
+    [Fact]
+    public async Task Should_ReturnEmptyGuide_When_SavedGuideHasNoProgrammes()
+    {
+        EpgGuideStore store = CreateStore();
+        var empty = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>(),
+            LoadedAt,
+            "hash-fuente",
+            "servidor.example.test");
+        await store.SaveAsync("playlist-1", empty, CancellationToken.None);
+
+        EpgGuide? loaded = await store.GetAsync("playlist-1", CancellationToken.None);
+
+        loaded.Should().NotBeNull();
+        loaded!.SourceHash.Should().Be("hash-fuente");
+        loaded.ProgrammesByChannel.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Should_ReturnEmptyGuide_When_StoredProgrammesAreNull()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(
+            Path.Combine(_directory, "epg.json"),
+            """{"Programmes":null,"LoadedAt":"2026-12-09T20:00:00+00:00","SourceHash":"hash-fuente","SourceHost":"servidor.example.test"}""",
+            TestContext.Current.CancellationToken);
+        EpgGuideStore store = CreateStore();
+
+        EpgGuide? legacy = await store.GetLegacyAsync(CancellationToken.None);
+
+        legacy.Should().NotBeNull();
+        legacy!.ProgrammesByChannel.Should().BeEmpty();
+    }
 }

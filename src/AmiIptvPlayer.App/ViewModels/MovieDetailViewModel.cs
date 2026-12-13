@@ -108,7 +108,7 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The movie could not be loaded.";
+            ErrorMessage = "No se pudo cargar la película.";
             LogLoadFailed(ex);
         }
         finally
@@ -136,14 +136,14 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         await _channelsViewModel.InitializeAsync(cancellationToken);
         if (!Uri.TryCreate(movieKey, UriKind.Absolute, out Uri? streamUrl))
         {
-            LogMovieNotFound(movieKey);
+            LogMovieNotFound();
             return;
         }
 
         ChannelItemViewModel? movie = _channelsViewModel.FindItemByStreamUrl(streamUrl);
         if (movie is null)
         {
-            LogMovieNotFound(movieKey);
+            LogMovieNotFound();
             return;
         }
 
@@ -198,7 +198,7 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The movie could not be played.";
+            ErrorMessage = "No se pudo reproducir la película.";
             LogPlayFailed(ex);
         }
         finally
@@ -210,8 +210,10 @@ public sealed partial class MovieDetailViewModel : ObservableObject
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the movie detail.")]
     private partial void LogLoadFailed(Exception exception);
 
-    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Movie detail requested for unknown movie key: {MovieKey}")]
-    private partial void LogMovieNotFound(string movieKey);
+    // La clave es la URL del stream y puede llevar credenciales:
+    // nunca se loguea, solo que no se encontró.
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Movie detail requested for an unknown movie.")]
+    private partial void LogMovieNotFound();
 
     [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "Failed to play the movie from its detail.")]
     private partial void LogPlayFailed(Exception exception);

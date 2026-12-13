@@ -117,6 +117,24 @@ public sealed class PlaybackCoordinatorTests
         raised.Should().Be(0);
     }
 
+    // Reanudar hacia None dejaría IsPlaying true sin reproductor
+    // activo: misma guarda que Play.
+    [Fact]
+    public void Should_Throw_When_ResumeIsCalledWithNoneTarget()
+    {
+        var coordinator = new PlaybackCoordinator();
+        ChannelItemViewModel channel = ChannelItem("News One", "https://example.test/news-one.m3u8");
+        coordinator.Play(PlaybackTarget.Inline, channel);
+        coordinator.Pause(PlaybackTarget.Inline);
+
+        Action resume = () => coordinator.ResumePlayback(PlaybackTarget.None);
+
+        resume.Should().Throw<ArgumentOutOfRangeException>();
+        coordinator.IsPlaying.Should().BeFalse();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+        coordinator.CurrentChannel.Should().Be(channel);
+    }
+
     [Fact]
     public void Should_KeepChannelAndClearTarget_When_StopAllIsCalled()
     {

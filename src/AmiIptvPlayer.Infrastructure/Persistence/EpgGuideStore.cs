@@ -76,12 +76,28 @@ public sealed class EpgGuideStore : IEpgGuideStore
 
     private static EpgGuide? ToGuide(EpgGuideFile? file)
     {
-        if (file is null || file.Programmes.Count == 0)
+        if (file is null)
         {
             return null;
         }
 
-        var byChannel = file.Programmes
+        // Una guía descargada legítimamente vacía (0 programas, con
+        // su hash de fuente) es una copia válida: devolver null
+        // forzaba redescargarla en cada arranque. El fichero vaciado
+        // por ClearAsync/ClearLegacyAsync (sin hash, fecha mínima)
+        // sigue sin valer. Colección o entradas nulas de un JSON con
+        // forma corrupta se normalizan en vez de reventar.
+        var programmes = (file.Programmes ?? [])
+            .Where(programme => programme is not null && programme.ChannelId is not null)
+            .ToList();
+        if (programmes.Count == 0
+            && file.SourceHash is null
+            && file.LoadedAt == DateTimeOffset.MinValue)
+        {
+            return null;
+        }
+
+        var byChannel = programmes
             .GroupBy(programme => programme.ChannelId)
             .ToDictionary(
                 group => group.Key,

@@ -16,6 +16,7 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
 {
     private readonly ChannelsViewModel _channelsViewModel;
     private readonly ILogger<SeriesDetailViewModel> _logger;
+    private bool _navigatingToEpisodeDetail;
 
     public SeriesDetailViewModel(ChannelsViewModel channelsViewModel, ILogger<SeriesDetailViewModel> logger)
     {
@@ -51,8 +52,12 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
     public bool HasNoSeasons => Seasons.Count == 0;
 
     // Resumen "N episodios · M temporadas", con singular cuando toca.
-    public static string BuildSummary(int episodeCount, int seasonCount) =>
-        $"{episodeCount} {(episodeCount == 1 ? "episodio" : "episodios")} · {seasonCount} {(seasonCount == 1 ? "temporada" : "temporadas")}";
+    public static string BuildSummary(int episodeCount, int seasonCount)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(episodeCount);
+        ArgumentOutOfRangeException.ThrowIfNegative(seasonCount);
+        return $"{episodeCount} {(episodeCount == 1 ? "episodio" : "episodios")} · {seasonCount} {(seasonCount == 1 ? "temporada" : "temporadas")}";
+    }
 
     // Entrada con spinner al navegar al detalle: se activa y se cede
     // una vez para que se pinte aunque la serie ya esté en memoria;
@@ -64,6 +69,12 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
         {
             await Task.Yield();
             LoadSeries(seriesKey);
+            ErrorMessage = null;
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "No se pudo cargar la serie.";
+            LogLoadSeriesFailed(ex);
         }
         finally
         {
@@ -73,6 +84,7 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
 
     public void LoadSeries(string? seriesKey)
     {
+        ErrorMessage = null;
         Seasons.Clear();
         Title = string.Empty;
         LogoUrl = null;
@@ -187,6 +199,12 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
     private async Task ShowEpisodeDetailAsync(ChannelItemViewModel episode, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(episode);
+        if (_navigatingToEpisodeDetail)
+        {
+            return;
+        }
+
+        _navigatingToEpisodeDetail = true;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -194,8 +212,12 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The episode could not be opened.";
+            ErrorMessage = "No se pudo abrir el episodio.";
             LogShowEpisodeDetailFailed(ex);
+        }
+        finally
+        {
+            _navigatingToEpisodeDetail = false;
         }
     }
 
@@ -204,4 +226,7 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "Failed to open the episode detail.")]
     private partial void LogShowEpisodeDetailFailed(Exception exception);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "Failed to load the series detail.")]
+    private partial void LogLoadSeriesFailed(Exception exception);
 }

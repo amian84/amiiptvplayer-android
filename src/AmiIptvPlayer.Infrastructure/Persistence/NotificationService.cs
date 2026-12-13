@@ -18,17 +18,23 @@ public sealed class NotificationService : INotificationService
 
     private readonly JsonFileStore<List<AppNotification>> _store;
     private readonly TimeProvider _timeProvider;
+    private readonly Func<Guid> _idGenerator;
     private readonly object _lock = new();
     private List<AppNotification> _notifications = [];
     private bool _loaded;
+    private bool _loadFailed;
     private Task _tail = Task.CompletedTask;
 
-    public NotificationService(JsonFileStore<List<AppNotification>> store, TimeProvider timeProvider)
+    public NotificationService(
+        JsonFileStore<List<AppNotification>> store,
+        TimeProvider timeProvider,
+        Func<Guid>? idGenerator = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(timeProvider);
         _store = store;
         _timeProvider = timeProvider;
+        _idGenerator = idGenerator ?? Guid.NewGuid;
     }
 
     public IReadOnlyList<AppNotification> Notifications
@@ -65,7 +71,7 @@ public sealed class NotificationService : INotificationService
             {
                 _notifications.Insert(
                     0,
-                    new AppNotification(Guid.NewGuid(), timestamp, level, message, IsRead: false));
+                    new AppNotification(_idGenerator(), timestamp, level, message, IsRead: false));
                 if (_notifications.Count > MaxNotifications)
                 {
                     _notifications.RemoveRange(
@@ -75,7 +81,7 @@ public sealed class NotificationService : INotificationService
             }
 
             await PersistAsync();
-        });
+        }, CancellationToken.None);
     }
 
     public Task DismissAsync(Guid id, CancellationToken cancellationToken) =>
@@ -91,7 +97,7 @@ public sealed class NotificationService : INotificationService
             {
                 await PersistAsync();
             }
-        });
+        }, cancellationToken);
 
     public Task MarkAllReadAsync(CancellationToken cancellationToken) =>
         Enqueue(async () =>
@@ -112,7 +118,7 @@ public sealed class NotificationService : INotificationService
             {
                 await PersistAsync();
             }
-        });
+        }, cancellationToken);
 
     public Task ClearAllAsync(CancellationToken cancellationToken) =>
         Enqueue(async () =>
@@ -128,24 +134,31 @@ public sealed class NotificationService : INotificationService
             {
                 await PersistAsync();
             }
-        });
+        }, cancellationToken);
 
     // Barrera: al completarse, el registro guardado está cargado y
     // todas las operaciones lanzadas antes han terminado (la cola va
     // en orden).
-    public Task LoadAsync(CancellationToken cancellationToken) =>
-        Enqueue(() => Task.CompletedTask);
+    public async Task LoadAsync(CancellationToken cancellationToken) =>
+        await Enqueue(() => Task.CompletedTask, CancellationToken.None)
+            .WaitAsync(cancellationToken)
+            .ConfigureAwait(false);
 
-    private Task Enqueue(Func<Task> operation)
+    private Task Enqueue(Func<Task> operation, CancellationToken cancellationToken)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled(cancellationToken);
+        }
+
         lock (_lock)
         {
-            _tail = RunAfterAsync(_tail, operation);
+            _tail = RunAfterAsync(_tail, operation, cancellationToken);
             return _tail;
         }
     }
 
-    private async Task RunAfterAsync(Task previous, Func<Task> operation)
+    private async Task RunAfterAsync(Task previous, Func<Task> operation, CancellationToken cancellationToken)
     {
         try
         {
@@ -157,19 +170,33 @@ public sealed class NotificationService : INotificationService
             _ = ex;
         }
 
+        if (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                // Si la carga inicial falla, la operación se ejecuta
+                // igual sobre lo que haya en memoria: no se pierde.
+                await EnsureLoadedAsync().ConfigureAwait(false);
+                await operation().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // El registro nunca rompe la app: si persistir falla,
+                // se sigue con lo que haya en memoria.
+                _ = ex;
+            }
+        }
+
         try
         {
-            await EnsureLoadedAsync().ConfigureAwait(false);
-            await operation().ConfigureAwait(false);
+            Changed?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {
-            // El registro nunca rompe la app: si cargar o persistir
-            // falla, se sigue con lo que haya en memoria.
+            // Un suscriptor que lanza no rompe la cola ni hace que
+            // la operación lance: el servicio nunca lanza.
             _ = ex;
         }
-
-        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     private async Task EnsureLoadedAsync()
@@ -182,20 +209,41 @@ public sealed class NotificationService : INotificationService
             }
         }
 
-        List<AppNotification>? stored = await _store.ReadAsync(CancellationToken.None)
-            .ConfigureAwait(false);
+        List<AppNotification>? stored;
+        try
+        {
+            stored = await _store.ReadAsync(CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Carga inicial fallida: no se marca cargado (se
+            // reintenta en la siguiente operación) y no se persiste
+            // hasta que cargue, para no sobrescribir el fichero
+            // guardado con solo lo de memoria.
+            _ = ex;
+            lock (_lock)
+            {
+                _loadFailed = true;
+            }
+
+            return;
+        }
+
         lock (_lock)
         {
             // Las guardadas van detrás de las que ya hubiera en memoria
-            // (no debería haber ninguna antes de cargar, la cola lo
-            // garantiza, pero así nada se pierde) y ordenadas de más
-            // reciente a más antigua, con el límite aplicado.
+            // (si la primera carga falló, puede haber notificaciones
+            // nuevas ya apuntadas) y ordenadas de más reciente a más
+            // antigua, con el límite aplicado. Entradas nulas de un
+            // JSON con forma corrupta se descartan.
             _notifications = _notifications
-                .Concat(stored ?? [])
+                .Concat((stored ?? []).Where(notification => notification is not null))
                 .OrderByDescending(notification => notification.Timestamp)
                 .Take(MaxNotifications)
                 .ToList();
             _loaded = true;
+            _loadFailed = false;
         }
     }
 
@@ -204,6 +252,11 @@ public sealed class NotificationService : INotificationService
         List<AppNotification> snapshot;
         lock (_lock)
         {
+            if (_loadFailed && !_loaded)
+            {
+                return;
+            }
+
             snapshot = [.. _notifications];
         }
 

@@ -406,8 +406,14 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
         finally
         {
-            await WaitForPendingFilterAsync();
-            EndBusy();
+            try
+            {
+                await WaitForPendingFilterAsync();
+            }
+            finally
+            {
+                EndBusy();
+            }
         }
     }
 
@@ -449,12 +455,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             SavedPlaylist? active = await _playlistStore.GetActiveAsync(cancellationToken);
             if (active is null)
             {
-                HasNoPlaylist = true;
-                ActivePlaylistId = null;
-                ChannelCount = 0;
-                _activePlaylist = null;
-                _catalog = null;
-                _ungroupedCatalog = null;
+                ClearLoadedPlaylistState();
                 _logService.LogInfo("Lista", "Sin lista activa guardada.");
                 return;
             }
@@ -489,9 +490,54 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
         finally
         {
-            await WaitForPendingFilterAsync();
-            EndBusy();
+            try
+            {
+                await WaitForPendingFilterAsync();
+            }
+            finally
+            {
+                EndBusy();
+            }
         }
+    }
+
+    // Sin lista activa (p. ej. se borró la que estaba cargada) no
+    // puede quedar visible ni reproducible el contenido anterior:
+    // se limpia todo el estado de la lista cargada y se invalidan
+    // los trabajos en segundo plano de esa lista (EPG, carruseles y
+    // refiltro) subiendo sus secuencias.
+    private void ClearLoadedPlaylistState()
+    {
+        HasNoPlaylist = true;
+        ActivePlaylistId = null;
+        ChannelCount = 0;
+        _activePlaylist = null;
+        _catalog = null;
+        _ungroupedCatalog = null;
+        _ungroupedSource = null;
+        _epgSequence++;
+        _carouselSequence++;
+        _filterSequence++;
+        _epgGuide = null;
+        _epgResolved = false;
+        _epgAppliedPlaylistId = null;
+        _epgMatches = null;
+        _epgMatchesChannelIdsHash = null;
+        _epgMatchesSourceHash = null;
+        _epgEnrichmentKey = null;
+        _visibleTotal = 0;
+        _nextSkip = 0;
+        _lastAppliedSignature = null;
+        SelectedChannel = null;
+        SelectedSeriesGroup = null;
+        VisibleChannels.Clear();
+        GroupNames.Clear();
+        GroupNames.Add(AllGroupsLabel);
+        NowPlayingItems.Clear();
+        TopMovies.Clear();
+        TopSeries.Clear();
+        MovieSections.Clear();
+        OnPropertyChanged(nameof(HasNoMovieSections));
     }
 
     // Aplica un catálogo ya obtenido (copia local o descarga) a la UI:
@@ -507,7 +553,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
     {
         long applyStarted = _timeProvider.GetTimestamp();
         IReadOnlyList<Uri> favourites = await _favouriteStore.GetAllAsync(cancellationToken);
-        _favouriteUrls = favourites.Select(uri => uri.AbsoluteUri).ToHashSet(StringComparer.Ordinal);
+        _favouriteUrls = favourites
+            .Select(uri => uri.AbsoluteUri)
+            .ToHashSet(StringComparer.Ordinal);
 
         bool playlistChanged = _activePlaylist?.Id != active.Id;
         _activePlaylist = active;
@@ -743,24 +791,32 @@ public sealed partial class ChannelsViewModel : ObservableObject
             NowPlayingItems.Clear();
             foreach (ChannelItemViewModel item in result.NowPlaying)
             {
+                RefreshCreatedItemState(item);
                 NowPlayingItems.Add(item);
             }
 
             TopMovies.Clear();
             foreach (ChannelItemViewModel item in result.TopMovies)
             {
+                RefreshCreatedItemState(item);
                 TopMovies.Add(item);
             }
 
             TopSeries.Clear();
             foreach (ChannelItemViewModel item in result.TopSeries)
             {
+                RefreshCreatedItemState(item);
                 TopSeries.Add(item);
             }
 
             MovieSections.Clear();
             foreach (ContentSection section in result.MovieSections)
             {
+                foreach (ChannelItemViewModel item in section.Items)
+                {
+                    RefreshCreatedItemState(item);
+                }
+
                 MovieSections.Add(section);
             }
 
@@ -882,7 +938,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
             }
         }
 
-        return _catalog.SeriesGroups().Where(withRealSeries.Contains).ToList();
+        return _catalog.SeriesGroups()
+            .Where(withRealSeries.Contains)
+            .ToList();
     }
 
     // Grupos del catálogo (ya sin separadores ni, con el ajuste,
@@ -907,7 +965,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
             }
         }
 
-        return _catalog.Groups(kind).Where(withRealTitle.Contains).ToList();
+        return _catalog.Groups(kind)
+            .Where(withRealTitle.Contains)
+            .ToList();
     }
 
     // Ventana de películas para el «Ver todo» de Cine: ordenadas
@@ -961,7 +1021,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
         var real = AllSeries(groupName, searchText)
             .Where(series => EntryTitle.HasRealTitle(series.Title))
             .ToList();
-        return (real.Skip(skip).Take(take).ToList(), real.Count);
+        return (real.Skip(skip)
+            .Take(take)
+            .ToList(), real.Count);
     }
 
     // Todas las series que casan grupo/búsqueda, del índice de la
@@ -1092,7 +1154,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 Take = take,
                 SortOrder = sortOrder,
             });
-            return (page.Items.Select(item => CreateItem(item)).ToList(), page.TotalCount);
+            return (page.Items
+                .Select(item => CreateItem(item))
+                .ToList(), page.TotalCount);
         }
 
         var merged = new List<PlaylistItem>();
@@ -1172,7 +1236,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
         ChannelItemViewModel representative = CreateItemCore(variants[0]);
         if (variants.Count > 1 && variants[0].Kind is LibraryContentKind.Live)
         {
-            representative.Variants = variants.Select(CreateItemCore).ToList();
+            representative.Variants = variants
+                .Select(CreateItemCore)
+                .ToList();
             representative.VariantLabels = ChannelGrouping.VariantLabels(variants);
             foreach (ChannelItemViewModel variant in representative.Variants)
             {
@@ -1623,7 +1689,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
                         new EpgMatchSet(
                             active.Id,
                             guide.LoadedAt,
-                            result.Matches.Select(pair => new EpgChannelMatch(pair.Key, pair.Value)).ToList(),
+                            result.Matches
+                                .Select(pair => new EpgChannelMatch(pair.Key, pair.Value))
+                                .ToList(),
                             guide.SourceHash,
                             ChannelIdsHashOf(guide)),
                         cancellationToken);
@@ -1804,19 +1872,49 @@ public sealed partial class ChannelsViewModel : ObservableObject
         return FindProgrammes(guide, channel);
     }
 
+    // Reaplica favorito y EPG a un item creado en segundo plano justo
+    // antes de mostrarlo: entre la consulta y el append, el
+    // enriquecimiento o un toggle de favorito pueden haber terminado
+    // y el item no estaba aún en CreatedItems() para recibirlos.
+    public void RefreshCreatedItemState(ChannelItemViewModel item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        item.IsFavourite = _favouriteUrls.Contains(item.Channel.StreamUrl.AbsoluteUri);
+        ApplyEpgToItem(item);
+        if (item.Variants is not null)
+        {
+            foreach (ChannelItemViewModel variant in item.Variants)
+            {
+                variant.IsFavourite = _favouriteUrls.Contains(variant.Channel.StreamUrl.AbsoluteUri);
+                ApplyEpgToItem(variant);
+            }
+        }
+    }
+
+    private static void ClearProgramme(ChannelItemViewModel item)
+    {
+        item.CurrentProgrammeTitle = null;
+        item.EpgProgress = 0;
+        item.HasEpgProgramme = false;
+        item.EpgIconUrl = null;
+        item.CurrentProgrammeStart = null;
+        item.CurrentProgrammeEnd = null;
+        item.CurrentProgrammeDescription = null;
+    }
+
     private void ApplyEpgToItem(ChannelItemViewModel item)
     {
         if (!_epgResolved)
         {
+            ClearProgramme(item);
+            item.EpgStatusText = null;
+            item.ShowEpgStatus = false;
             return;
         }
 
         if (_epgGuide is null)
         {
-            item.CurrentProgrammeTitle = null;
-            item.EpgProgress = 0;
-            item.HasEpgProgramme = false;
-            item.EpgIconUrl = null;
+            ClearProgramme(item);
             item.EpgStatusText = "Sin EPG — configúrala en «Mis listas».";
             item.ShowEpgStatus = true;
             return;
@@ -1827,10 +1925,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             .FirstOrDefault(candidate => candidate.IsLiveAt(now));
         if (programme is null)
         {
-            item.CurrentProgrammeTitle = null;
-            item.EpgProgress = 0;
-            item.HasEpgProgramme = false;
-            item.EpgIconUrl = null;
+            ClearProgramme(item);
             item.EpgStatusText = "EPG no disponible para este canal.";
             item.ShowEpgStatus = true;
             return;
@@ -1998,8 +2093,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
             return null;
         }
 
-        string normalized = NormalizeKey(logoId)!;
-        return guide.HasChannel(normalized) ? normalized : null;
+        // logoId no es blanco aquí, así que NormalizeKey no devuelve
+        // null; aun así se comprueba en vez de forzar con «!».
+        string? normalized = NormalizeKey(logoId);
+        return normalized is not null && guide.HasChannel(normalized) ? normalized : null;
     }
 
     // Id EPG del nombre del fichero del logo cuando termina en ".es.<ext>"
@@ -2325,7 +2422,16 @@ public sealed partial class ChannelsViewModel : ObservableObject
         do
         {
             pending = _pendingFilterTask;
-            await pending;
+            try
+            {
+                await pending;
+            }
+            catch (Exception ex)
+            {
+                // El rebuild ya loguea su fallo; esperar el filtro
+                // nunca debe relanzarlo a quien entra en una sección.
+                LogFilterFailed(ex);
+            }
         }
         while (!ReferenceEquals(pending, _pendingFilterTask));
     }
@@ -2396,8 +2502,23 @@ public sealed partial class ChannelsViewModel : ObservableObject
             VisibleChannels.Clear();
             foreach (ChannelItemViewModel item in items)
             {
+                RefreshCreatedItemState(item);
                 VisibleChannels.Add(item);
             }
+        }
+        catch (Exception ex)
+        {
+            // Un fallo del refiltro no puede dejar el spinner pegado
+            // ni bloquear el reintento con la misma firma: se loguea,
+            // se olvida la firma aplicada y no se relanza, para no
+            // enmascarar el resultado de quien esperaba el filtro.
+            if (sequence == _filterSequence)
+            {
+                _lastAppliedSignature = null;
+            }
+
+            LogFilterFailed(ex);
+            _logService.LogWarning("Lista", "No se pudo aplicar el filtro de canales.", ex);
         }
         finally
         {
@@ -2456,6 +2577,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             _visibleTotal = total;
             foreach (ChannelItemViewModel item in items)
             {
+                RefreshCreatedItemState(item);
                 VisibleChannels.Add(item);
             }
 
@@ -2574,7 +2696,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
 
         IReadOnlyList<string> labels = channel.VariantLabels
-            ?? variants.Select(item => item.Title).ToList();
+            ?? variants
+                .Select(item => item.Title)
+                .ToList();
         int? chosen = await _variantPicker.PickVariantAsync(labels, cancellationToken);
         return chosen is { } index && index >= 0 && index < variants.Count
             ? variants[index]
@@ -2821,4 +2945,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     [LoggerMessage(EventId = 9, Level = LogLevel.Warning, Message = "Failed to write the EPG diagnostics file.")]
     private partial void LogEpgDiagnosticsFailed(Exception exception);
+
+    [LoggerMessage(EventId = 10, Level = LogLevel.Warning, Message = "Failed to apply the channel filter.")]
+    private partial void LogFilterFailed(Exception exception);
 }

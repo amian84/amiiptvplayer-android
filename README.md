@@ -1,9 +1,15 @@
 # AmiIptvPlayer Android
 
-Reproductor IPTV para Android en .NET 10 con .NET MAUI. Las listas M3U/M3U8 se
-analizan con [AmiIptvParser](https://github.com/amian84/AmiIptvParser) 1.0.0 y
-se reproducen con ExoPlayer (Media3) a través de
-`CommunityToolkit.Maui.MediaElement`.
+Reproductor IPTV para Android en .NET 10 con .NET MAUI. Las listas
+M3U/M3U8 se cargan y consultan con
+[AmiIptvParser](https://github.com/amian84/AmiIptvParser) 1.1.0 (el
+motor común de las apps IPTV: carga por URL o desde la copia local en
+JSON, agrupación de canales repetidos, separadores, filtro de adultos
+y consultas por ventana, creando solo los objetos visibles) y se
+reproducen con un reproductor propio `ExoPlayerView` sobre ExoPlayer
+(Media3 1.8.0) con la extensión FFmpeg de Jellyfin para decodificar
+audio AC-3/E-AC-3 por software. Un solo reproductor suena a la vez en
+toda la app; a pantalla completa va en horizontal.
 
 ## Requisitos
 
@@ -34,11 +40,12 @@ dotnet test AmiIptvPlayer.sln -c Release
 dotnet format --verify-no-changes
 ```
 
-Las pruebas unitarias no necesitan el emulador ni la carga de trabajo MAUI:
-cubren `AmiIptvPlayer.Domain`, `AmiIptvPlayer.Application` y
-`AmiIptvPlayer.Infrastructure`. Se ejecutan en proceso con
-Microsoft.Testing.Platform (xUnit v3, NSubstitute, AwesomeAssertions), así
-que también se pueden lanzar directamente con:
+Las pruebas unitarias no necesitan el emulador ni la carga de trabajo
+MAUI: cubren `AmiIptvPlayer.Domain`, `AmiIptvPlayer.Application`,
+`AmiIptvPlayer.Infrastructure` y los ViewModels (compilados enlazados
+en el proyecto de tests). Se ejecutan en proceso con
+Microsoft.Testing.Platform (xUnit v3, NSubstitute, AwesomeAssertions),
+así que también se pueden lanzar directamente con:
 
 ```bash
 dotnet run --project tests/AmiIptvPlayer.UnitTests -c Release
@@ -48,49 +55,73 @@ dotnet run --project tests/AmiIptvPlayer.UnitTests -c Release
 
 ```text
 src/
-  AmiIptvPlayer.Domain/         # Modelos, Result/Result<T>, errores, temas. Solo BCL.
+  AmiIptvPlayer.Domain/         # Modelos, Result/Result<T>, errores, temas, EPG. Solo BCL.
   AmiIptvPlayer.Application/    # PlaylistService, ThemeService, puertos, opciones.
-  AmiIptvPlayer.Infrastructure/ # Adaptador de AmiIptvParser, almacenamiento local JSON, DI.
-  AmiIptvPlayer.App/            # App MAUI (solo Android en la v1): vistas y ViewModels.
+  AmiIptvPlayer.Infrastructure/ # Adaptador de AmiIptvParser, EPG XMLTV, almacenamiento local JSON, DI.
+  AmiIptvPlayer.App/            # App MAUI (solo Android): vistas, ViewModels y reproductor propio.
+  AmiIptvPlayer.Media3.Ffmpeg/  # Binding del AAR de la extensión FFmpeg de Media3 (Jellyfin).
 tests/
   AmiIptvPlayer.UnitTests/      # xUnit v3, NSubstitute, AwesomeAssertions.
 ```
 
-## Pantallas (v1)
+## Pantallas
 
-- **Inicio:** buscador, grupos de la lista, canales con logo, grupo y distintivo
-  EN VIVO, favoritos.
-- **Favoritos** y **Películas:** filtros sobre la misma lista de canales.
-- **Reproductor:** `MediaElement` a pantalla completa con la lista de canales.
-- **Añadir lista:** URL M3U, User-Agent, timeout y actualización al iniciar;
-  listas guardadas en local.
-- **Ajustes:** estadísticas (canales, favoritos, historial), listas guardadas,
-  ajuste «Restablecer filtros al cambiar de pestaña» y menú.
+Navegación por menú lateral, en vertical y horizontal:
+
+- **Inicio:** reproductor en línea fijado arriba (con título y botón
+  de pantalla completa), grupos y carruseles Ahora TV / Películas /
+  Series.
+- **Canales:** grupos en slide horizontal, búsqueda dentro del grupo,
+  programa EPG en emisión en cada fila y variantes de canales
+  repetidos al reproducir.
+- **Cine** y **Series:** secciones y «Ver todo» con grupos y búsqueda;
+  ficha de película/episodio con portada, puntuación y reproducir
+  (la información extra de TMDB usa la clave que ponga cada usuario
+  en Ajustes; sin clave se muestra solo la de la lista).
+- **Guía:** parrilla EPG por horas desde el programa en emisión, con
+  ficha del programa y reproducción en directo.
+- **Favoritos:** submenú de canales, películas y series.
+- **Notificaciones:** registro interno de cargas, refrescos y
+  errores, borrable desplazando cada entrada. Solo dentro de la app.
+- **Mis listas:** listas guardadas con su configuración de EPG por
+  lista (por defecto, derivada del servidor Xtream de la lista, o
+  custom con su URL), User-Agent y timeout; copia local por lista
+  para arrancar sin descargar y actualización en segundo plano.
+- **Ajustes:** contadores, visualización (separadores, agrupación,
+  adultos), refresco de lista y EPG, clave de TMDB, registros de
+  depuración opcionales y acerca de.
 - **Temas:** modo oscuro/claro, 6 colores de acento predefinidos
-  (verde azulado, azul, morado, rojo, naranja, verde) y color personalizado
-  con paleta y código hex. La elección se guarda en local y se aplica al
-  instante en toda la app.
+  (verde azulado, azul, morado, rojo, naranja, verde) y color
+  personalizado con paleta y código hex. La elección se guarda en
+  local y se aplica al instante en toda la app.
+
+La guía EPG (XMLTV, también `.xml.gz`) se descarga y se cachea por
+lista, con su matching canal ↔ EPG persistido; los errores se
+muestran en español y las URLs con credenciales nunca van a los
+registros ni a la interfaz.
 
 ## Reglas de código
 
-El proyecto sigue las reglas Bundleport para .NET 10: `Nullable` activado,
-avisos como errores, gestión central de paquetes, namespaces de ámbito de
-archivo, clases `sealed`, records para DTOs, async con `CancellationToken`,
-sin `new HttpClient()` (se usa `IHttpClientFactory`), DI por constructor y
-patrón `Result` para los errores esperados. Antes de entregar, se pasa el
-self-grep DN-01…DN-19 (`scripts/bundleport-dotnet-self-grep.sh`, en el
+El proyecto sigue las reglas Bundleport para .NET 10: `Nullable`
+activado, avisos como errores, gestión central de paquetes,
+namespaces de ámbito de archivo, clases `sealed`, records para DTOs,
+async con `CancellationToken`, sin `new HttpClient()` (se usa
+`IHttpClientFactory`), DI por constructor y patrón `Result` para los
+errores esperados. Antes de entregar, se pasa el self-grep
+DN-01…DN-19 (`scripts/bundleport-dotnet-self-grep.sh`, en el
 repositorio de trabajo) sobre los archivos tocados.
 
-## Pendiente (fuera de la v1)
+## Pendiente
 
-- Cuenta Xtream (usuario, contraseña y servidor).
-- EPG desde `url-tvg` de la cabecera de la lista.
 - Descargas para ver sin conexión.
-- El timeout por lista guardada se almacena, pero la descarga usa el timeout
-  global de las opciones.
-- La lista de canales en horizontal del reproductor está en vertical en esta
-  versión; el panel lateral en apaisado es trabajo pendiente.
+- Matching con TMDB (hoy la ficha muestra la información de la lista
+  y el hueco para TMDB; la llamada aún no está implementada).
+- El timeout por lista guardada se almacena y se valida, pero la
+  descarga usa el timeout global de las opciones.
 
 ## Licencia
 
-MIT — Copyright (c) 2026 David Amian Valle.
+La app distribuida es GPL-3.0 porque incluye la extensión FFmpeg de
+Media3 (Jellyfin, GPL-3.0) para decodificar AC-3/E-AC-3 por software;
+el código fuente está en este repositorio y el aviso también va en
+«Acerca de» dentro de la app.

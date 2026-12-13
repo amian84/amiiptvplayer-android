@@ -2,6 +2,8 @@ using AmiIptvParser;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
 using Microsoft.Extensions.Logging;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 
 namespace AmiIptvPlayer.Infrastructure.Playlists;
 
@@ -39,6 +41,18 @@ public sealed class PlaylistClientAdapter : IPlaylistLoader
         catch (PlaylistFormatException ex)
         {
             throw new InvalidPlaylistFormatException(ex.Message, ex);
+        }
+        catch (TimeoutRejectedException)
+        {
+            // La resiliencia (Polly) vive en esta capa: el timeout se
+            // traduce a TimeoutException para que la aplicación lo
+            // trate como fallo esperado sin depender de Polly. Sin
+            // excepción interna: su mensaje podría llevar la URL.
+            throw new TimeoutException("La descarga de la lista agotó el tiempo de espera.");
+        }
+        catch (BrokenCircuitException)
+        {
+            throw new HttpRequestException("El servidor de la lista no responde por ahora.");
         }
     }
 

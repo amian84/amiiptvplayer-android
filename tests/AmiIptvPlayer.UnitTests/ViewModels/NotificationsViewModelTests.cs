@@ -93,4 +93,73 @@ public sealed class NotificationsViewModelTests
 
         public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
     }
+
+    // Al abrir la sección se marca todo como leído y la página
+    // reconstruye la lista con cada cambio del servicio: la negrita
+    // de lo que llegó sin leer se conserva igualmente.
+    [Fact]
+    public async Task Should_KeepUnreadMarkAfterRefresh_When_LoadMarksAllRead()
+    {
+        NotificationsViewModel viewModel = CreateViewModel();
+        _notificationService
+            .When(service => service.MarkAllReadAsync(Arg.Any<CancellationToken>()))
+            .Do(_ =>
+            {
+                for (int i = 0; i < _stored.Count; i++)
+                {
+                    _stored[i] = _stored[i] with { IsRead = true };
+                }
+            });
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+        viewModel.Refresh();
+
+        viewModel.Items[0].IsUnread.Should().BeTrue();
+        viewModel.Items[1].IsUnread.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_ShowSpanishError_When_LoadFails()
+    {
+        NotificationsViewModel viewModel = CreateViewModel();
+        _notificationService
+            .LoadAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new IOException("boom")));
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.StatusMessage.Should().Be("No se pudieron cargar las notificaciones.");
+        viewModel.HasStatusMessage.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_ShowSpanishError_When_DismissFails()
+    {
+        NotificationsViewModel viewModel = CreateViewModel();
+        await viewModel.LoadCommand.ExecuteAsync(null);
+        NotificationItemViewModel item = viewModel.Items[0];
+        _notificationService
+            .DismissAsync(item.Notification.Id, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new IOException("boom")));
+
+        await viewModel.DismissCommand.ExecuteAsync(item);
+
+        viewModel.StatusMessage.Should().Be("No se pudo borrar la notificación.");
+        viewModel.Items.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Should_ShowSpanishError_When_ClearAllFails()
+    {
+        NotificationsViewModel viewModel = CreateViewModel();
+        await viewModel.LoadCommand.ExecuteAsync(null);
+        _notificationService
+            .ClearAllAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new IOException("boom")));
+
+        await viewModel.ClearAllCommand.ExecuteAsync(null);
+
+        viewModel.StatusMessage.Should().Be("No se pudieron borrar las notificaciones.");
+        viewModel.Items.Should().HaveCount(2);
+    }
 }

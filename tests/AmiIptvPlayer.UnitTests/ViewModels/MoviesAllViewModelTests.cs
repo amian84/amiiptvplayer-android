@@ -267,4 +267,17 @@ public sealed class MoviesAllViewModelTests
         viewModel.HasNoMovies.Should().BeTrue();
         viewModel.MovieGroupNames.Should().ContainSingle(group => group == "Todos");
     }
+
+    [Fact]
+    public async Task Should_ClearErrorMessage_When_RefilterSucceeds()
+    {
+        MoviesAllViewModel viewModel = CreateViewModel();
+        await viewModel.EnterAsync(TestContext.Current.CancellationToken);
+        viewModel.ErrorMessage = "Error anterior que ya no vale.";
+
+        await viewModel.ApplyMovieFilterAsync(TestContext.Current.CancellationToken);
+
+        viewModel.ErrorMessage.Should().BeNull();
+        viewModel.VisibleMovies.Should().NotBeEmpty();
+    }
 }

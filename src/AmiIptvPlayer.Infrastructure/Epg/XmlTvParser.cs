@@ -34,7 +34,18 @@ public sealed class XmlTvParser : IXmlTvParser
         try
         {
             using Stream readableStream = GetReadableStream(xmlStream);
-            document = XDocument.Load(readableStream);
+            // El documento viene de un servidor no confiable: el DTD
+            // se ignora y no se resuelve nada externo (sin expansión
+            // de entidades ni XXE). No se prohíbe porque muchas guías
+            // XMLTV reales traen un DOCTYPE inofensivo
+            // (<!DOCTYPE tv SYSTEM "xmltv.dtd">) y deben cargar igual.
+            var settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Ignore,
+                XmlResolver = null,
+            };
+            using var reader = XmlReader.Create(readableStream, settings);
+            document = XDocument.Load(reader);
         }
         catch (XmlException ex)
         {
@@ -177,6 +188,8 @@ public sealed class XmlTvParser : IXmlTvParser
         return new DateTimeOffset(dateTime, offset);
     }
 
+    // DateTimeOffset solo admite offsets de ±14:00: uno mayor
+    // (+1500, +1401) invalida ese programa, no la guía entera.
     private static bool TryParseOffset(string offsetText, out TimeSpan offset)
     {
         offset = TimeSpan.Zero;
@@ -195,8 +208,9 @@ public sealed class XmlTvParser : IXmlTvParser
         if (digits.Length != 4
             || !int.TryParse(digits[..2], NumberStyles.None, CultureInfo.InvariantCulture, out int hours)
             || !int.TryParse(digits[2..], NumberStyles.None, CultureInfo.InvariantCulture, out int minutes)
-            || hours > 23
-            || minutes > 59)
+            || hours > 14
+            || minutes > 59
+            || (hours == 14 && minutes > 0))
         {
             return false;
         }
