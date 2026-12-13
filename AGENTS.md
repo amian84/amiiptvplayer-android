@@ -78,7 +78,15 @@
   fila horizontal con `SelectedGroupName` y carruseles Ahora TV / Películas / Series.
   Sin tira de solo logos de canal: el «Ahora TV» es quien reproduce arriba.
   En horizontal el reproductor va a la izquierda y el contenido a la
-  derecha (`OnSizeAllocated` en `HomePage.xaml.cs`).
+  derecha (`OnSizeAllocated` en `HomePage.xaml.cs`). El reproductor, el
+  título de lo que suena (`InlineNowPlaying`) y el botón «Pantalla
+  completa» quedan fijados fuera del `ScrollView` (pauta 80,
+  `NowPlayingBar` en `HomePage.xaml`): en vertical el reproductor arriba,
+  la barra de título/botón debajo y el scroll solo mueve lo de debajo
+  (grupos, Ahora TV, Películas, Series); en horizontal el reproductor a
+  la izquierda con la barra debajo de él en esa misma columna y el scroll
+  en la columna derecha entera, así el título y el botón no se pierden
+  con el scroll en ninguna orientación.
 - EPG (XMLTV): `IEpgService` / `IXmlTvParser` / `IEpgGuideStore` en
   Application/Infrastructure. Fuente EPG por lista (pautas 60, 69 y
   72): cada lista guardada lleva su configuración en `SavedPlaylist`

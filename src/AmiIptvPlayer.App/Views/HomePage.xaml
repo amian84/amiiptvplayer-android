@@ -6,7 +6,7 @@
              x:Class="AmiIptvPlayer.App.Views.HomePage"
              x:DataType="viewmodels:ChannelsViewModel"
              Title="Inicio">
-  <Grid x:Name="RootGrid" RowDefinitions="Auto,Auto,*" ColumnDefinitions="*" Padding="12" RowSpacing="8">
+  <Grid x:Name="RootGrid" RowDefinitions="Auto,Auto,*" ColumnDefinitions="*" Padding="12" RowSpacing="8" ColumnSpacing="8">
     <Border x:Name="PlayerArea"
             Grid.Row="0"
             Grid.Column="0"
@@ -28,24 +28,28 @@
                VerticalOptions="Center" />
       </Grid>
     </Border>
-    <!-- Antes el spinner vivía aquí, en flujo entre el reproductor y el
-         contenido: empujaba la lista («medio a meter») y se veía pequeño.
-         El spinner visible es ahora el overlay de la capa superior (al
-         final del Grid). Este elemento se conserva vacío porque
-         HomePage.xaml.cs lo mueve entre filas/columnas en
-         OnSizeAllocated; sin hijos no ocupa espacio ni se ve. -->
-    <VerticalStackLayout x:Name="LoadingIndicator"
-                         Grid.Row="1"
-                         Grid.Column="0" />
+    <!-- Pauta 80: el título de lo que suena y el botón «Pantalla
+         completa» van FUERA del ScrollView, fijados junto al
+         reproductor. Antes eran el primer elemento del contenido con
+         scroll y se perdían al desplazarlo. En vertical quedan debajo
+         del reproductor (fila 1) y el scroll solo mueve lo de debajo
+         (grupos, Ahora TV, Películas, Series); en horizontal quedan
+         debajo del reproductor en la columna izquierda, con el scroll
+         en la derecha (OnSizeAllocated en HomePage.xaml.cs). El spinner
+         es el overlay de la capa superior, al final del Grid. -->
+    <Grid x:Name="NowPlayingBar"
+          Grid.Row="1"
+          Grid.Column="0"
+          ColumnDefinitions="*,Auto"
+          VerticalOptions="Center">
+      <Label Grid.Column="0" Text="{Binding InlineNowPlaying}" FontAttributes="Bold" FontSize="16" LineBreakMode="TailTruncation" VerticalOptions="Center" />
+      <Button Grid.Column="1"
+              Text="Pantalla completa"
+              IsVisible="{Binding HasInlineChannel}"
+              Command="{Binding PlayInlineFullscreenCommand}" />
+    </Grid>
     <ScrollView x:Name="ContentScroll" Grid.Row="2" Grid.Column="0">
       <VerticalStackLayout Spacing="12">
-        <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
-          <Label Grid.Column="0" Text="{Binding InlineNowPlaying}" FontAttributes="Bold" FontSize="16" LineBreakMode="TailTruncation" />
-          <Button Grid.Column="1"
-                  Text="Pantalla completa"
-                  IsVisible="{Binding HasInlineChannel}"
-                  Command="{Binding PlayInlineFullscreenCommand}" />
-        </Grid>
         <Label Text="Canales" FontAttributes="Bold" FontSize="18" />
         <CollectionView ItemsSource="{Binding GroupNames}"
                         SelectedItem="{Binding SelectedGroupName}"
@@ -168,10 +172,11 @@
          cubre la página mientras IsBusy. Antes el spinner iba en flujo
          (fila 1, entre el reproductor y la lista): quedaba tapado por el
          contenido al cargar y la página se veía «medio a meter». -->
-    <Grid Grid.Row="0"
+    <Grid x:Name="LoadingOverlay"
+          Grid.Row="0"
           Grid.RowSpan="3"
           Grid.Column="0"
-          Grid.ColumnSpan="2"
+          Grid.ColumnSpan="1"
           BackgroundColor="#80000000"
           IsVisible="{Binding IsBusy}">
       <VerticalStackLayout Spacing="8"

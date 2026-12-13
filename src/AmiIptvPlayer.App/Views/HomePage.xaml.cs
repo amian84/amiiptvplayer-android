@@ -77,6 +77,14 @@ public sealed partial class HomePage : ContentPage
     // En horizontal el reproductor va a la izquierda y el contenido a la
     // derecha; en vertical todo apilado. Los grupos se ven 3 a la vez en
     // horizontal porque el panel derecho es estrecho y la fila tiene scroll.
+    // Pauta 80: la barra con el título de lo que suena y el botón
+    // «Pantalla completa» (NowPlayingBar) va fuera del ScrollView en las
+    // dos orientaciones, fijada junto al reproductor: en vertical en la
+    // fila entre el reproductor y el scroll, y en horizontal debajo del
+    // reproductor en la columna izquierda, mientras el scroll ocupa la
+    // columna derecha entera. Así el scroll solo mueve el contenido de
+    // debajo (grupos, Ahora TV, Películas, Series) y el título y el botón
+    // nunca se pierden.
     protected override void OnSizeAllocated(double width, double height)
     {
         base.OnSizeAllocated(width, height);
@@ -90,13 +98,16 @@ public sealed partial class HomePage : ContentPage
         if (landscape)
         {
             RootGrid.ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star)];
-            RootGrid.RowDefinitions = [new RowDefinition(GridLength.Star)];
+            RootGrid.RowDefinitions = [new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto)];
             Grid.SetRow(PlayerArea, 0);
             Grid.SetColumn(PlayerArea, 0);
+            Grid.SetRow(NowPlayingBar, 1);
+            Grid.SetColumn(NowPlayingBar, 0);
             Grid.SetRow(ContentScroll, 0);
             Grid.SetColumn(ContentScroll, 1);
-            Grid.SetRow(LoadingIndicator, 0);
-            Grid.SetColumn(LoadingIndicator, 1);
+            Grid.SetRowSpan(ContentScroll, 2);
+            Grid.SetRowSpan(LoadingOverlay, 2);
+            Grid.SetColumnSpan(LoadingOverlay, 2);
             PlayerArea.HeightRequest = -1;
         }
         else
@@ -105,10 +116,13 @@ public sealed partial class HomePage : ContentPage
             RootGrid.RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star)];
             Grid.SetRow(PlayerArea, 0);
             Grid.SetColumn(PlayerArea, 0);
+            Grid.SetRow(NowPlayingBar, 1);
+            Grid.SetColumn(NowPlayingBar, 0);
             Grid.SetRow(ContentScroll, 2);
             Grid.SetColumn(ContentScroll, 0);
-            Grid.SetRow(LoadingIndicator, 1);
-            Grid.SetColumn(LoadingIndicator, 0);
+            Grid.SetRowSpan(ContentScroll, 1);
+            Grid.SetRowSpan(LoadingOverlay, 3);
+            Grid.SetColumnSpan(LoadingOverlay, 1);
             PlayerArea.HeightRequest = 220;
         }
     }
