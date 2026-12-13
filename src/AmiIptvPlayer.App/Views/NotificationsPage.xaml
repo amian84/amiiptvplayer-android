@@ -5,26 +5,27 @@
              x:Class="AmiIptvPlayer.App.Views.NotificationsPage"
              x:DataType="viewmodels:NotificationsViewModel"
              Title="Notificaciones">
-  <Grid RowDefinitions="Auto,Auto,*" Padding="12" RowSpacing="8">
-    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-      <Label Grid.Column="0"
-             Text="Registro interno de la app: cargas de lista y EPG y errores. Desplaza una notificación para borrarla."
-             FontSize="12"
-             VerticalOptions="Center"
-             TextColor="{DynamicResource SecondaryTextColor}" />
-      <Button Grid.Column="1"
+  <Grid RowDefinitions="Auto,Auto,Auto,*" Padding="12" RowSpacing="8">
+    <Label Grid.Row="0"
+           Text="Registro interno de la app: cargas de lista y EPG y errores. Desplaza una notificación para borrarla."
+           FontSize="12"
+           TextColor="{DynamicResource SecondaryTextColor}" />
+    <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="8">
+      <Button Grid.Column="0"
+              HeightRequest="44"
               Text="{Binding SortOrderText}"
               Command="{Binding ToggleSortOrderCommand}" />
-      <Button Grid.Column="2"
+      <Button Grid.Column="1"
+              HeightRequest="44"
               Text="Borrar todas"
               Command="{Binding ClearAllCommand}"
               IsVisible="{Binding HasNotifications}" />
     </Grid>
-    <Label Grid.Row="1"
+    <Label Grid.Row="2"
            Text="{Binding StatusMessage}"
            IsVisible="{Binding HasStatusMessage}"
            TextColor="{DynamicResource LiveBadgeColor}" />
-    <CollectionView Grid.Row="2"
+    <CollectionView Grid.Row="3"
                     ItemsSource="{Binding Items}"
                     SelectionMode="None">
       <CollectionView.EmptyView>
@@ -79,7 +80,7 @@
     </CollectionView>
     <!-- Overlay de carga: último hijo, por encima de todo. -->
     <Grid Grid.Row="0"
-          Grid.RowSpan="3"
+          Grid.RowSpan="4"
           BackgroundColor="#80000000"
           InputTransparent="False"
           IsVisible="{Binding IsBusy}">
