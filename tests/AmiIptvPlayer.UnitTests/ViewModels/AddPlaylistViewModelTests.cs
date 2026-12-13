@@ -40,6 +40,7 @@ public sealed class AddPlaylistViewModelTests
     private readonly IEpgMatchStore _epgMatchStore = Substitute.For<IEpgMatchStore>();
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
     private readonly IChannelVariantPicker _variantPicker = Substitute.For<IChannelVariantPicker>();
+    private readonly IPlaylistCacheStore _cacheStore = Substitute.For<IPlaylistCacheStore>();
     private readonly ChannelsViewModel _channelsViewModel;
     private readonly AddPlaylistViewModel _viewModel;
     private readonly IPlaylistLoader _loader;
@@ -73,7 +74,12 @@ public sealed class AddPlaylistViewModelTests
             _variantPicker,
             playbackCoordinator,
             NullLogService.Instance));
-        _viewModel = new AddPlaylistViewModel(service, _playlistStore, _channelsViewModel, NullLogger<AddPlaylistViewModel>.Instance);
+        _viewModel = new AddPlaylistViewModel(
+            service,
+            _playlistStore,
+            _channelsViewModel,
+            NullLogger<AddPlaylistViewModel>.Instance,
+            playlistCacheStore: _cacheStore);
     }
 
     [Fact]
@@ -246,5 +252,62 @@ public sealed class AddPlaylistViewModelTests
         _viewModel.PlaylistUrl.Should().BeEmpty();
         _viewModel.PlaylistName.Should().BeEmpty();
         await _playlistStore.DidNotReceive().SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 67: borrar una lista guardada borra también su copia
+    // local, para no dejarla huérfana en disco.
+    [Fact]
+    public async Task Should_DeleteLocalCopy_When_PlaylistIsDeleted()
+    {
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Second]);
+
+        await _viewModel.DeleteCommand.ExecuteAsync(First);
+
+        await _playlistStore.Received(1).DeleteAsync("first-id", Arg.Any<CancellationToken>());
+        await _cacheStore.Received(1).DeleteAsync(FirstUri, Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 67: si otra lista guardada comparte la misma URL, su copia
+    // local se conserva al borrar la primera.
+    [Fact]
+    public async Task Should_KeepLocalCopy_When_AnotherPlaylistSharesTheUrl()
+    {
+        var sameUrl = new SavedPlaylist("copy-id", "Copy", FirstUri, "Agent", 30, null);
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([sameUrl, Second]);
+
+        await _viewModel.DeleteCommand.ExecuteAsync(First);
+
+        await _cacheStore.DidNotReceive().DeleteAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 67: guardar una lista deja la descarga de validación como
+    // su copia local, para entrar con ella sin descargar otra vez.
+    [Fact]
+    public async Task Should_SaveLocalCopy_When_PlaylistIsEdited()
+    {
+        _viewModel.EditCommand.Execute(Second);
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        await _cacheStore.Received(1).SaveAsync(
+            Arg.Is<CachedPlaylist>(cached => cached.Matches(SecondUri) && cached.Playlist.Channels.Count == 1),
+            Arg.Any<CancellationToken>());
+        await _cacheStore.DidNotReceive().DeleteAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>());
+    }
+
+    // Pauta 67: si la edición cambia la URL, la copia de la URL
+    // antigua se borra y la nueva queda guardada.
+    [Fact]
+    public async Task Should_DeleteOldLocalCopy_When_EditedPlaylistUrlChanges()
+    {
+        _viewModel.EditCommand.Execute(Second);
+        _viewModel.PlaylistUrl = "https://example.com/second-new.m3u";
+
+        await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
+
+        await _cacheStore.Received(1).SaveAsync(
+            Arg.Is<CachedPlaylist>(cached => cached.Matches(new Uri("https://example.com/second-new.m3u"))),
+            Arg.Any<CancellationToken>());
+        await _cacheStore.Received(1).DeleteAsync(SecondUri, Arg.Any<CancellationToken>());
     }
 }

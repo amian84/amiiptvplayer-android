@@ -29,6 +29,19 @@ public sealed class SettingsViewModelTests
 
     private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
+    private static readonly Uri OtherPlaylistUri = new("https://example.com/other.m3u");
+
+    private static readonly SavedPlaylist OtherSaved = new("other-id", "Other", OtherPlaylistUri, "Agent", 30, null);
+
+    private static readonly ParsedPlaylist OtherParsed = new(
+        [
+            new ParsedPlaylistEntry(1, "Other One", new Uri("https://example.test/other-one.m3u8"), null, "Other", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(2, "Other Two", new Uri("https://example.test/other-two.m3u8"), null, "Other", DomainContentKind.Live, null, null),
+            new ParsedPlaylistEntry(3, "Other Three", new Uri("https://example.test/other-three.m3u8"), null, "Other", DomainContentKind.Live, null, null),
+        ],
+        ["Other"],
+        null);
+
     private readonly IPlaylistStore _playlistStore = Substitute.For<IPlaylistStore>();
     private readonly IFavouriteStore _favouriteStore = Substitute.For<IFavouriteStore>();
     private readonly IHistoryStore _historyStore = Substitute.For<IHistoryStore>();
@@ -37,7 +50,7 @@ public sealed class SettingsViewModelTests
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
     private readonly ILogService _logService = Substitute.For<ILogService>();
 
-    private SettingsViewModel CreateViewModel(ChannelsViewModel? channelsViewModel = null)
+    private SettingsViewModel CreateViewModel(ChannelsViewModel? channelsViewModel = null, IPlaylistCacheStore? cacheStore = null)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
         loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
@@ -68,13 +81,17 @@ public sealed class SettingsViewModelTests
             _epgService,
             _epgDiagnosticsStore,
             _logService,
-            channelsViewModel));
+            channelsViewModel,
+            cacheStore));
     }
 
-    private ChannelsViewModel CreateChannelsViewModel()
+    private ChannelsViewModel CreateChannelsViewModel(IPlaylistLoader? playlistLoader = null)
     {
-        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        IPlaylistLoader loader = playlistLoader ?? Substitute.For<IPlaylistLoader>();
+        if (playlistLoader is null)
+        {
+            loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        }
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
@@ -240,6 +257,92 @@ public sealed class SettingsViewModelTests
 
         viewModel.PlaylistStatusMessage.Should().Be("Lista actualizada.");
         viewModel.ChannelCount.Should().Be(2);
+    }
+
+    // Pauta 66: al cambiar de lista activa y recargarse su contenido,
+    // el contador de canales de Ajustes se refresca solo, sin salir y
+    // volver a entrar en la página.
+    [Fact]
+    public async Task Should_RefreshChannelCount_When_ActivePlaylistChanges()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<Uri>() == OtherPlaylistUri ? OtherParsed : SampleParsed);
+        ChannelsViewModel channels = CreateChannelsViewModel(loader);
+        await channels.InitializeAsync(TestContext.Current.CancellationToken);
+        SettingsViewModel viewModel = CreateViewModel(channels);
+        await viewModel.LoadCommand.ExecuteAsync(null);
+        viewModel.ChannelCount.Should().Be(2);
+
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(OtherSaved);
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved, OtherSaved]);
+        await channels.ReloadAsync(TestContext.Current.CancellationToken);
+
+        // El refresco de contadores va en segundo plano: se espera a
+        // que aplique sin dormir el hilo.
+        for (int i = 0; i < 100 && viewModel.ChannelCount != 3; i++)
+        {
+            await Task.Yield();
+        }
+
+        viewModel.ChannelCount.Should().Be(3);
+        viewModel.SavedPlaylistCount.Should().Be(2);
+    }
+
+    // Pauta 66: si la lista en memoria sigue siendo la anterior (la
+    // recarga de la nueva aún no terminó o falló, p. ej. HTTP 429),
+    // el contador cuenta la copia local de la activa, nunca el número
+    // de la lista anterior.
+    [Fact]
+    public async Task Should_CountCachedCopy_When_LoadedPlaylistIsThePreviousOne()
+    {
+        ChannelsViewModel channels = CreateChannelsViewModel();
+        await channels.InitializeAsync(TestContext.Current.CancellationToken);
+        var cachedOther = new Playlist(
+            Enumerable.Range(1, 5)
+                .Select(i => new Channel(i, $"Other {i}", new Uri($"https://example.test/other-{i}.m3u8"), null, "Other", DomainContentKind.Live, null, null))
+                .ToList(),
+            ["Other"],
+            null);
+        IPlaylistCacheStore cacheStore = Substitute.For<IPlaylistCacheStore>();
+        cacheStore.GetAsync(OtherPlaylistUri, Arg.Any<CancellationToken>())
+            .Returns(CachedPlaylist.For(OtherPlaylistUri, DateTimeOffset.UnixEpoch, cachedOther));
+        SettingsViewModel viewModel = CreateViewModel(channels, cacheStore);
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(OtherSaved);
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.ChannelCount.Should().Be(5);
+    }
+
+    // Pauta 66: al desaparecer Ajustes se desuscribe de los cambios de
+    // la lista cargada (ViewModel transitorio sobre un singleton) y al
+    // volver a cargar se resuscribe y cuenta la lista activa.
+    [Fact]
+    public async Task Should_NotRefreshCounts_When_DetachedFromChannels()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<Uri>() == OtherPlaylistUri ? OtherParsed : SampleParsed);
+        ChannelsViewModel channels = CreateChannelsViewModel(loader);
+        await channels.InitializeAsync(TestContext.Current.CancellationToken);
+        SettingsViewModel viewModel = CreateViewModel(channels);
+        await viewModel.LoadCommand.ExecuteAsync(null);
+        viewModel.ChannelCount.Should().Be(2);
+
+        viewModel.DetachFromChannels();
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(OtherSaved);
+        await channels.ReloadAsync(TestContext.Current.CancellationToken);
+        for (int i = 0; i < 20; i++)
+        {
+            await Task.Yield();
+        }
+
+        viewModel.ChannelCount.Should().Be(2);
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.ChannelCount.Should().Be(3);
     }
 
     [Fact]

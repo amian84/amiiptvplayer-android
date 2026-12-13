@@ -1648,6 +1648,44 @@ public sealed class ChannelsViewModelTests
         viewModel.AllChannels.Should().HaveCount(3);
     }
 
+    // Pauta 67: cada lista guardada tiene su copia local; al cambiar
+    // de lista activa se entra con la copia de esa lista, sin
+    // descargar nada (antes solo había copia de la activa y cambiar
+    // descargaba la otra entera, con HTTP 429 del servidor).
+    [Fact]
+    public async Task Should_UseEachPlaylistCopyWithoutDownloading_When_ActivePlaylistChanges()
+    {
+        _timeProvider = new FixedTimeProvider(FixedNow);
+        var otherUri = new Uri("https://example.com/other.m3u");
+        var other = new SavedPlaylist("other-id", "Other", otherUri, "Agent", 30, null);
+        var otherCached = new Playlist(
+            [new Channel(1, "Other One", NewsUri, null, "Other", DomainContentKind.Live, null, null)],
+            ["Other"],
+            null);
+        IPlaylistCacheStore cacheStore = Substitute.For<IPlaylistCacheStore>();
+        cacheStore.GetAsync(PlaylistUri, Arg.Any<CancellationToken>())
+            .Returns(CachedPlaylist.For(PlaylistUri, FixedNow, CachedPlaylistValue));
+        cacheStore.GetAsync(otherUri, Arg.Any<CancellationToken>())
+            .Returns(CachedPlaylist.For(otherUri, FixedNow, otherCached));
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        ChannelsViewModel viewModel = CreateViewModel(loader, cacheStore);
+
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+
+        viewModel.AllChannels.Should().HaveCount(3);
+        viewModel.ActivePlaylistId.Should().Be(Saved.Id);
+        viewModel.ChannelCount.Should().Be(3);
+
+        _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(other);
+        await viewModel.ReloadAsync(TestContext.Current.CancellationToken);
+
+        _ = loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        viewModel.ErrorMessage.Should().BeNull();
+        viewModel.AllChannels.Should().ContainSingle().Which.Title.Should().Be("Other One");
+        viewModel.ActivePlaylistId.Should().Be(other.Id);
+        viewModel.ChannelCount.Should().Be(1);
+    }
+
     // Pauta 61: si la actualización en segundo plano falla habiendo
     // copia local (aunque esté caducada), se sigue con la copia sin
     // error en pantalla y sin volver a cargar al entrar en otra
@@ -1727,7 +1765,7 @@ public sealed class ChannelsViewModelTests
     private static IPlaylistCacheStore CacheStoreReturning(CachedPlaylist cached)
     {
         IPlaylistCacheStore store = Substitute.For<IPlaylistCacheStore>();
-        store.GetAsync(Arg.Any<CancellationToken>()).Returns(cached);
+        store.GetAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>()).Returns(cached);
         return store;
     }
 

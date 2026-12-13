@@ -18,4 +18,10 @@ public sealed record SettingsViewModelDependencies(
     // Lista activa en memoria (pauta 53): para refrescar la lista desde
     // Ajustes y contar los canales sin descargar de nuevo. Opcional: sin
     // él, el conteo descarga la lista como antes.
-    ChannelsViewModel? ChannelsViewModel = null);
+    ChannelsViewModel? ChannelsViewModel = null,
+    // Copia local por lista (pauta 67): para contar los canales de la
+    // lista activa cuando la que hay en memoria es la anterior (la
+    // recarga aún no terminó o falló), sin descargar nada (pauta 66).
+    // Opcional: sin ella, ese conteo sale a 0 hasta que la recarga
+    // termina y el contador se actualiza solo.
+    IPlaylistCacheStore? PlaylistCacheStore = null);

@@ -163,16 +163,28 @@
   vuelve a intentarlo (pauta 46): un fallo transitorio no deja la lista
   vacía para siempre en la sesión; sin lista guardada no hay nada que
   reintentar hasta activar una (eso ya llama a `ReloadAsync`).
-  Refresco de la lista (pautas 53 y 61): la lista activa queda además
-  cacheada en disco (`playlist-cache.json` en
+  Refresco de la lista (pautas 53, 61 y 67): cada lista guardada queda
+  cacheada en disco en su propio fichero
+  (`playlist-cache-<hash de la URL>.json` en
   `LocalApplicationData/AmiIptvPlayer`,
-  `IPlaylistCacheStore`/`PlaylistCacheStore`, record `CachedPlaylist` con
-  el hash SHA-256 de la URL de origen —nunca la URL, que puede llevar
-  credenciales— y la fecha de carga). Con copia local, el arranque
-  entra siempre con la copia sin esperar a descargar nada, aunque la
-  copia supere el intervalo (por defecto 5 h; opciones 1/3/5/12/24 en
-  Ajustes, sección «Lista») o «Refrescar la lista al arrancar» esté
-  activo (por defecto DESACTIVADO): en esos casos la actualización se
+  `IPlaylistCacheStore`/`PlaylistCacheStore` con
+  `GetAsync(url)`/`SaveAsync`/`DeleteAsync(url)`, record
+  `CachedPlaylist` con el hash SHA-256 de la URL de origen —nunca la
+  URL, que puede llevar credenciales; el hash también nombra el
+  fichero— y la fecha de carga). Antes había una sola copia
+  (`playlist-cache.json`, la de la activa) y al cambiar de lista había
+  que descargar la otra entera (26,9 s y HTTP 429 del servidor,
+  pauta 67); la copia única antigua se migra sola renombrándola al
+  fichero de su lista la primera vez que se pide, sin perderla.
+  Guardar o editar una lista deja la descarga de validación como su
+  copia (sin descargar dos veces seguidas), borrar una lista borra su
+  copia y cambiar la URL en la edición borra la de la URL antigua,
+  salvo que otra lista comparta esa URL. Con copia local, el arranque
+  y el cambio de lista activa entran siempre con la copia de esa
+  lista sin esperar a descargar nada, aunque la copia supere el
+  intervalo (por defecto 5 h; opciones 1/3/5/12/24 en Ajustes,
+  sección «Lista») o «Refrescar la lista al arrancar» esté activo
+  (por defecto DESACTIVADO): en esos casos la actualización se
   descarga en segundo plano tras entrar
   (`SchedulePlaylistRefresh`/`WhenPlaylistRefreshedAsync`, con
   secuencia; al terminar guarda la copia y la aplica sin resetear el
@@ -186,8 +198,8 @@
   (pauta 46). Arranque con caché (pauta 58): la caché sí se usaba,
   pero la splash esperaba además a todo el enriquecimiento EPG
   (deserializar la guía, descargarla si caducó, matching y aplicar el
-  programa a cada canal) y la deserialización de
-  `playlist-cache.json` corría como string en el hilo de UI. Ahora la
+  programa a cada canal) y la deserialización de la copia local
+  corría como string en el hilo de UI. Ahora la
   (de)serialización JSON local corre fuera del hilo de UI sobre bytes
   (`PlaylistCacheStore`/`JsonFileStore`, compacto), crear los
   `ChannelItemViewModel` también (favoritos en `HashSet`), y la EPG se
@@ -355,7 +367,17 @@
   cargándola primero —una edición rota no pisa la guardada—, conserva
   su Id y, si era la activa, recarga su contenido (la EPG por
   defecto derivada cambia con la nueva URL); «Cancelar edición»
-  limpia el formulario. Filtro de
+  limpia el formulario. Contadores de Ajustes (canales, favoritos,
+  historial, listas guardadas; pauta 66): se refrescan al entrar en
+  la página y cuando cambia la lista activa o se recarga su
+  contenido, también con Ajustes ya en pantalla
+  (`SettingsViewModel` se suscribe a `ActivePlaylistId`/`ChannelCount`
+  del `ChannelsViewModel` singleton y se desuscribe al desaparecer la
+  página, porque el ViewModel de Ajustes es transitorio). El contador
+  de canales es siempre el de la lista activa: si en memoria sigue la
+  anterior (la recarga de la nueva aún no terminó o falló, p. ej. HTTP
+  429), se cuenta la copia local de la activa (pauta 67) sin
+  descargar nada, nunca el número de la lista anterior. Filtro de
   contenido para adultos: interruptor «Ocultar contenido para adultos»
   en Ajustes, por defecto DESACTIVADO (`IAppSettingsStore`, clave
   `HideAdultContent`, false por defecto); activado, oculta en Cine,

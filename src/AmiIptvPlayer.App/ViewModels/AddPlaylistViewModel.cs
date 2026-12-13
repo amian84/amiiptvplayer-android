@@ -17,13 +17,17 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     private readonly ChannelsViewModel _channelsViewModel;
     private readonly ILogger<AddPlaylistViewModel> _logger;
     private readonly ILogService _logService;
+    private readonly IPlaylistCacheStore _playlistCacheStore;
+    private readonly TimeProvider _timeProvider;
 
     public AddPlaylistViewModel(
         PlaylistService playlistService,
         IPlaylistStore playlistStore,
         ChannelsViewModel channelsViewModel,
         ILogger<AddPlaylistViewModel> logger,
-        ILogService? logService = null)
+        ILogService? logService = null,
+        IPlaylistCacheStore? playlistCacheStore = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(playlistService);
         ArgumentNullException.ThrowIfNull(playlistStore);
@@ -34,6 +38,8 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         _channelsViewModel = channelsViewModel;
         _logger = logger;
         _logService = logService ?? NullLogService.Instance;
+        _playlistCacheStore = playlistCacheStore ?? NullPlaylistCacheStore.Instance;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         UserAgent = PlaylistOptions.Default.DefaultUserAgent;
         TimeoutSeconds = PlaylistOptions.Default.DefaultTimeoutSeconds;
     }
@@ -179,8 +185,31 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
             }
 
             SavedPlaylist? activeBefore = await _playlistStore.GetActiveAsync(cancellationToken);
+            IReadOnlyList<SavedPlaylist> savedBefore = await _playlistStore.GetAllAsync(cancellationToken);
             await _playlistStore.SaveAsync(saved, cancellationToken);
             int entries = result.Value?.Channels.Count ?? 0;
+
+            // La lista recién descargada queda como copia local de esa
+            // lista (pauta 67): al activarla o recargarla se entra con
+            // la copia, sin descargar otra vez lo mismo (antes añadir
+            // una lista la descargaba dos veces seguidas).
+            if (result.Value is not null)
+            {
+                await _playlistCacheStore.SaveAsync(
+                    CachedPlaylist.For(saved.Url, _timeProvider.GetUtcNow(), result.Value),
+                    cancellationToken);
+            }
+
+            // Si la edición cambió la URL, la copia de la URL antigua
+            // ya no es de ninguna lista guardada y se borra, salvo que
+            // otra lista comparta esa URL y su copia (pauta 67).
+            SavedPlaylist? previous = savedBefore.FirstOrDefault(other => other.Id == saved.Id);
+            if (previous is not null
+                && previous.Url != saved.Url
+                && !savedBefore.Any(other => other.Id != saved.Id && other.Url == previous.Url))
+            {
+                await _playlistCacheStore.DeleteAsync(previous.Url, cancellationToken);
+            }
 
             if (!editing)
             {
@@ -253,6 +282,16 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         try
         {
             await _playlistStore.DeleteAsync(playlist.Id, cancellationToken);
+
+            // Borrar la lista borra también su copia local (pauta 67),
+            // salvo que otra lista guardada comparta la misma URL y
+            // su copia.
+            IReadOnlyList<SavedPlaylist> remaining = await _playlistStore.GetAllAsync(cancellationToken);
+            if (!remaining.Any(other => other.Url == playlist.Url))
+            {
+                await _playlistCacheStore.DeleteAsync(playlist.Url, cancellationToken);
+            }
+
             await LoadSavedPlaylistsCoreAsync(cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)

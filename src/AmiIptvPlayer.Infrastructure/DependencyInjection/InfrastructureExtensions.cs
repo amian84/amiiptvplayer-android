@@ -46,11 +46,13 @@ public static class InfrastructureExtensions
             new EpgMatchStore(new JsonFileStore<EpgMatchFile>(LocalFilePath("epg-matches.json"))));
         services.AddSingleton<IEpgDiagnosticsStore>(_ =>
             new EpgDiagnosticsFileStore(LocalFilePath("epg-diagnostics.txt")));
-        // Caché local de la lista activa con su fecha de carga (pauta 53):
-        // un solo fichero playlist-cache.json; la política de refresco
+        // Caché local de las listas guardadas con su fecha de carga
+        // (pautas 53 y 67): un fichero por lista en la carpeta local
+        // (playlist-cache-<hash>.json; la copia única antigua
+        // playlist-cache.json se migra sola); la política de refresco
         // vive en ChannelsViewModel, que decide cuándo descargar.
         services.AddSingleton<IPlaylistCacheStore>(_ =>
-            new PlaylistCacheStore(LocalFilePath("playlist-cache.json")));
+            new PlaylistCacheStore(LocalFolderPath()));
         // Registro de depuración (pauta 47): un solo fichero
         // app-debug.log, compartible desde Ajustes; solo escribe cuando
         // el interruptor está activado (por defecto desactivado).
@@ -74,11 +76,13 @@ public static class InfrastructureExtensions
         return services;
     }
 
-    private static string LocalFilePath(string fileName) =>
+    private static string LocalFolderPath() =>
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "AmiIptvPlayer",
-            fileName);
+            "AmiIptvPlayer");
+
+    private static string LocalFilePath(string fileName) =>
+        Path.Combine(LocalFolderPath(), fileName);
 
     public static IServiceCollection AddApplication(this IServiceCollection services) =>
         ApplicationExtensions.AddApplication(services);

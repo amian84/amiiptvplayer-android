@@ -35,10 +35,6 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private readonly List<ChannelItemViewModel> _allChannels = [];
     private bool _initialized;
 
-    // Lista activa cargada, para poder reaplicar la EPG sin recargar la
-    // lista cuando cambia la fuente en Ajustes (pauta 60).
-    private string? _activePlaylistId;
-
     // Matching persistido canal -> canal EPG (por URL de stream), con la
     // fecha y la fuente de la guía para la que se calculó. Null si aún
     // no se ha cargado/regenerado en esta sesión.
@@ -141,6 +137,19 @@ public sealed partial class ChannelsViewModel : ObservableObject
     public const int VisiblePageSize = 20;
 
     public IReadOnlyList<ChannelItemViewModel> AllChannels => _allChannels;
+
+    // Lista activa cargada en memoria y su nº de canales (pauta 66):
+    // Ajustes los lee para su contador y se suscribe a sus cambios,
+    // así el contador se refresca cuando cambia la lista activa o se
+    // recarga su contenido, sin quedarse con el número de la lista
+    // anterior. ActivePlaylistId también sirve para reaplicar la EPG
+    // sin recargar la lista cuando cambia la fuente en Ajustes
+    // (pauta 60).
+    [ObservableProperty]
+    private string? _activePlaylistId;
+
+    [ObservableProperty]
+    private int _channelCount;
 
     // Ajuste de Ajustes (pauta 40): con él activado, los grupos de
     // adultos no se muestran en ninguna sección. Cine y Series lo leen
@@ -408,6 +417,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
             if (active is null)
             {
                 HasNoPlaylist = true;
+                // Sin lista activa no hay canales que contar (pauta 66):
+                // el contador de Ajustes no se queda con el de la
+                // lista que hubiera cargada antes.
+                ActivePlaylistId = null;
+                ChannelCount = 0;
                 _logService.LogInfo("Lista", "Sin lista activa guardada.");
                 return;
             }
@@ -467,7 +481,6 @@ public sealed partial class ChannelsViewModel : ObservableObject
         bool resetGroup,
         CancellationToken cancellationToken)
     {
-        _activePlaylistId = active.Id;
         IReadOnlyList<Uri> favourites = await _favouriteStore.GetAllAsync(cancellationToken);
 
         // Crear un ViewModel por canal (165.954 en la lista grande
@@ -488,6 +501,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
             cancellationToken);
         _allChannels.Clear();
         _allChannels.AddRange(items);
+
+        // La lista en memoria ya es la activa: se publica su id y su
+        // nº de canales para que el contador de Ajustes se refresque
+        // al cambiar de lista o recargar su contenido (pauta 66).
+        ActivePlaylistId = active.Id;
+        ChannelCount = _allChannels.Count;
 
         _channelsVersion++;
         _allGroupNames = playlist.Groups.ToList();
@@ -520,18 +539,19 @@ public sealed partial class ChannelsViewModel : ObservableObject
         ScheduleEpgEnrichment(active.Id);
     }
 
-    // Política de refresco de la lista (pautas 53 y 61): si hay copia
-    // local de la lista activa, el arranque carga la copia y entra sin
-    // esperar a descargar nada, aunque la copia supere el intervalo o
-    // «refrescar al arrancar» esté activado: en esos casos la descarga
-    // se hace en segundo plano tras entrar y, si falla, se sigue con
-    // la copia sin pantalla de error ni doble carga al continuar.
-    // Solo se descarga bloqueando cuando no hay copia que mostrar o
-    // cuando el usuario fuerza el refresco («Refrescar lista ahora»).
-    // Devuelve null solo cuando no hay lista que mostrar (sin caché y
-    // descarga fallida); en ese caso ErrorMessage ya está puesto y
-    // _initialized reseteado para reintentarlo en la próxima pestaña
-    // (pauta 46).
+    // Política de refresco de la lista (pautas 53, 61 y 67): cada
+    // lista guardada tiene su copia local; si hay copia de la lista
+    // activa, se carga la copia y se entra sin esperar a descargar
+    // nada (también al cambiar de lista activa), aunque la copia
+    // supere el intervalo o «refrescar al arrancar» esté activado: en
+    // esos casos la descarga se hace en segundo plano tras entrar y,
+    // si falla, se sigue con la copia sin pantalla de error ni doble
+    // carga al continuar. Solo se descarga bloqueando cuando no hay
+    // copia de esa lista que mostrar o cuando el usuario fuerza el
+    // refresco («Refrescar lista ahora»). Devuelve null solo cuando
+    // no hay lista que mostrar (sin caché y descarga fallida); en ese
+    // caso ErrorMessage ya está puesto y _initialized reseteado para
+    // reintentarlo en la próxima pestaña (pauta 46).
     private async Task<(Playlist? Playlist, bool RefreshInBackground)> LoadPlaylistWithCacheAsync(SavedPlaylist active, bool forceRefresh, CancellationToken cancellationToken)
     {
         // Un intervalo guardado inválido (0 o negativo, p. ej. un valor
@@ -539,7 +559,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         // ni en «siempre caducado» por un dato corrupto.
         int intervalHours = Math.Max(1, await _appSettingsStore.GetPlaylistRefreshIntervalHoursAsync(cancellationToken));
         bool refreshOnStartup = await _appSettingsStore.GetRefreshPlaylistOnStartupAsync(cancellationToken);
-        CachedPlaylist? cache = await _playlistCacheStore.GetAsync(cancellationToken);
+        CachedPlaylist? cache = await _playlistCacheStore.GetAsync(active.Url, cancellationToken);
         bool cacheMatches = cache?.Matches(active.Url) == true;
         bool stale = cacheMatches
             && _timeProvider.GetUtcNow() - cache!.LoadedAt >= TimeSpan.FromHours(intervalHours);
@@ -831,9 +851,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // matching se regenere con la fuente nueva.
     public void ScheduleEpgRefresh()
     {
-        if (_activePlaylistId is not null)
+        if (ActivePlaylistId is not null)
         {
-            ScheduleEpgEnrichment(_activePlaylistId);
+            ScheduleEpgEnrichment(ActivePlaylistId);
         }
     }
 

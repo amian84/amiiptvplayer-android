@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
@@ -24,7 +25,17 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore;
     private readonly ILogService _logService;
     private readonly ChannelsViewModel? _channelsViewModel;
+    private readonly IPlaylistCacheStore _playlistCacheStore;
     private bool _loadingSettings;
+
+    // Suscripción a los cambios de la lista cargada en memoria (pauta
+    // 66): el contador de canales se refresca cuando cambia la lista
+    // activa o se recarga su contenido, también si Ajustes ya está en
+    // pantalla. La página se desuscribe al desaparecer y la carga al
+    // aparecer vuelve a suscribir, para no acumular suscripciones de
+    // ViewModels transitorios sobre el singleton.
+    private bool _subscribedToChannels;
+    private int _countsRefreshSequence;
 
     // Spinner con contador: guardar la URL o cambiar de modo llama a
     // refrescar la guía, y el overlay solo se baja cuando termina la
@@ -53,6 +64,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         _epgDiagnosticsStore = dependencies.EpgDiagnosticsStore;
         _logService = dependencies.LogService;
         _channelsViewModel = dependencies.ChannelsViewModel;
+        _playlistCacheStore = dependencies.PlaylistCacheStore ?? NullPlaylistCacheStore.Instance;
+        EnsureChannelsSubscription();
     }
 
     private void BeginBusy()
@@ -65,6 +78,95 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         _busyCount--;
         IsBusy = _busyCount > 0;
+    }
+
+    private void EnsureChannelsSubscription()
+    {
+        if (_channelsViewModel is null || _subscribedToChannels)
+        {
+            return;
+        }
+
+        _channelsViewModel.PropertyChanged += OnChannelsPropertyChanged;
+        _subscribedToChannels = true;
+    }
+
+    // La página lo llama al desaparecer (pauta 66): este ViewModel es
+    // transitorio y ChannelsViewModel singleton, así que sin
+    // desuscribirse cada visita a Ajustes dejaría una suscripción
+    // viva. Al volver a aparecer, LoadAsync vuelve a suscribir.
+    public void DetachFromChannels()
+    {
+        if (_channelsViewModel is null || !_subscribedToChannels)
+        {
+            return;
+        }
+
+        _channelsViewModel.PropertyChanged -= OnChannelsPropertyChanged;
+        _subscribedToChannels = false;
+    }
+
+    // La lista cargada en memoria cambió (otra lista activa o la misma
+    // recargada): los contadores se refrescan aunque Ajustes ya esté
+    // en pantalla, sin esperar a salir y volver a entrar (pauta 66).
+    private void OnChannelsPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (nameof(ChannelsViewModel.ChannelCount) or nameof(ChannelsViewModel.ActivePlaylistId)))
+        {
+            return;
+        }
+
+        _ = SafeFireAndForget.RunAsync(RefreshCountsAsync(), _logger);
+    }
+
+    private async Task RefreshCountsAsync()
+    {
+        // ActivePlaylistId y ChannelCount cambian seguidos al aplicar
+        // una lista: solo el último refresco aplica sus contadores.
+        int sequence = ++_countsRefreshSequence;
+        SavedPlaylist? active = await _playlistStore.GetActiveAsync(CancellationToken.None);
+        int channelCount = await CountActiveChannelsAsync(active, CancellationToken.None);
+        int savedPlaylistCount = (await _playlistStore.GetAllAsync(CancellationToken.None)).Count;
+        int favouriteCount = (await _favouriteStore.GetAllAsync(CancellationToken.None)).Count;
+        int historyCount = (await _historyStore.GetRecentAsync(CancellationToken.None)).Count;
+        if (sequence != _countsRefreshSequence)
+        {
+            return;
+        }
+
+        _activePlaylistUrl = active?.Url;
+        ChannelCount = channelCount;
+        SavedPlaylistCount = savedPlaylistCount;
+        FavouriteCount = favouriteCount;
+        HistoryCount = historyCount;
+    }
+
+    // Nº de canales de la lista activa sin descargar nada (pautas 53,
+    // 66 y 67): si la lista en memoria es la activa, su contador; si
+    // en memoria sigue la anterior (la recarga de la nueva aún no
+    // terminó o falló, p. ej. HTTP 429), el de la copia local de la
+    // activa, nunca el de la lista anterior. Sin ChannelsViewModel
+    // (tests) se descarga como antes.
+    private async Task<int> CountActiveChannelsAsync(SavedPlaylist? active, CancellationToken cancellationToken)
+    {
+        if (active is null)
+        {
+            return 0;
+        }
+
+        if (_channelsViewModel is not null)
+        {
+            if (_channelsViewModel.ActivePlaylistId == active.Id)
+            {
+                return _channelsViewModel.ChannelCount;
+            }
+
+            CachedPlaylist? cached = await _playlistCacheStore.GetAsync(active.Url, cancellationToken);
+            return cached?.Playlist.Channels.Count ?? 0;
+        }
+
+        Result<Playlist> result = await _playlistService.LoadSavedAsync(active, cancellationToken);
+        return result is { IsSuccess: true, Value: not null } ? result.Value.Channels.Count : 0;
     }
 
     [ObservableProperty]
@@ -173,6 +275,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task LoadAsync(CancellationToken cancellationToken)
     {
+        // Al aparecer, Ajustes vuelve a escuchar los cambios de la
+        // lista cargada (pauta 66; al desaparecer se desuscribe).
+        EnsureChannelsSubscription();
+
         // Ajustes es una vista ligera, pero el spinner se ve igualmente
         // al aparecer: se activa y se cede una vez antes de cargar.
         BeginBusy();
@@ -219,22 +325,12 @@ public sealed partial class SettingsViewModel : ObservableObject
             SavedPlaylistCount = saved.Count;
             SavedPlaylist? active = await _playlistStore.GetActiveAsync(cancellationToken);
             _activePlaylistUrl = active?.Url;
-            if (_channelsViewModel is not null)
-            {
-                // Con la política de refresco (pauta 53), abrir Ajustes
-                // no debe descargar la lista solo para contar canales:
-                // se cuenta la lista ya cargada en memoria.
-                ChannelCount = active is null ? 0 : _channelsViewModel.AllChannels.Count;
-            }
-            else if (active is not null)
-            {
-                Result<Playlist> result = await _playlistService.LoadSavedAsync(active, cancellationToken);
-                ChannelCount = result is { IsSuccess: true, Value: not null } ? result.Value.Channels.Count : 0;
-            }
-            else
-            {
-                ChannelCount = 0;
-            }
+
+            // Con la política de refresco (pauta 53), abrir Ajustes no
+            // debe descargar la lista solo para contar canales, y el
+            // contador es siempre el de la lista activa, nunca el de
+            // la anterior que siga en memoria (pauta 66).
+            ChannelCount = await CountActiveChannelsAsync(active, cancellationToken);
 
             FavouriteCount = (await _favouriteStore.GetAllAsync(cancellationToken)).Count;
             HistoryCount = (await _historyStore.GetRecentAsync(cancellationToken)).Count;
@@ -355,7 +451,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             await Task.Yield();
             await _channelsViewModel.RefreshPlaylistAsync(cancellationToken);
-            ChannelCount = _channelsViewModel.AllChannels.Count;
+            SavedPlaylist? active = await _playlistStore.GetActiveAsync(cancellationToken);
+            ChannelCount = await CountActiveChannelsAsync(active, cancellationToken);
             PlaylistStatusMessage = string.IsNullOrWhiteSpace(_channelsViewModel.ErrorMessage)
                 ? "Lista actualizada."
                 : _channelsViewModel.ErrorMessage;

@@ -27,4 +27,15 @@ public sealed partial class SettingsPage : ContentPage
             _logger,
             _ => _viewModel.StatusMessage = "The settings could not be loaded.");
     }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+
+        // El ViewModel es transitorio y escucha al singleton de
+        // canales para refrescar los contadores (pauta 66): al salir
+        // de Ajustes se desuscribe, y al volver LoadAsync lo
+        // resuscribe.
+        _viewModel.DetachFromChannels();
+    }
 }
