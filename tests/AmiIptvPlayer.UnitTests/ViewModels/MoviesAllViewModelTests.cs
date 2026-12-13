@@ -32,7 +32,7 @@ public sealed class MoviesAllViewModelTests
         IPlaylistLoader effectiveLoader = loader ?? Substitute.For<IPlaylistLoader>();
         if (loader is null)
         {
-            effectiveLoader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Zorro", new Uri("https://example.test/zorro.mp4"), null, "Cine", AmiIptvParser.ContentKind.Movie, null, null),
+            effectiveLoader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Zorro", new Uri("https://example.test/zorro.mp4"), null, "Cine", AmiIptvParser.ContentKind.Movie, null, null),
                     TestCatalog.Entry(2, "Águila", new Uri("https://example.test/aguila.mp4"), null, "Cine", AmiIptvParser.ContentKind.Movie, null, null),
                     TestCatalog.Entry(3, "banana", new Uri("https://example.test/banana.mp4"), null, "Comedia", AmiIptvParser.ContentKind.Movie, null, null),
                     TestCatalog.Entry(4, "Casa", new Uri("https://example.test/casa.mp4"), null, "Comedia", AmiIptvParser.ContentKind.Movie, null, null),
@@ -207,7 +207,7 @@ public sealed class MoviesAllViewModelTests
         }
 
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>())
             .Returns(TestCatalog.Catalog(entries.ToArray()));
         MoviesAllViewModel viewModel = CreateViewModel(loader);
 
@@ -258,7 +258,7 @@ public sealed class MoviesAllViewModelTests
     public async Task Should_ShowNoMovies_When_ListHasNoMovies()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "News One", new Uri("https://example.test/news.m3u8"), null, "News", AmiIptvParser.ContentKind.Live, null, null)));
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "News One", new Uri("https://example.test/news.m3u8"), null, "News", AmiIptvParser.ContentKind.Live, null, null)));
         MoviesAllViewModel viewModel = CreateViewModel(loader);
 
         await viewModel.EnterAsync(TestContext.Current.CancellationToken);

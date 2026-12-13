@@ -99,7 +99,7 @@ public sealed class GuideViewModelTests
     private GuideViewModel CreateViewModel()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(
             TestCatalog.Catalog());
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         var channels = new ChannelsViewModel(new ChannelsViewModelDependencies(

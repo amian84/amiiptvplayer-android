@@ -48,9 +48,8 @@ public sealed class NotificationItemViewModel
             // zona manda el reloj inyectado y no la del sistema (en
             // producción coinciden; en tests, no).
             DateTimeOffset timestamp = Notification.Timestamp.ToOffset(_now.Offset);
-            return timestamp.Date == _now.Date
-                ? timestamp.ToString("HH:mm", CultureInfo.CurrentCulture)
-                : timestamp.ToString("dd/MM/yyyy HH:mm", CultureInfo.CurrentCulture);
+            // Fecha y hora siempre (decisión David 2026-12-13).
+            return timestamp.ToString("dd/MM/yyyy HH:mm", CultureInfo.CurrentCulture);
         }
     }
 
@@ -61,7 +60,7 @@ public sealed class NotificationItemViewModel
     {
         NotificationLevel.Success => "#43A047",
         NotificationLevel.Error => "#E53935",
-        _ => "#14B8A6",
+        _ => "#0F766E",
     };
 
     public ICommand DismissCommand { get; }

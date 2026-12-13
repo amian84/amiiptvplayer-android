@@ -39,6 +39,7 @@ public sealed partial class EpgService : IEpgService, IDisposable
     private readonly ILogger<EpgService> _logger;
     private readonly ILogService _logService;
     private readonly PlaylistOptions _options;
+    private readonly long _maxGuideBytes;
 
     // Las descargas se serializan: cambiar la configuración en
     // Ajustes mientras el enriquecimiento en segundo plano descarga no
@@ -71,7 +72,8 @@ public sealed partial class EpgService : IEpgService, IDisposable
         IEpgGuideStore guideStore,
         ILogger<EpgService> logger,
         ILogService logService,
-        PlaylistOptions? options = null)
+        PlaylistOptions? options = null,
+        long maxGuideBytes = XmlTvParser.MaxDecompressedBytes)
     {
         ArgumentNullException.ThrowIfNull(httpClientFactory);
         ArgumentNullException.ThrowIfNull(parser);
@@ -83,7 +85,9 @@ public sealed partial class EpgService : IEpgService, IDisposable
         _guideStore = guideStore;
         _logger = logger;
         _logService = logService;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxGuideBytes);
         _options = options ?? PlaylistOptions.Default;
+        _maxGuideBytes = maxGuideBytes;
     }
 
     public void Dispose() => _downloadLock.Dispose();
@@ -391,12 +395,16 @@ public sealed partial class EpgService : IEpgService, IDisposable
             request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*"));
 
-            // Sin ResponseHeadersRead a propósito (pauta 71): el
-            // cuerpo se descarga dentro del pipeline de resiliencia,
-            // así el timeout cubre la descarga HTTP entera —xmltv.php
-            // puede tardar generando antes de responder— y nada más.
-            // El parseo va después, fuera de Polly.
-            using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken);
+            // ResponseHeadersRead para leer el cuerpo contando
+            // bytes con tope (OQ-5): sin él, HttpClient bufferiza
+            // la guía entera sin límite antes de poder rechazarla.
+            // La resiliencia cubre hasta las cabeceras —xmltv.php
+            // puede tardar generando antes de responder— y la
+            // lectura del cuerpo lleva su propio plazo total.
+            using HttpResponseMessage response = await _httpClient.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 LogDownloadFailedStatus(_logger, uri.Host, (int)response.StatusCode);
@@ -405,7 +413,7 @@ public sealed partial class EpgService : IEpgService, IDisposable
                     EpgErrors.DownloadFailed($"El servidor respondió HTTP {(int)response.StatusCode}."));
             }
 
-            byte[] body = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            byte[] body = await ReadBodyCappedAsync(response, cancellationToken);
             long downloadMilliseconds = ElapsedMilliseconds(downloadStarted);
 
             // Parseo XML síncrono (CPU y descompresión gzip): fuera
@@ -484,6 +492,15 @@ public sealed partial class EpgService : IEpgService, IDisposable
             return Result.Failure<EpgGuide>(
                 EpgErrors.DownloadFailed($"No se pudo conectar con el servidor de la guía ({uri.Host})."));
         }
+        catch (EpgGuideTooLargeException)
+        {
+            // Guía que supera el tope (OQ-5): no se aplica y la
+            // anterior, si la había, sigue en memoria y en copia.
+            LogInvalidFormat(_logger, uri.Host, nameof(EpgGuideTooLargeException));
+            _logService.LogWarning("EPG", $"La EPG de {uri.Host} supera el tamaño máximo y no se ha aplicado.");
+            return Result.Failure<EpgGuide>(
+                EpgErrors.DownloadFailed($"La guía EPG supera el tamaño máximo de {FormatMaxGuideBytes()} y no se ha aplicado."));
+        }
         catch (InvalidDataException ex)
         {
             LogInvalidFormat(_logger, uri.Host, ex.GetType().Name);
@@ -491,6 +508,41 @@ public sealed partial class EpgService : IEpgService, IDisposable
             return Result.Failure<EpgGuide>(EpgErrors.InvalidFormat("El documento no es XMLTV válido."));
         }
     }
+
+    // Lee el cuerpo contando bytes: en cuanto supera el tope se
+    // abandona la descarga sin haberlo bufferizado entero. El
+    // plazo es el total EPG, como cuando el cuerpo iba dentro de
+    // Polly (pauta 71).
+    private async Task<byte[]> ReadBodyCappedAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(
+            DependencyInjection.InfrastructureExtensions.EpgTotalTimeoutSeconds));
+        await using Stream stream = await response.Content
+            .ReadAsStreamAsync(deadline.Token)
+            .ConfigureAwait(false);
+        using var body = new MemoryStream();
+        byte[] buffer = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(buffer, deadline.Token).ConfigureAwait(false)) > 0)
+        {
+            if (body.Length + read > _maxGuideBytes)
+            {
+                throw new EpgGuideTooLargeException(_maxGuideBytes);
+            }
+
+            body.Write(buffer, 0, read);
+        }
+
+        return body.ToArray();
+    }
+
+    private string FormatMaxGuideBytes() =>
+        _maxGuideBytes >= 1024 * 1024
+            ? $"{_maxGuideBytes / (1024 * 1024)} MB"
+            : $"{_maxGuideBytes} bytes";
 
     private static bool IsValidEpgUrl(string? url, [NotNullWhen(true)] out Uri? uri)
     {

@@ -620,11 +620,27 @@ public sealed class EpgServiceTests : IDisposable
         return new EpgGuide(programmes, LoadedAt);
     }
 
+    // OQ-5: cuerpo que supera el tope no se parsea ni se guarda.
+    [Fact]
+    public async Task Should_ReturnDownloadFailed_When_GuideExceedsSizeCap()
+    {
+        EpgService service = CreateService(new string('x', 4096), maxGuideBytes: 1024);
+
+        Result<EpgGuide> result = await service.RefreshAsync(CustomPlaylist(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.DomainError?.Code.Should().Be("epg.download_failed");
+        result.DomainError?.Message.Should().Contain("tamaño máximo");
+        _parser.DidNotReceive().Parse(Arg.Any<Stream>(), Arg.Any<CancellationToken>());
+        await _guideStore.DidNotReceive().SaveAsync(Arg.Any<string>(), Arg.Any<EpgGuide>(), Arg.Any<CancellationToken>());
+    }
+
     private EpgService CreateService(
         string body,
         HttpStatusCode statusCode = HttpStatusCode.OK,
         Exception? exception = null,
-        Func<Task>? beforeRespond = null)
+        Func<Task>? beforeRespond = null,
+        long maxGuideBytes = XmlTvParser.MaxDecompressedBytes)
     {
         _handler = new FakeHandler(body, statusCode, exception, beforeRespond);
         var services = new ServiceCollection();
@@ -638,7 +654,8 @@ public sealed class EpgServiceTests : IDisposable
             _parser,
             _guideStore,
             NullLogger<EpgService>.Instance,
-            _logService);
+            _logService,
+            maxGuideBytes: maxGuideBytes);
     }
 
     private sealed class FakeHandler : HttpMessageHandler

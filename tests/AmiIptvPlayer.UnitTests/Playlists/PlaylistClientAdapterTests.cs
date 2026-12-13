@@ -1,10 +1,12 @@
 using System.Net;
 using AmiIptvParser;
 using AmiIptvPlayer.Application.Playlists;
+using AmiIptvPlayer.Infrastructure.DependencyInjection;
 using AmiIptvPlayer.Infrastructure.Playlists;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Polly;
 using Xunit;
 
 namespace AmiIptvPlayer.UnitTests.Playlists;
@@ -55,29 +57,44 @@ public sealed class PlaylistClientAdapterTests : IDisposable
         await act.Should().ThrowAsync<InvalidPlaylistFormatException>();
     }
 
+    // El timeout de la lista es el plazo total: si el servidor no
+    // responde, vence como TimeoutException, no como cancelación.
     [Fact]
-    public async Task Should_LoadPlaylistFromText_When_TextIsValid()
+    public async Task Should_ThrowTimeout_When_DownloadTimeoutExpires()
     {
-        PlaylistClientAdapter adapter = CreateAdapter(SampleM3U);
+        var services = new ServiceCollection();
+        services.AddHttpClient("Test").ConfigurePrimaryHttpMessageHandler(() => new HangingHandler());
+        _provider = services.BuildServiceProvider();
+        HttpClient client = _provider.GetRequiredService<IHttpClientFactory>().CreateClient("Test");
+        var adapter = new PlaylistClientAdapter(client, NullLogger<PlaylistLoader>.Instance);
 
-        PlaylistCatalog catalog = await adapter.LoadFromTextAsync(
-            SampleM3U,
+        Func<Task> act = async () => await adapter.LoadAsync(
+            new Uri("https://example.com/playlist.m3u"),
+            "AmiIptvPlayer/1.0 (Android)",
             PlaylistCatalogOptions.Default,
-            CancellationToken.None);
+            CancellationToken.None,
+            TimeSpan.FromMilliseconds(50));
 
-        catalog.EntryCount.Should().Be(2);
-        catalog.Playlist.Entries[0].Title.Should().Be("News One");
-        catalog.Playlist.Entries[1].Group.Should().Be("Sports");
+        await act.Should().ThrowAsync<TimeoutException>();
     }
 
+    // OQ-4: intento 60 s, sin reintento ante 429, transitorios sí.
     [Fact]
-    public async Task Should_ThrowInvalidPlaylistFormat_When_TextIsNotAPlaylist()
+    public void Should_NotRetry_When_ServerRespondsTooManyRequests()
     {
-        PlaylistClientAdapter adapter = CreateAdapter(SampleM3U);
-
-        Func<Task> act = async () => await adapter.LoadFromTextAsync("<html>Not found</html>", PlaylistCatalogOptions.Default, CancellationToken.None);
-
-        await act.Should().ThrowAsync<InvalidPlaylistFormatException>();
+        InfrastructureExtensions.PlaylistAttemptTimeoutSeconds.Should().Be(60);
+        InfrastructureExtensions.ShouldRetryPlaylistRequest(
+                Outcome.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)))
+            .Should().BeFalse();
+        InfrastructureExtensions.ShouldRetryPlaylistRequest(
+                Outcome.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)))
+            .Should().BeTrue();
+        InfrastructureExtensions.ShouldRetryPlaylistRequest(
+                Outcome.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)))
+            .Should().BeFalse();
+        InfrastructureExtensions.ShouldRetryPlaylistRequest(
+                Outcome.FromException<HttpResponseMessage>(new HttpRequestException("sin red")))
+            .Should().BeTrue();
     }
 
     private PlaylistClientAdapter CreateAdapter(string body)
@@ -87,6 +104,20 @@ public sealed class PlaylistClientAdapterTests : IDisposable
         _provider = services.BuildServiceProvider();
         HttpClient client = _provider.GetRequiredService<IHttpClientFactory>().CreateClient("Test");
         return new PlaylistClientAdapter(client, NullLogger<PlaylistLoader>.Instance);
+    }
+
+    private sealed class HangingHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            var never = new TaskCompletionSource<HttpResponseMessage>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            using CancellationTokenRegistration registration = cancellationToken.Register(
+                () => never.TrySetCanceled(cancellationToken));
+            return await never.Task;
+        }
     }
 
     private sealed class FakeHandler : HttpMessageHandler

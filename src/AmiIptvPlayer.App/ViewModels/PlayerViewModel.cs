@@ -257,10 +257,6 @@ public sealed partial class PlayerViewModel : ObservableObject
         }
     }
 
-    // Pausa del ciclo de vida (PlayerPage.OnDisappearing): el canal se
-    // conserva para reanudarlo al volver al reproductor.
-    public void PauseFullscreen() => _playbackCoordinator.Pause(PlaybackTarget.Fullscreen);
-
     // Los controles nativos del reproductor a pantalla completa han
     // cambiado su playWhenReady (pauta 55): se sincroniza el
     // coordinador, que no se enteraba de la pausa/play de los botones

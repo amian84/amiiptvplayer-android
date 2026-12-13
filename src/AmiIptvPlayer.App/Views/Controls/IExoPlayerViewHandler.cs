@@ -12,9 +12,4 @@ internal interface IExoPlayerViewHandler
 
     void Stop();
 
-    void SeekTo(TimeSpan position);
-
-    TimeSpan GetPosition();
-
-    TimeSpan GetDuration();
 }

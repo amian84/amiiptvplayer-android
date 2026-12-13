@@ -232,6 +232,31 @@ public sealed class XmlTvParserTests
             .Which.Title.Should().Be("Noticias");
     }
 
+    // OQ-5: guía que supera el tope descomprimido se rechaza.
+    [Fact]
+    public void Should_Throw_When_PlainGuideExceedsSizeCap()
+    {
+        var parser = new XmlTvParser(new FixedTimeProvider(FixedNow), maxDecompressedBytes: 64);
+
+        Action act = () => Parse(parser, SampleXmlTv);
+
+        act.Should().Throw<Exception>().WithMessage("*tamaño máximo*");
+    }
+
+    [Fact]
+    public void Should_Throw_When_GzippedGuideExceedsSizeCap()
+    {
+        var parser = new XmlTvParser(new FixedTimeProvider(FixedNow), maxDecompressedBytes: 64);
+
+        Action act = () => ParseGzipped(parser, SampleXmlTv);
+
+        act.Should().Throw<Exception>().WithMessage("*tamaño máximo*");
+    }
+
+    [Fact]
+    public void Should_HaveCapOf200Megabytes_When_ParserIsCreated() =>
+        XmlTvParser.MaxDecompressedBytes.Should().Be(200L * 1024 * 1024);
+
     private static EpgGuide Parse(XmlTvParser parser, string xml)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));

@@ -36,7 +36,7 @@ public sealed class SeriesDetailEpisodeNavigationTests
     private async Task<ChannelsViewModel> CreateChannelsViewModelAsync()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Sausage Party: Foodtopia (2024) S01E01", EpisodeOneUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Sausage Party: Foodtopia (2024) S01E01", EpisodeOneUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
                 TestCatalog.Entry(2, "Sausage Party: Foodtopia (2024) S01E02", EpisodeTwoUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null)));
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
@@ -74,6 +74,7 @@ public sealed class SeriesDetailEpisodeNavigationTests
         var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
 
         detail.LoadSeries(channels.QuerySeriesWindow(null, null, 0, 40).Items[0].Key);
+        await detail.LoadSeasonEpisodesAsync(detail.Seasons[0]);
 
         ChannelItemViewModel episode = detail.Seasons[0].Episodes[0];
         episode.ShowInfoCommand.Should().BeSameAs(detail.ShowEpisodeDetailCommand);

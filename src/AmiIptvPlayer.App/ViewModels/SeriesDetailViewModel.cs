@@ -7,16 +7,28 @@ using Microsoft.Extensions.Logging;
 
 namespace AmiIptvPlayer.App.ViewModels;
 
-// Detalle de una serie: título, carátula, temporadas y, dentro de cada
-// una, sus episodios en orden, cada uno reproducible desde su ficha.
-// Sin TMDB: solo datos del M3U. La serie llega por su clave y se busca
-// en el catálogo de AmiIptvParser; solo se crean los items de sus
-// episodios (pauta 70).
+// Detalle de una serie: título, carátula y temporadas. Sin TMDB:
+// solo datos del M3U. La serie llega por su clave y se busca en el
+// catálogo de AmiIptvParser. Carga perezosa (decisión de David
+// 2026-12-13): al abrir solo se crean los objetos de temporadas; los
+// episodios de una temporada se crean al expandirla, y solo los de
+// esa temporada.
 public sealed partial class SeriesDetailViewModel : ObservableObject
 {
     private readonly ChannelsViewModel _channelsViewModel;
     private readonly ILogger<SeriesDetailViewModel> _logger;
     private bool _navigatingToEpisodeDetail;
+
+    // Secuencia de carga: una carga vieja que termina después de otra
+    // nueva no pisa su resultado.
+    private int _loadSequence;
+    private int _busyCount;
+
+    // Fuente de cada temporada mostrada y estado de su carga perezosa
+    // de episodios (cargada o en curso: no se pide dos veces).
+    private readonly Dictionary<SeriesSeasonViewModel, SeriesSeasonItem> _seasonSources = [];
+    private readonly HashSet<SeriesSeasonViewModel> _seasonsLoadedOrLoading = [];
+    private readonly Dictionary<SeriesSeasonViewModel, Task> _seasonLoadTasks = [];
 
     public SeriesDetailViewModel(ChannelsViewModel channelsViewModel, ILogger<SeriesDetailViewModel> logger)
     {
@@ -59,74 +71,218 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
         return $"{episodeCount} {(episodeCount == 1 ? "episodio" : "episodios")} · {seasonCount} {(seasonCount == 1 ? "temporada" : "temporadas")}";
     }
 
-    // Entrada con spinner al navegar al detalle: se activa y se cede
-    // una vez para que se pinte aunque la serie ya esté en memoria;
-    // al terminar se baja siempre.
+    // Entrada con spinner al navegar al detalle: la búsqueda y la
+    // construcción de las temporadas van en segundo plano, con
+    // secuencia para que una carga vieja no pise una nueva. Solo se
+    // crean los objetos de temporadas, sin episodios.
     public async Task LoadSeriesAsync(string? seriesKey)
     {
-        IsBusy = true;
+        int sequence = ++_loadSequence;
+        BeginBusy();
         try
         {
             await Task.Yield();
-            LoadSeries(seriesKey);
-            ErrorMessage = null;
+            SeriesShell? shell = await Task.Run(() => BuildShell(seriesKey));
+            if (sequence != _loadSequence)
+            {
+                return;
+            }
+
+            ApplyShell(shell);
+        }
+        catch (Exception ex)
+        {
+            if (sequence == _loadSequence)
+            {
+                ErrorMessage = "No se pudo cargar la serie.";
+                LogLoadSeriesFailed(ex);
+            }
+        }
+        finally
+        {
+            EndBusy();
+        }
+    }
+
+    public void LoadSeries(string? seriesKey)
+    {
+        _loadSequence++;
+        try
+        {
+            ApplyShell(BuildShell(seriesKey));
         }
         catch (Exception ex)
         {
             ErrorMessage = "No se pudo cargar la serie.";
             LogLoadSeriesFailed(ex);
         }
+    }
+
+    // Carga perezosa de los episodios de una temporada al expandirla:
+    // solo se crean los items de esa temporada, en segundo plano y
+    // una sola vez. Si mientras tanto se cargó otra serie, el
+    // resultado se descarta.
+    public Task LoadSeasonEpisodesAsync(SeriesSeasonViewModel season)
+    {
+        ArgumentNullException.ThrowIfNull(season);
+        if (_seasonLoadTasks.TryGetValue(season, out Task? inFlight))
+        {
+            // Ya hay una carga de esta temporada en proceso (la lanzó
+            // la expansión): se espera a esa, no se lanza otra.
+            return inFlight;
+        }
+
+        if (!_seasonSources.TryGetValue(season, out SeriesSeasonItem? source)
+            || !_seasonsLoadedOrLoading.Add(season))
+        {
+            return Task.CompletedTask;
+        }
+
+        Task load = LoadSeasonEpisodesCoreAsync(season, source);
+        _seasonLoadTasks[season] = load;
+        return load;
+    }
+
+    private async Task LoadSeasonEpisodesCoreAsync(SeriesSeasonViewModel season, SeriesSeasonItem source)
+    {
+
+        int sequence = _loadSequence;
+        BeginBusy();
+        try
+        {
+            List<ChannelItemViewModel> episodes = await Task.Run(() => ResolveEpisodes(source));
+            if (sequence != _loadSequence || !Seasons.Contains(season))
+            {
+                return;
+            }
+
+            var target = (ObservableCollection<ChannelItemViewModel>)season.Episodes;
+            foreach (ChannelItemViewModel episode in episodes)
+            {
+                target.Add(episode);
+            }
+        }
+        catch (Exception ex)
+        {
+            _seasonsLoadedOrLoading.Remove(season);
+            if (sequence == _loadSequence)
+            {
+                ErrorMessage = "No se pudieron cargar los episodios de la temporada.";
+                LogLoadSeriesFailed(ex);
+            }
+        }
         finally
         {
-            IsBusy = false;
+            _seasonLoadTasks.Remove(season);
+            EndBusy();
         }
     }
 
-    public void LoadSeries(string? seriesKey)
+    private void BeginBusy()
     {
-        ErrorMessage = null;
-        Seasons.Clear();
-        Title = string.Empty;
-        LogoUrl = null;
-        EpisodeCount = 0;
-        SeasonCount = 0;
-        Summary = string.Empty;
+        _busyCount++;
+        IsBusy = true;
+    }
+
+    private void EndBusy()
+    {
+        _busyCount--;
+        IsBusy = _busyCount > 0;
+    }
+
+    // Datos de la serie sin crear items de episodios: título, logo y
+    // una cáscara por temporada con su conteo de episodios visibles
+    // (sin título real ni variantes, pautas 78-79).
+    private SeriesShell? BuildShell(string? seriesKey)
+    {
         if (string.IsNullOrWhiteSpace(seriesKey))
         {
-            OnPropertyChanged(nameof(HasNoSeasons));
-            return;
+            return null;
         }
 
         SeriesItem? group = _channelsViewModel.FindSeries(seriesKey);
         if (group is null)
         {
             LogSeriesNotFound(seriesKey);
-            OnPropertyChanged(nameof(HasNoSeasons));
-            return;
+            return null;
         }
 
-        Title = group.Title;
-        LogoUrl = group.LogoUrl;
+        var seasons = new List<SeasonShell>();
         foreach (SeriesSeasonItem season in group.Seasons)
         {
-            List<ChannelItemViewModel> episodes = ResolveEpisodes(season);
-            if (episodes.Count == 0)
+            int episodeCount = CountVisibleEpisodes(season);
+            if (episodeCount == 0)
             {
                 continue;
             }
 
             string label = season.Number is { } number ? $"Temporada {number}" : "Sin temporada";
-            Seasons.Add(new SeriesSeasonViewModel(label, episodes));
+            seasons.Add(new SeasonShell(label, season, episodeCount));
         }
 
-        // Los contadores son los de lo que se muestra: sin episodios
-        // sin título ni variantes del mismo episodio (pautas 78-79).
-        EpisodeCount = Seasons.Sum(season => season.Episodes.Count);
-        SeasonCount = Seasons.Count;
-        Summary = BuildSummary(EpisodeCount, SeasonCount);
+        return new SeriesShell(group.Title, group.LogoUrl, seasons);
+    }
 
+    private void ApplyShell(SeriesShell? shell)
+    {
+        foreach (SeriesSeasonViewModel old in Seasons)
+        {
+            old.PropertyChanged -= OnSeasonPropertyChanged;
+        }
+
+        Seasons.Clear();
+        _seasonSources.Clear();
+        _seasonsLoadedOrLoading.Clear();
+        _seasonLoadTasks.Clear();
+        Title = shell?.Title ?? string.Empty;
+        LogoUrl = shell?.LogoUrl;
+        ErrorMessage = shell is null ? "No se encontró la serie." : null;
+        if (shell is not null)
+        {
+            foreach (SeasonShell season in shell.Seasons)
+            {
+                var viewModel = new SeriesSeasonViewModel(
+                    season.Label,
+                    new ObservableCollection<ChannelItemViewModel>());
+                viewModel.PropertyChanged += OnSeasonPropertyChanged;
+                _seasonSources[viewModel] = season.Source;
+                Seasons.Add(viewModel);
+            }
+        }
+
+        EpisodeCount = shell?.Seasons.Sum(season => season.EpisodeCount) ?? 0;
+        SeasonCount = Seasons.Count;
+        Summary = shell is null ? string.Empty : BuildSummary(EpisodeCount, SeasonCount);
         OnPropertyChanged(nameof(HasNoSeasons));
     }
+
+    private void OnSeasonPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (sender is SeriesSeasonViewModel { IsExpanded: true } season
+            && e.PropertyName == nameof(SeriesSeasonViewModel.IsExpanded))
+        {
+            _ = LoadSeasonEpisodesAsync(season);
+        }
+    }
+
+    private static int CountVisibleEpisodes(SeriesSeasonItem season)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int count = 0;
+        foreach (PlaylistEntry episode in season.Episodes)
+        {
+            if (EntryTitle.HasRealTitle(episode.Title) && seen.Add(EpisodeIdentity(season, episode)))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    private sealed record SeasonShell(string Label, SeriesSeasonItem Source, int EpisodeCount);
+
+    private sealed record SeriesShell(string Title, string? LogoUrl, List<SeasonShell> Seasons);
 
     // Cada episodio de la serie a su item, creado al abrir el detalle
     // (pauta 70), con favorito y EPG aplicados. El toque en un episodio
@@ -148,7 +304,7 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
             }
 
             ChannelItemViewModel item = _channelsViewModel.CreateItem(episode);
-            items.Add(new ChannelItemViewModel(
+            var wrapper = new ChannelItemViewModel(
                 item.Channel,
                 item.ToggleFavouriteCommand,
                 ShowEpisodeDetailCommand,
@@ -166,10 +322,38 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
                 CurrentProgrammeStart = item.CurrentProgrammeStart,
                 CurrentProgrammeEnd = item.CurrentProgrammeEnd,
                 CurrentProgrammeDescription = item.CurrentProgrammeDescription,
-            });
+            };
+            SyncFavouriteStar(item, wrapper);
+            items.Add(wrapper);
         }
 
         return items;
+    }
+
+    // La estrella del episodio envuelto sigue al item original y al
+    // revés: el comando de favorito puede llegar con cualquiera de
+    // los dos como parámetro y ambos deben pintar lo mismo.
+    private static void SyncFavouriteStar(ChannelItemViewModel original, ChannelItemViewModel wrapper)
+    {
+        bool syncing = false;
+        original.PropertyChanged += (_, e) =>
+        {
+            if (!syncing && e.PropertyName == nameof(ChannelItemViewModel.IsFavourite))
+            {
+                syncing = true;
+                wrapper.IsFavourite = original.IsFavourite;
+                syncing = false;
+            }
+        };
+        wrapper.PropertyChanged += (_, e) =>
+        {
+            if (!syncing && e.PropertyName == nameof(ChannelItemViewModel.IsFavourite))
+            {
+                syncing = true;
+                original.IsFavourite = wrapper.IsFavourite;
+                syncing = false;
+            }
+        };
     }
 
     // Identidad de un episodio dentro de su temporada para no mostrar

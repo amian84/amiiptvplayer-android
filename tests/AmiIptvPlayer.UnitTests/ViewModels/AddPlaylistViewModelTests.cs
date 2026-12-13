@@ -46,7 +46,7 @@ public sealed class AddPlaylistViewModelTests
     public AddPlaylistViewModelTests()
     {
         _loader = Substitute.For<IPlaylistLoader>();
-        _loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+        _loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>())
             .Returns(call => call.Arg<Uri>() == SecondUri ? SecondParsed : FirstParsed);
         var service = new PlaylistService(_loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([First, Second]);
@@ -211,7 +211,7 @@ public sealed class AddPlaylistViewModelTests
             Arg.Any<CancellationToken>());
         // Descargas: carga inicial, validación de la edición y recarga
         // del contenido de la lista activa editada.
-        await _loader.Received(3).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
+        await _loader.Received(3).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>());
         _channelsViewModel.VisibleChannels.Should().ContainSingle().Which.Title.Should().Be("First One");
         _viewModel.IsEditing.Should().BeFalse();
         _viewModel.StatusMessage.Should().Be("Lista actualizada: First renombrada.");
@@ -233,7 +233,7 @@ public sealed class AddPlaylistViewModelTests
             Arg.Any<CancellationToken>());
         await _playlistStore.DidNotReceive().SetActiveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
         // Descargas: carga inicial y validación de la edición, sin recarga.
-        await _loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
+        await _loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>());
         _channelsViewModel.VisibleChannels.Should().ContainSingle().Which.Title.Should().Be("First One");
         _viewModel.IsEditing.Should().BeFalse();
     }
@@ -397,7 +397,7 @@ public sealed class AddPlaylistViewModelTests
         _viewModel.IsCustomEpgSource.Should().BeTrue();
         _viewModel.IsDefaultEpgSource.Should().BeFalse();
         await _playlistStore.DidNotReceive().SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
-        await _loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
+        await _loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>());
         await _epgService.DidNotReceive().RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
     }
 
@@ -488,7 +488,7 @@ public sealed class AddPlaylistViewModelTests
 
         _viewModel.StatusMessage.Should().Be(EpgErrors.InvalidUrl.Message);
         _viewModel.IsBusy.Should().BeFalse();
-        await _loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
+        await _loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>());
         await _playlistStore.DidNotReceive().SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
     }
 
@@ -599,7 +599,7 @@ public sealed class AddPlaylistViewModelTests
                 && saved.EpgCustomUrl == "https://example.test/epg.xml"),
             Arg.Any<CancellationToken>());
         // Descargas: carga inicial y validación de la edición, sin recarga.
-        await _loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
+        await _loader.Received(2).LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>());
         await _epgService.DidNotReceive().GetCachedGuideAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
         await _epgService.DidNotReceive().RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
         _channelsViewModel.VisibleChannels.Should().ContainSingle().Which.Title.Should().Be("First One");
@@ -616,6 +616,16 @@ public sealed class AddPlaylistViewModelTests
 
         await _epgGuideStore.Received(1).DeleteAsync("first-id", Arg.Any<CancellationToken>());
         await _epgMatchStore.Received(1).DeleteAsync("first-id", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_NotDeletePlaylist_When_ConfirmationIsDeclined()
+    {
+        _viewModel.ConfirmDeleteAsync = (_, _) => Task.FromResult(false);
+
+        await _viewModel.DeleteCommand.ExecuteAsync(First);
+
+        await _playlistStore.DidNotReceive().DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     // La tarjeta de una lista guardada solo muestra el servidor: la
@@ -667,7 +677,7 @@ public sealed class AddPlaylistViewModelTests
         await _viewModel.SaveAndLoadCommand.ExecuteAsync(null);
 
         _viewModel.StatusMessage.Should().Be("La URL de la lista no es válida.");
-        await _loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>());
+        await _loader.DidNotReceive().LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>());
         await _playlistStore.DidNotReceive().SaveAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
     }
 

@@ -79,12 +79,6 @@ public sealed class ExoPlayerView : View
         set => SetValue(AspectProperty, value);
     }
 
-    // Posición y duración actuales, en vivo desde el reproductor
-    // nativo; cero si aún no hay manejador o no hay stream.
-    public TimeSpan Position => (Handler as IExoPlayerViewHandler)?.GetPosition() ?? TimeSpan.Zero;
-
-    public TimeSpan Duration => (Handler as IExoPlayerViewHandler)?.GetDuration() ?? TimeSpan.Zero;
-
     // El stream abrió y ya se puede ver/escuchar: la página apaga el
     // spinner y limpia el error.
     public event EventHandler? MediaOpened;
@@ -104,8 +98,6 @@ public sealed class ExoPlayerView : View
     public void Pause() => (Handler as IExoPlayerViewHandler)?.Pause();
 
     public void Stop() => (Handler as IExoPlayerViewHandler)?.Stop();
-
-    public void SeekTo(TimeSpan position) => (Handler as IExoPlayerViewHandler)?.SeekTo(position);
 
     internal void RaiseMediaOpened() => MediaOpened?.Invoke(this, EventArgs.Empty);
 

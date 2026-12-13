@@ -46,6 +46,13 @@ public sealed partial class GuideViewModel : ObservableObject
     private int _nextSkip;
     private int _totalChannels;
     private bool _loadingMore;
+    private bool _refreshInProgress;
+    private int _rowsCatalogueGeneration;
+
+    // Texto de la fila de un canal que no casa con la EPG cargada
+    // (decisión de David): la Guía muestra todos los canales aunque
+    // no case ninguno.
+    public const string NoEpgForChannelText = "EPG no encontrado para este canal";
 
     public GuideViewModel(
         ChannelsViewModel channelsViewModel,
@@ -133,7 +140,7 @@ public sealed partial class GuideViewModel : ObservableObject
         StatusMessage = "Cargando guía…";
         try
         {
-            await Task.Yield();
+            await ChannelsViewModel.YieldForSpinnerAsync();
             await _channelsViewModel.InitializeAsync(cancellationToken);
             await _channelsViewModel.EnsureDisplaySettingsAsync(cancellationToken);
             GroupNames.Clear();
@@ -172,6 +179,14 @@ public sealed partial class GuideViewModel : ObservableObject
     [RelayCommand]
     private async Task RefreshAsync(CancellationToken cancellationToken)
     {
+        if (_refreshInProgress)
+        {
+            // Ya hay un refresco de guía en proceso: este se ignora
+            // (regla de David).
+            return;
+        }
+
+        _refreshInProgress = true;
         try
         {
             SavedPlaylist? active = _channelsViewModel.ActivePlaylist;
@@ -194,6 +209,10 @@ public sealed partial class GuideViewModel : ObservableObject
         {
             StatusMessage = "No se pudo refrescar la guía.";
             LogRefreshFailed(ex);
+        }
+        finally
+        {
+            _refreshInProgress = false;
         }
     }
 
@@ -241,6 +260,7 @@ public sealed partial class GuideViewModel : ObservableObject
 
         _nextSkip = nextSkip;
         _totalChannels = totalChannels;
+        _rowsCatalogueGeneration = _channelsViewModel.CatalogueGeneration;
 
         foreach (GuideRow row in rows)
         {
@@ -249,7 +269,10 @@ public sealed partial class GuideViewModel : ObservableObject
 
         if (Rows.Count == 0)
         {
-            StatusMessage = "EPG no disponible para estos canales.";
+            // Con EPG cargada salen todos los canales (con su texto
+            // de «no encontrado» si no casan): filas vacías solo si
+            // el grupo no tiene canales.
+            StatusMessage = "No hay canales en este grupo.";
         }
     }
 
@@ -267,6 +290,7 @@ public sealed partial class GuideViewModel : ObservableObject
         int sequence = _buildSequence;
         string groupName = SelectedGroupName;
         int skip = _nextSkip;
+        int generation = _rowsCatalogueGeneration;
         EpgGuide guide = _guide;
         _loadingMore = true;
         try
@@ -275,6 +299,16 @@ public sealed partial class GuideViewModel : ObservableObject
                 await Task.Run(() => LoadRowWindow(guide, groupName, skip));
             if (sequence != _buildSequence || groupName != SelectedGroupName || skip != _nextSkip)
             {
+                return;
+            }
+
+            if (generation != _channelsViewModel.CatalogueGeneration)
+            {
+                // El catálogo cambió mientras se consultaba: la
+                // ventana es de otro catálogo. Se reconstruye la
+                // primera ventana para no atascar el disparador.
+                _loadingMore = false;
+                await RebuildRowsWithSpinnerAsync(CancellationToken.None);
                 return;
             }
 
@@ -292,13 +326,13 @@ public sealed partial class GuideViewModel : ObservableObject
         }
     }
 
-    // Filas de una ventana: se piden canales al catálogo en tandas
-    // hasta juntar una ventana de filas con programas o agotar el
-    // grupo (con tope de tandas por ventana, para no recorrer un grupo
-    // enorme sin EPG de una vez; el scroll sigue pidiendo). Devuelve
-    // también desde dónde sigue la consulta y el total del grupo; no
-    // toca el estado, que aplica quien llama si la ventana sigue
-    // siendo la vigente.
+    // Filas de una ventana: una fila por canal del grupo, casen o no
+    // con la EPG (decisión de David: con la guía descargada se
+    // muestran todos, aunque no case ninguno; el que no casa lleva a
+    // la derecha «EPG no encontrado para este canal»). Solo se crean
+    // las filas de la ventana pedida (pauta 70). Devuelve también
+    // desde dónde sigue la consulta y el total del grupo; no toca el
+    // estado, que aplica quien llama si la ventana sigue vigente.
     private (List<GuideRow> Rows, int NextSkip, int TotalChannels) LoadRowWindow(
         EpgGuide guide,
         string groupName,
@@ -306,52 +340,67 @@ public sealed partial class GuideViewModel : ObservableObject
     {
         DateTimeOffset now = _timeProvider.GetUtcNow();
         DateTimeOffset windowEnd = now.AddHours(4);
-        var rows = new List<GuideRow>();
-        int currentSkip = skip;
-        int totalChannels = 0;
-        for (int chunk = 0; chunk < 10 && rows.Count < RowWindowSize; chunk++)
+        (IReadOnlyList<ChannelItemViewModel> channels, int totalChannels) =
+            _channelsViewModel.QueryLiveWindow(groupName, skip, RowWindowSize);
+        var rows = new List<GuideRow>(channels.Count);
+        foreach (ChannelItemViewModel channel in channels)
         {
-            (IReadOnlyList<ChannelItemViewModel> channels, int total) =
-                _channelsViewModel.QueryLiveWindow(groupName, currentSkip, RowWindowSize);
-            totalChannels = total;
-            if (channels.Count == 0)
+            // Pauta 75: la parrilla empieza en el programa que se
+            // está emitiendo ahora, sin programas pasados.
+            var programmes = _channelsViewModel.FindProgrammesFor(guide, channel.Channel)
+                .Where(programme => programme.End > now && programme.Start < windowEnd)
+                .OrderBy(programme => programme.Start)
+                .ToList();
+            if (programmes.Count == 0)
             {
-                currentSkip = total;
-                break;
+                rows.Add(new GuideRow(channel, [NoEpgItem(channel, now, windowEnd)]));
+                continue;
             }
 
-            currentSkip += channels.Count;
-            foreach (ChannelItemViewModel channel in channels)
-            {
-                // Pauta 75: la parrilla empieza en el programa que se
-                // está emitiendo ahora, sin programas pasados (antes
-                // la ventana abría 30 min atrás y salía el anterior).
-                var programmes = _channelsViewModel.FindProgrammesFor(guide, channel.Channel)
-                    .Where(programme => programme.End > now && programme.Start < windowEnd)
-                    .OrderBy(programme => programme.Start)
-                    .ToList();
-                if (programmes.Count == 0)
-                {
-                    continue;
-                }
-
-                var items = programmes.Select(programme => new GuideProgrammeItem(
-                    channel,
-                    programme,
-                    Math.Max(60, programme.End.Subtract(programme.Start).TotalMinutes * 3),
-                    programme.IsLiveAt(now),
-                    SelectProgrammeCommand)).ToList();
-                rows.Add(new GuideRow(channel, items));
-            }
-
-            if (currentSkip >= total)
-            {
-                break;
-            }
+            var items = programmes.Select(programme => ProgrammeItem(channel, programme, now, windowEnd)).ToList();
+            rows.Add(new GuideRow(channel, items));
         }
 
-        return (rows, currentSkip, totalChannels);
+        return (rows, skip + channels.Count, totalChannels);
     }
+
+    // Bloque de programa recortado a la ventana visible [now, +4 h]:
+    // 3 dp por minuto visible (mínimo 60), con el desplazamiento
+    // desde ahora para cuando la parrilla lo pinte en su hora.
+    internal GuideProgrammeItem ProgrammeItem(
+        ChannelItemViewModel channel,
+        EpgProgramme programme,
+        DateTimeOffset now,
+        DateTimeOffset windowEnd)
+    {
+        DateTimeOffset visibleStart = programme.Start > now ? programme.Start : now;
+        DateTimeOffset visibleEnd = programme.End < windowEnd ? programme.End : windowEnd;
+        double visibleMinutes = Math.Max(0, visibleEnd.Subtract(visibleStart).TotalMinutes);
+        double offsetMinutes = Math.Max(0, programme.Start.Subtract(now).TotalMinutes);
+        return new GuideProgrammeItem(
+            channel,
+            programme,
+            Math.Max(60, visibleMinutes * 3),
+            programme.IsLiveAt(now),
+            SelectProgrammeCommand)
+        {
+            Offset = offsetMinutes * 3,
+        };
+    }
+
+    private GuideProgrammeItem NoEpgItem(
+        ChannelItemViewModel channel,
+        DateTimeOffset now,
+        DateTimeOffset windowEnd) =>
+        new(
+            channel,
+            new EpgProgramme(string.Empty, NoEpgForChannelText, now, windowEnd, null, null, null),
+            260,
+            false,
+            SelectProgrammeCommand)
+        {
+            PlaceholderText = NoEpgForChannelText,
+        };
 
     [RelayCommand]
     private void SelectProgramme(GuideProgrammeItem item)
@@ -364,6 +413,15 @@ public sealed partial class GuideViewModel : ObservableObject
 
         SelectedProgramme = item;
         SelectedChannelTitle = item.Channel.Title;
+        if (item.PlaceholderText is not null)
+        {
+            IsLiveSelected = false;
+            SelectedProgrammeStatusText = NoEpgForChannelText;
+            HasSelection = true;
+            SelectedProgrammeInfo = NoEpgForChannelText;
+            return;
+        }
+
         // El momento se juzga al tocar, no al construir la parrilla:
         // un programa puede haber empezado o terminado desde entonces.
         DateTimeOffset now = _timeProvider.GetUtcNow();
@@ -396,6 +454,7 @@ public sealed partial class GuideViewModel : ObservableObject
     private async Task PlaySelectedAsync(CancellationToken cancellationToken)
     {
         if (SelectedProgramme is null
+            || SelectedProgramme.PlaceholderText is not null
             || !SelectedProgramme.Programme.IsLiveAt(_timeProvider.GetUtcNow()))
         {
             return;
@@ -452,7 +511,7 @@ public sealed partial class GuideViewModel : ObservableObject
         BeginBusy();
         try
         {
-            await Task.Yield();
+            await ChannelsViewModel.YieldForSpinnerAsync();
             await BuildRowsAsync(cancellationToken);
         }
         finally

@@ -65,6 +65,13 @@ public sealed partial class HomePage : ContentPage
             InlinePlayer.Play();
         }
 
+        // Spinner visible desde el primer frame al cambiar de
+        // sección: se activa aquí, en el hilo de UI y antes de
+        // lanzar la carga (como Cine/Series, pautas 30/31); el
+        // EnterTab lo baja al terminar. Sin esto, el overlay solo
+        // aparecía cuando la carga ya había cedido el hilo y en
+        // cambios rápidos no llegaba a pintarse.
+        _viewModel.IsBusy = true;
         _ = SafeFireAndForget.RunAsync(_viewModel.EnterHomeTabAsync(), _logger);
     }
 

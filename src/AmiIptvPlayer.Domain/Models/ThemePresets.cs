@@ -2,11 +2,11 @@ namespace AmiIptvPlayer.Domain.Models;
 
 public static class ThemePresets
 {
-    public const string DefaultHex = "#14B8A6";
+    public const string DefaultHex = "#0F766E";
 
     public static IReadOnlyList<ThemePresetDefinition> All { get; } =
     [
-        new(ThemePreset.Teal, "Verde azulado", "#14B8A6"),
+        new(ThemePreset.Teal, "Verde azulado", "#0F766E"),
         new(ThemePreset.Blue, "Azul", "#3B82F6"),
         new(ThemePreset.Purple, "Morado", "#8B5CF6"),
         new(ThemePreset.Red, "Rojo", "#EF4444"),
@@ -17,7 +17,7 @@ public static class ThemePresets
     public static string HexFor(ThemePreset preset) =>
         preset switch
         {
-            ThemePreset.Teal => "#14B8A6",
+            ThemePreset.Teal => "#0F766E",
             ThemePreset.Blue => "#3B82F6",
             ThemePreset.Purple => "#8B5CF6",
             ThemePreset.Red => "#EF4444",

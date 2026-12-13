@@ -7,8 +7,8 @@ public interface IAppSettingsStore
     // Modo de EPG por defecto de una lista nueva (pautas 60 y 69): la
     // guía del servidor de la lista. La configuración de EPG ya no es
     // global: vive en cada lista guardada (SavedPlaylist.EpgMode /
-    // EpgCustomUrl). Get/SaveEpgSourceModeAsync quedan solo para leer
-    // el modo global anterior a la pauta 69 en la migración.
+    // EpgCustomUrl). GetEpgSourceModeAsync queda solo para leer el
+    // modo global anterior a la pauta 69 en la migración.
     const EpgSourceMode DefaultEpgSourceMode = EpgSourceMode.Default;
 
     // Periodicidad de actualización de la EPG, en horas.
@@ -45,8 +45,6 @@ public interface IAppSettingsStore
     Task SaveResetFiltersOnTabChangeAsync(bool value, CancellationToken cancellationToken);
 
     Task<EpgSourceMode> GetEpgSourceModeAsync(CancellationToken cancellationToken);
-
-    Task SaveEpgSourceModeAsync(EpgSourceMode mode, CancellationToken cancellationToken);
 
     Task<int> GetEpgRefreshIntervalHoursAsync(CancellationToken cancellationToken);
 

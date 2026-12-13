@@ -192,6 +192,59 @@ public sealed class NotificationServiceTests : IDisposable
         service.Notifications.Should().ContainSingle().Which.Message.Should().Be("Hola.");
     }
 
+    // Vida de 2 días: a las 48 h exactas vive, pasadas se autoborra
+    // al listar y al contar.
+    [Fact]
+    public async Task Should_PruneExpired_When_ListingAfterTwoDays()
+    {
+        NotificationService service = CreateService();
+        service.Notify(NotificationLevel.Info, "Caduca.");
+        await service.LoadAsync(CancellationToken.None);
+
+        _timeProvider.Advance(TimeSpan.FromDays(2));
+        service.Notifications.Should().ContainSingle();
+
+        _timeProvider.Advance(TimeSpan.FromMinutes(1));
+        service.Notifications.Should().BeEmpty();
+        service.UnreadCount.Should().Be(0);
+    }
+
+    // Al cargar, las caducadas del fichero se quitan y el fichero
+    // queda actualizado sin ellas.
+    [Fact]
+    public async Task Should_PruneExpiredAndPersist_When_LoadingStoredNotifications()
+    {
+        NotificationService service = CreateService();
+        service.Notify(NotificationLevel.Info, "Vieja.");
+        await service.LoadAsync(CancellationToken.None);
+
+        _timeProvider.Advance(TimeSpan.FromDays(2) + TimeSpan.FromHours(1));
+        NotificationService recreated = CreateService();
+        await recreated.LoadAsync(CancellationToken.None);
+
+        recreated.Notifications.Should().BeEmpty();
+        string stored = await File.ReadAllTextAsync(
+            Path.Combine(_directory, "notifications.json"),
+            TestContext.Current.CancellationToken);
+        stored.Should().NotContain("Vieja.");
+    }
+
+    // Al apuntar una nueva también caen las caducadas.
+    [Fact]
+    public async Task Should_PruneExpired_When_NotifyingNewOne()
+    {
+        NotificationService service = CreateService();
+        service.Notify(NotificationLevel.Info, "Vieja.");
+        await service.LoadAsync(CancellationToken.None);
+
+        _timeProvider.Advance(TimeSpan.FromDays(3));
+        service.Notify(NotificationLevel.Success, "Nueva.");
+        await service.LoadAsync(CancellationToken.None);
+
+        service.Notifications.Should().ContainSingle()
+            .Which.Message.Should().Be("Nueva.");
+    }
+
     private sealed class FixedTimeProvider : TimeProvider
     {
         private DateTimeOffset _now = new(2026, 12, 13, 15, 0, 0, TimeSpan.FromHours(1));

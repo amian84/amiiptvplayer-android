@@ -41,7 +41,16 @@ public sealed partial class NotificationsViewModel : ObservableObject
     public ObservableCollection<NotificationItemViewModel> Items { get; } = [];
 
     [ObservableProperty]
+    private bool _isBusy;
+
+    [ObservableProperty]
     private bool _hasNotifications;
+
+    // Orden de la lista (decisión David 2026-12-13): más reciente
+    // primero por defecto, invertible con el botón de la página.
+    private bool _newestFirst = true;
+
+    public string SortOrderText => _newestFirst ? "Más recientes primero" : "Más antiguas primero";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasStatusMessage))]
@@ -51,10 +60,11 @@ public sealed partial class NotificationsViewModel : ObservableObject
 
     // Al aparecer la página: se espera a que el registro guardado esté
     // cargado, se muestran las notificaciones y se marcan como
-    // leídas. Sin spinner: es una lista local pequeña.
+    // leídas, con el overlay de carga como el resto de secciones.
     [RelayCommand]
     private async Task LoadAsync(CancellationToken cancellationToken)
     {
+        IsBusy = true;
         try
         {
             await _notificationService.LoadAsync(cancellationToken);
@@ -71,6 +81,18 @@ public sealed partial class NotificationsViewModel : ObservableObject
             StatusMessage = "No se pudieron cargar las notificaciones.";
             LogLoadFailed(ex);
         }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleSortOrder()
+    {
+        _newestFirst = !_newestFirst;
+        OnPropertyChanged(nameof(SortOrderText));
+        Refresh();
     }
 
     // Reconstruye la lista desde el registro (la página lo llama
@@ -80,7 +102,10 @@ public sealed partial class NotificationsViewModel : ObservableObject
     {
         DateTimeOffset now = _timeProvider.GetLocalNow();
         Items.Clear();
-        foreach (AppNotification notification in _notificationService.Notifications)
+        IEnumerable<AppNotification> ordered = _newestFirst
+            ? _notificationService.Notifications.OrderByDescending(notification => notification.Timestamp)
+            : _notificationService.Notifications.OrderBy(notification => notification.Timestamp);
+        foreach (AppNotification notification in ordered)
         {
             bool isUnread = !notification.IsRead || _unreadSnapshot.Contains(notification.Id);
             Items.Add(new NotificationItemViewModel(notification, DismissCommand, now, isUnread));

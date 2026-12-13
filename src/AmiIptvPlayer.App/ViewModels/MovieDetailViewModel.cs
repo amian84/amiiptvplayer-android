@@ -3,6 +3,7 @@ using AmiIptvPlayer.Application.Ports;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
+using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
 
 namespace AmiIptvPlayer.App.ViewModels;
 
@@ -35,6 +36,11 @@ public sealed partial class MovieDetailViewModel : ObservableObject
     private readonly ILogger<MovieDetailViewModel> _logger;
     private ChannelItemViewModel? _movie;
     private bool _navigatingToPlayer;
+
+    // Secuencia de carga y contador de spinner: una carga vieja no
+    // pisa una nueva ni baja el spinner de la que sigue en curso.
+    private int _loadSequence;
+    private int _busyCount;
 
     public MovieDetailViewModel(
         ChannelsViewModel channelsViewModel,
@@ -99,25 +105,31 @@ public sealed partial class MovieDetailViewModel : ObservableObject
     // al terminar se baja siempre.
     public async Task LoadMovieAsync(string? movieKey, CancellationToken cancellationToken = default)
     {
+        int sequence = ++_loadSequence;
+        _busyCount++;
         IsBusy = true;
         ErrorMessage = null;
         try
         {
             await Task.Yield();
-            await LoadMovieInternalAsync(movieKey, cancellationToken);
+            await LoadMovieInternalAsync(movieKey, sequence, cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "No se pudo cargar la película.";
-            LogLoadFailed(ex);
+            if (sequence == _loadSequence)
+            {
+                ErrorMessage = "No se pudo cargar la película.";
+                LogLoadFailed(ex);
+            }
         }
         finally
         {
-            IsBusy = false;
+            _busyCount--;
+            IsBusy = _busyCount > 0;
         }
     }
 
-    private async Task LoadMovieInternalAsync(string? movieKey, CancellationToken cancellationToken)
+    private async Task LoadMovieInternalAsync(string? movieKey, int sequence, CancellationToken cancellationToken)
     {
         _movie = null;
         Title = string.Empty;
@@ -130,13 +142,19 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         OnPropertyChanged(nameof(HasNoMovie));
         if (string.IsNullOrWhiteSpace(movieKey))
         {
+            ErrorMessage = "No se encontró la película.";
             return;
         }
 
         await _channelsViewModel.InitializeAsync(cancellationToken);
+        if (sequence != _loadSequence)
+        {
+            return;
+        }
         if (!Uri.TryCreate(movieKey, UriKind.Absolute, out Uri? streamUrl))
         {
             LogMovieNotFound();
+            ErrorMessage = "No se encontró la película.";
             return;
         }
 
@@ -144,6 +162,14 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         if (movie is null)
         {
             LogMovieNotFound();
+            ErrorMessage = "No se encontró la película.";
+            return;
+        }
+
+        if (movie.Channel.Kind is not DomainContentKind.Movie)
+        {
+            LogMovieNotFound();
+            ErrorMessage = "Ese contenido no es una película.";
             return;
         }
 
@@ -158,6 +184,10 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         // vacíos hasta que el matching TMDB los rellene (todavía no
         // implementado) y la puntuación sigue en "-" hasta entonces.
         string? apiKey = await _appSettingsStore.GetTmdbApiKeyAsync(cancellationToken);
+        if (sequence != _loadSequence)
+        {
+            return;
+        }
         TmdbApiKeyConfigured = !string.IsNullOrWhiteSpace(apiKey);
         if (TmdbApiKeyConfigured)
         {

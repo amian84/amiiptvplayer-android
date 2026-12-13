@@ -52,6 +52,14 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
 
     public ObservableCollection<SavedPlaylistItemViewModel> SavedPlaylists { get; } = [];
 
+    // Confirmación antes de borrar (decisión David 2026-12-13):
+    // diálogo del Shell; sustituible en tests. Sin Shell (headless)
+    // no hay diálogo que mostrar y se sigue.
+    public Func<string, string, Task<bool>> ConfirmDeleteAsync { get; set; } =
+        static async (title, message) =>
+            Shell.Current is null
+            || await Shell.Current.DisplayAlertAsync(title, message, "Borrar", "Cancelar");
+
     [ObservableProperty]
     private string _playlistUrl = string.Empty;
 
@@ -451,6 +459,14 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(playlist);
         if (IsBusy)
+        {
+            return;
+        }
+
+        bool confirmed = await ConfirmDeleteAsync(
+            "Borrar lista",
+            $"¿Seguro que quieres borrar la lista «{playlist.Name}»? Se borrarán también su copia local y su guía EPG.");
+        if (!confirmed)
         {
             return;
         }

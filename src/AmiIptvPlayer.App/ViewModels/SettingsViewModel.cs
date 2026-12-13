@@ -79,6 +79,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         EnsureChannelsSubscription();
     }
 
+    // Confirmación antes de borrar el historial (decisión David
+    // 2026-12-13): diálogo del Shell; sustituible en tests.
+    public Func<string, string, Task<bool>> ConfirmDeleteAsync { get; set; } =
+        static async (title, message) =>
+            Shell.Current is null
+            || await Shell.Current.DisplayAlertAsync(title, message, "Borrar", "Cancelar");
+
     private void BeginBusy()
     {
         _busyCount++;
@@ -575,6 +582,14 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task ClearHistoryAsync(CancellationToken cancellationToken)
     {
+        bool confirmed = await ConfirmDeleteAsync(
+            "Borrar historial",
+            "¿Seguro que quieres borrar el historial de reproducción?");
+        if (!confirmed)
+        {
+            return;
+        }
+
         try
         {
             await _historyStore.ClearAsync(cancellationToken);

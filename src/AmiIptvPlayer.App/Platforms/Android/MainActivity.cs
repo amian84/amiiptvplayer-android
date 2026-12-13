@@ -18,12 +18,13 @@ public sealed class MainActivity : MauiAppCompatActivity
     private const SystemUiFlags PlayerSystemUiFlags =
         SystemUiFlags.Fullscreen | SystemUiFlags.HideNavigation | SystemUiFlags.ImmersiveSticky;
 
-    // El reproductor siempre se ve a pantalla completa en horizontal.
+    // El reproductor siempre se ve a pantalla completa en horizontal,
+    // a cualquiera de los dos lados según el sensor (SensorLandscape).
     public void SetPlayerFullscreen(bool fullscreen)
     {
         if (fullscreen)
         {
-            RequestedOrientation = ScreenOrientation.Landscape;
+            RequestedOrientation = ScreenOrientation.SensorLandscape;
             Window?.AddFlags(WindowManagerFlags.Fullscreen);
             if (OperatingSystem.IsAndroidVersionAtLeast(30))
             {

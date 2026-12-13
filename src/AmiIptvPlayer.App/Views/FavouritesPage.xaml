@@ -12,15 +12,42 @@
       <Button Grid.Column="0"
               Text="Canales"
               Command="{Binding SetFavouriteKindCommand}"
-              CommandParameter="{x:Static domain:ContentKind.Live}" />
+              CommandParameter="{x:Static domain:ContentKind.Live}">
+        <Button.Triggers>
+          <DataTrigger TargetType="Button"
+                       Binding="{Binding FavouriteKind}"
+                       Value="{x:Static domain:ContentKind.Live}">
+            <Setter Property="BackgroundColor" Value="{DynamicResource AccentColor}" />
+            <Setter Property="TextColor" Value="White" />
+          </DataTrigger>
+        </Button.Triggers>
+      </Button>
       <Button Grid.Column="1"
               Text="Películas"
               Command="{Binding SetFavouriteKindCommand}"
-              CommandParameter="{x:Static domain:ContentKind.Movie}" />
+              CommandParameter="{x:Static domain:ContentKind.Movie}">
+        <Button.Triggers>
+          <DataTrigger TargetType="Button"
+                       Binding="{Binding FavouriteKind}"
+                       Value="{x:Static domain:ContentKind.Movie}">
+            <Setter Property="BackgroundColor" Value="{DynamicResource AccentColor}" />
+            <Setter Property="TextColor" Value="White" />
+          </DataTrigger>
+        </Button.Triggers>
+      </Button>
       <Button Grid.Column="2"
               Text="Series"
               Command="{Binding SetFavouriteKindCommand}"
-              CommandParameter="{x:Static domain:ContentKind.Episode}" />
+              CommandParameter="{x:Static domain:ContentKind.Episode}">
+        <Button.Triggers>
+          <DataTrigger TargetType="Button"
+                       Binding="{Binding FavouriteKind}"
+                       Value="{x:Static domain:ContentKind.Episode}">
+            <Setter Property="BackgroundColor" Value="{DynamicResource AccentColor}" />
+            <Setter Property="TextColor" Value="White" />
+          </DataTrigger>
+        </Button.Triggers>
+      </Button>
     </Grid>
     <controls:ChannelListView Grid.Row="1" />
     <!-- Overlay de carga (pauta 38): último hijo del layout raíz, por

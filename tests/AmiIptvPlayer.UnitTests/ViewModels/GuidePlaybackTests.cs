@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
 using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
+using AmiIptvPlayer.Domain.Results;
 
 namespace AmiIptvPlayer.UnitTests.ViewModels;
 
@@ -59,7 +60,8 @@ public sealed class GuidePlaybackTests
         PlayerViewModel Player,
         PlaybackCoordinator Coordinator,
         IAppSettingsStore Settings,
-        IChannelVariantPicker VariantPicker);
+        IChannelVariantPicker VariantPicker,
+        IEpgService GuideEpgService);
 
     private static Setup CreateSetup(bool groupChannels, bool hideAdultContent, PlaylistCatalog? catalog = null, EpgGuide? cachedGuide = null)
     {
@@ -73,7 +75,7 @@ public sealed class GuidePlaybackTests
         IEpgDiagnosticsStore epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
         IChannelVariantPicker variantPicker = Substitute.For<IChannelVariantPicker>();
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(catalog ?? SampleCatalog());
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(catalog ?? SampleCatalog());
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
@@ -109,7 +111,7 @@ public sealed class GuidePlaybackTests
             new FakeTimeProvider(FixedNow),
             NullLogger<GuideViewModel>.Instance,
             variantPicker);
-        return new Setup(channels, guide, player, coordinator, appSettingsStore, variantPicker);
+        return new Setup(channels, guide, player, coordinator, appSettingsStore, variantPicker, guideEpgService);
     }
 
     private static async Task<Setup> CreateLoadedSetupAsync(
@@ -284,9 +286,14 @@ public sealed class GuidePlaybackTests
             hideAdultContent: false,
             cachedGuide: guide);
 
-        GuideRow row = setup.Guide.Rows.Should().ContainSingle().Subject;
+        // Con EPG cargada salen todos los canales: Antena 3 y Cine
+        // XXX no casan con esta guía y llevan el placeholder.
+        setup.Guide.Rows.Should().HaveCount(3);
+        GuideRow row = setup.Guide.Rows[0];
         row.Programmes.Select(programme => programme.Title)
             .Should().Equal("En emisión", "Futuro");
+        setup.Guide.Rows[1].Programmes.Should().ContainSingle()
+            .Which.Title.Should().Be(GuideViewModel.NoEpgForChannelText);
 
         setup.Guide.SelectProgrammeCommand.Execute(row.Programmes[1]);
 
@@ -354,5 +361,88 @@ public sealed class GuidePlaybackTests
         setup.Guide.SelectedProgramme.Should().BeNull();
         setup.Guide.SelectedChannelTitle.Should().BeNull();
         setup.Guide.IsLiveSelected.Should().BeFalse();
+    }
+    // Decisión de David: con la EPG descargada la Guía muestra todos
+    // los canales aunque no case ninguno, con el texto de no
+    // encontrado a la derecha; el scroll pagina igual.
+    [Fact]
+    public async Task Should_ShowAllChannelsWithPlaceholder_When_NoChannelMatchesDownloadedGuide()
+    {
+        DateTimeOffset now = FixedNow;
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["otra.cosa"] =
+                [
+                    new EpgProgramme("otra.cosa", "Otro", now.AddHours(-1), now.AddHours(1), null, null, null),
+                ],
+            },
+            now);
+        Setup setup = await CreateLoadedSetupAsync(
+            groupChannels: true,
+            hideAdultContent: false,
+            cachedGuide: guide);
+
+        setup.Guide.HasEpg.Should().BeTrue();
+        setup.Guide.Rows.Should().HaveCount(3);
+        setup.Guide.Rows.Should().OnlyContain(row =>
+            row.Programmes.Count == 1
+            && row.Programmes[0].Title == "EPG no encontrado para este canal"
+            && row.Programmes[0].PlaceholderText == GuideViewModel.NoEpgForChannelText);
+        setup.Guide.StatusMessage.Should().BeNull();
+
+        setup.Guide.SelectProgrammeCommand.Execute(setup.Guide.Rows[0].Programmes[0]);
+
+        setup.Guide.SelectedProgrammeInfo.Should().Be("EPG no encontrado para este canal");
+        setup.Guide.IsLiveSelected.Should().BeFalse();
+    }
+
+    // El bloque de un programa largo se recorta a la ventana visible
+    // [ahora, +4 h]: 3 dp por minuto visible.
+    [Fact]
+    public async Task Should_ClipProgrammeWidth_When_ProgrammeExceedsVisibleWindow()
+    {
+        DateTimeOffset now = FixedNow;
+        var guide = new EpgGuide(
+            new Dictionary<string, IReadOnlyList<EpgProgramme>>
+            {
+                ["la1.es"] =
+                [
+                    new EpgProgramme("la1.es", "Maratón", now.AddHours(-2), now.AddHours(10), null, null, null),
+                    new EpgProgramme("la1.es", "Tarde", now.AddHours(1), now.AddHours(9), null, null, null),
+                ],
+            },
+            now);
+        Setup setup = await CreateLoadedSetupAsync(
+            groupChannels: true,
+            hideAdultContent: false,
+            cachedGuide: guide);
+
+        GuideRow row = setup.Guide.Rows[0];
+        row.Programmes[0].Width.Should().Be(4 * 60 * 3);
+        row.Programmes[0].Offset.Should().Be(0);
+        row.Programmes[1].Width.Should().Be(3 * 60 * 3);
+        row.Programmes[1].Offset.Should().Be(60 * 3);
+    }
+    // Regla de David: si hay un refresco de guía en proceso, los
+    // siguientes se ignoran hasta que termine.
+    [Fact]
+    public async Task Should_IgnoreGuideRefresh_When_RefreshAlreadyInProgress()
+    {
+        Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
+        var gate = new TaskCompletionSource<Result<EpgGuide>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        setup.GuideEpgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>())
+            .Returns(gate.Task);
+
+        Task first = setup.Guide.RefreshCommand.ExecuteAsync(null);
+        await setup.Guide.RefreshCommand.ExecuteAsync(null);
+
+        first.IsCompleted.Should().BeFalse();
+        await setup.GuideEpgService.Received(1)
+            .RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>());
+
+        gate.SetResult(Result.Success(LiveGuide()));
+        await first;
     }
 }

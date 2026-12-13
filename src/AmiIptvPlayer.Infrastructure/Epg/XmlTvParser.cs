@@ -15,14 +15,22 @@ namespace AmiIptvPlayer.Infrastructure.Epg;
 // do not need to know whether the URL serves plain XML or gzip.
 public sealed class XmlTvParser : IXmlTvParser
 {
+    // Tope de la guía descomprimida (decisión OQ-5 de David): una
+    // guía legítima ronda decenas de MB; más allá es una URL
+    // equivocada o un gzip bomba y se rechaza sin aplicarla.
+    public const long MaxDecompressedBytes = 200L * 1024 * 1024;
+
     private static readonly byte[] GzipMagicBytes = [0x1F, 0x8B];
 
     private readonly TimeProvider _timeProvider;
+    private readonly long _maxDecompressedBytes;
 
-    public XmlTvParser(TimeProvider timeProvider)
+    public XmlTvParser(TimeProvider timeProvider, long maxDecompressedBytes = MaxDecompressedBytes)
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDecompressedBytes);
         _timeProvider = timeProvider;
+        _maxDecompressedBytes = maxDecompressedBytes;
     }
 
     public EpgGuide Parse(Stream xmlStream, CancellationToken cancellationToken)
@@ -33,7 +41,7 @@ public sealed class XmlTvParser : IXmlTvParser
         XDocument document;
         try
         {
-            using Stream readableStream = GetReadableStream(xmlStream);
+            using Stream readableStream = new CappedReadStream(GetReadableStream(xmlStream), _maxDecompressedBytes);
             // El documento viene de un servidor no confiable: el DTD
             // se ignora y no se resuelve nada externo (sin expansión
             // de entidades ni XXE). No se prohíbe porque muchas guías
@@ -46,6 +54,10 @@ public sealed class XmlTvParser : IXmlTvParser
             };
             using var reader = XmlReader.Create(readableStream, settings);
             document = XDocument.Load(reader);
+        }
+        catch (XmlException ex) when (ex.InnerException is EpgGuideTooLargeException tooLarge)
+        {
+            throw tooLarge;
         }
         catch (XmlException ex)
         {
@@ -85,13 +97,16 @@ public sealed class XmlTvParser : IXmlTvParser
     // passes through untouched. Non-seekable streams (e.g. an HTTP response
     // stream) are buffered into a MemoryStream first so the magic bytes can
     // be read without losing them.
-    private static Stream GetReadableStream(Stream xmlStream)
+    private Stream GetReadableStream(Stream xmlStream)
     {
         Stream bufferedStream = xmlStream;
         if (!xmlStream.CanSeek)
         {
+            // Copia contando bytes: tampoco se bufferiza sin límite
+            // un cuerpo que aún no sabemos si es gzip.
             var copy = new MemoryStream();
-            xmlStream.CopyTo(copy);
+            using var capped = new CappedReadStream(xmlStream, _maxDecompressedBytes, leaveOpen: true);
+            capped.CopyTo(copy);
             copy.Position = 0;
             bufferedStream = copy;
         }
@@ -222,5 +237,82 @@ public sealed class XmlTvParser : IXmlTvParser
         }
 
         return true;
+    }
+
+    // Lectura con tope: cuenta los bytes que pasan y lanza
+    // EpgGuideTooLargeException en cuanto se supera el máximo, sin
+    // esperar a haberlo leído todo.
+    private sealed class CappedReadStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly long _maxBytes;
+        private readonly bool _leaveOpen;
+        private long _read;
+
+        public CappedReadStream(Stream inner, long maxBytes, bool leaveOpen = false)
+        {
+            _inner = inner;
+            _maxBytes = maxBytes;
+            _leaveOpen = leaveOpen;
+        }
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => _read;
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            Count(_inner.Read(buffer, offset, count));
+
+        public override int Read(Span<byte> buffer) =>
+            Count(_inner.Read(buffer));
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default) =>
+            Count(await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false));
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) =>
+            throw new NotSupportedException();
+
+        public override void SetLength(long value) =>
+            throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) =>
+            throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !_leaveOpen)
+            {
+                _inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        private int Count(int read)
+        {
+            _read += read;
+            if (_read > _maxBytes)
+            {
+                throw new EpgGuideTooLargeException(_maxBytes);
+            }
+
+            return read;
+        }
     }
 }

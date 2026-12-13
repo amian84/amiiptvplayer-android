@@ -4,6 +4,7 @@ using AmiIptvPlayer.Application.Ports;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
+using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
 
 namespace AmiIptvPlayer.App.ViewModels;
 
@@ -38,6 +39,11 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
     private readonly ILogger<EpisodeDetailViewModel> _logger;
     private ChannelItemViewModel? _episode;
     private bool _navigatingToPlayer;
+
+    // Secuencia de carga y contador de spinner: una carga vieja no
+    // pisa una nueva ni baja el spinner de la que sigue en curso.
+    private int _loadSequence;
+    private int _busyCount;
 
     public EpisodeDetailViewModel(
         ChannelsViewModel channelsViewModel,
@@ -106,25 +112,31 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
     // al terminar se baja siempre.
     public async Task LoadEpisodeAsync(string? episodeKey, CancellationToken cancellationToken = default)
     {
+        int sequence = ++_loadSequence;
+        _busyCount++;
         IsBusy = true;
         ErrorMessage = null;
         try
         {
             await Task.Yield();
-            await LoadEpisodeInternalAsync(episodeKey, cancellationToken);
+            await LoadEpisodeInternalAsync(episodeKey, sequence, cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "No se pudo cargar el episodio.";
-            LogLoadFailed(ex);
+            if (sequence == _loadSequence)
+            {
+                ErrorMessage = "No se pudo cargar el episodio.";
+                LogLoadFailed(ex);
+            }
         }
         finally
         {
-            IsBusy = false;
+            _busyCount--;
+            IsBusy = _busyCount > 0;
         }
     }
 
-    private async Task LoadEpisodeInternalAsync(string? episodeKey, CancellationToken cancellationToken)
+    private async Task LoadEpisodeInternalAsync(string? episodeKey, int sequence, CancellationToken cancellationToken)
     {
         _episode = null;
         Title = string.Empty;
@@ -138,13 +150,19 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
         OnPropertyChanged(nameof(HasNoEpisode));
         if (string.IsNullOrWhiteSpace(episodeKey))
         {
+            ErrorMessage = "No se encontró el episodio.";
             return;
         }
 
         await _channelsViewModel.InitializeAsync(cancellationToken);
+        if (sequence != _loadSequence)
+        {
+            return;
+        }
         if (!Uri.TryCreate(episodeKey, UriKind.Absolute, out Uri? streamUrl))
         {
             LogEpisodeNotFound();
+            ErrorMessage = "No se encontró el episodio.";
             return;
         }
 
@@ -152,6 +170,14 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
         if (episode is null)
         {
             LogEpisodeNotFound();
+            ErrorMessage = "No se encontró el episodio.";
+            return;
+        }
+
+        if (episode.Channel.Kind is not DomainContentKind.Episode)
+        {
+            LogEpisodeNotFound();
+            ErrorMessage = "Ese contenido no es un episodio.";
             return;
         }
 
@@ -167,6 +193,10 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
         // vacíos hasta que el matching TMDB los rellene (todavía no
         // implementado) y la puntuación sigue en "-" hasta entonces.
         string? apiKey = await _appSettingsStore.GetTmdbApiKeyAsync(cancellationToken);
+        if (sequence != _loadSequence)
+        {
+            return;
+        }
         TmdbApiKeyConfigured = !string.IsNullOrWhiteSpace(apiKey);
         if (TmdbApiKeyConfigured)
         {

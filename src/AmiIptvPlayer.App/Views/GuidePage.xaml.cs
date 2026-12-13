@@ -24,6 +24,7 @@ public sealed partial class GuidePage : ContentPage
         base.OnAppearing();
         // La guía se reconstruye cada vez que se entra en la página, para
         // que un refresco de la EPG en Ajustes se vea al volver aquí.
+        _viewModel.IsBusy = true;
         _ = SafeFireAndForget.RunAsync(_viewModel.ReloadAsync(), _logger);
     }
 }

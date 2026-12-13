@@ -34,7 +34,7 @@ public sealed class SeriesDetailViewModelTests
     private async Task<ChannelsViewModel> CreateChannelsViewModelAsync(params PlaylistEntry[] entries)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(entries.Length > 0 ? entries :
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(TestCatalog.Catalog(entries.Length > 0 ? entries :
             [
                 TestCatalog.Entry(1, "Sausage Party: Foodtopia (2024) S01E01", EpisodeOneUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
                 TestCatalog.Entry(2, "Sausage Party: Foodtopia (2024) S01E02", EpisodeTwoUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
@@ -84,6 +84,10 @@ public sealed class SeriesDetailViewModelTests
         detail.Summary.Should().Be("3 episodios · 2 temporadas");
         detail.HasNoSeasons.Should().BeFalse();
         detail.Seasons.Should().HaveCount(2);
+        // Carga perezosa: sin expandir no hay items de episodios.
+        detail.Seasons.Should().OnlyContain(season => season.Episodes.Count == 0);
+        await detail.LoadSeasonEpisodesAsync(detail.Seasons[0]);
+        await detail.LoadSeasonEpisodesAsync(detail.Seasons[1]);
         detail.Seasons[0].Label.Should().Be("Temporada 1");
         detail.Seasons[0].Episodes.Select(item => item.Title).Should().ContainInOrder(
             "Sausage Party: Foodtopia (2024) S01E01",
@@ -108,6 +112,7 @@ public sealed class SeriesDetailViewModelTests
 
         detail.EpisodeCount.Should().Be(2);
         detail.Seasons.Should().ContainSingle();
+        await detail.LoadSeasonEpisodesAsync(detail.Seasons[0]);
         detail.Seasons[0].Episodes.Select(item => item.Title)
             .Should().Equal("Serie Buena S01E01", "Serie Buena S01E02");
         detail.Seasons[0].Episodes.Should().OnlyContain(item => item.Variants == null);
@@ -124,6 +129,7 @@ public sealed class SeriesDetailViewModelTests
         detail.Title.Should().BeEmpty();
         detail.HasNoSeasons.Should().BeTrue();
         detail.Seasons.Should().BeEmpty();
+        detail.ErrorMessage.Should().Be("No se encontró la serie.");
     }
 
     [Fact]
@@ -208,6 +214,38 @@ public sealed class SeriesDetailViewModelTests
 
         negativeEpisodes.Should().Throw<ArgumentOutOfRangeException>();
         negativeSeasons.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public async Task Should_LoadOnlyExpandedSeasonEpisodes_When_SeasonIsExpanded()
+    {
+        ChannelsViewModel channels = await CreateChannelsViewModelAsync();
+        var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
+        await detail.LoadSeriesAsync(channels.QuerySeriesWindow(null, null, 0, 40).Items[0].Key);
+
+        detail.Seasons.Should().OnlyContain(season => season.Episodes.Count == 0);
+
+        detail.Seasons[1].ToggleExpandedCommand.Execute(null);
+        await detail.LoadSeasonEpisodesAsync(detail.Seasons[1]);
+
+        detail.Seasons[1].Episodes.Should().ContainSingle();
+        detail.Seasons[0].Episodes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Should_UpdateFavouriteStar_When_WrappedEpisodeIsToggled()
+    {
+        ChannelsViewModel channels = await CreateChannelsViewModelAsync();
+        var detail = new SeriesDetailViewModel(channels, NullLogger<SeriesDetailViewModel>.Instance);
+        detail.LoadSeries(channels.QuerySeriesWindow(null, null, 0, 40).Items[0].Key);
+        await detail.LoadSeasonEpisodesAsync(detail.Seasons[0]);
+        ChannelItemViewModel episode = detail.Seasons[0].Episodes[0];
+
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)episode.ToggleFavouriteCommand)
+            .ExecuteAsync(episode);
+
+        episode.IsFavourite.Should().BeTrue();
+        episode.FavouriteStarGlyph.Should().Be("★");
     }
 
     [Fact]

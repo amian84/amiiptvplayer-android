@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -45,7 +44,21 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private readonly IPlaylistCacheStore _playlistCacheStore;
     private readonly INotificationService _notificationService;
     private readonly TimeProvider _timeProvider;
+
+    // Matching EPG solo por tvg-id, extraído a su servicio (decisión
+    // de David en la revisión de la PR #3).
+    private readonly EpgMatchingService _epgMatching = new();
     private bool _initialized;
+
+    // Carga/refresco de lista en proceso: mientras lo haya, los
+    // refrescos nuevos se ignoran (regla de David); la primera carga
+    // y el cambio explícito de lista (ReloadAsync) no se bloquean.
+    private bool _playlistLoadInProgress;
+
+    // Generación del catálogo: sube cada vez que el catálogo se
+    // sustituye (lista nueva, refresco, ajustes) e invalida las
+    // ventanas de paginación pedidas contra el catálogo anterior.
+    private int _catalogueGeneration;
 
     // Catálogo de la lista activa y su variante sin agrupar (carruseles
     // y «Ver todo» de Cine muestran cada película suelta, como hasta
@@ -181,6 +194,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // (pauta 69): la Guía y Ajustes la usan para pedir su guía.
     public SavedPlaylist? ActivePlaylist => _activePlaylist;
 
+    // Generación vigente del catálogo, para las firmas de paginación
+    // de Cine/Series/Guía.
+    public int CatalogueGeneration => _catalogueGeneration;
+
     // Lista activa cargada y su nº de canales (pauta 66): Ajustes los
     // lee para su contador y se suscribe a sus cambios.
     [ObservableProperty]
@@ -284,6 +301,13 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // vigente (botón «Refrescar lista ahora» en Ajustes, pauta 53).
     public async Task RefreshPlaylistAsync(CancellationToken cancellationToken = default)
     {
+        if (_playlistLoadInProgress || !_pendingPlaylistRefreshTask.IsCompleted)
+        {
+            // Ya hay un refresco en proceso: este se ignora.
+            _logService.LogInfo("Lista", "Refresco de lista ignorado: ya hay uno en proceso.");
+            return;
+        }
+
         _initialized = false;
         ResetFilter();
         await InitializeCoreAsync(forceRefresh: true, cancellationToken);
@@ -295,8 +319,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // (inicio, éxito o error); devuelve el error en español o null si
     // fue bien. Sin lista en pantalla no hay nada que enseñar
     // mientras tanto, así que se carga bloqueando como antes. Si ya
-    // hay un refresco en vuelo se espera a ese, sin descargar dos
-    // veces.
+    // hay un refresco en proceso, el nuevo se ignora (regla de
+    // David).
     public async Task<string?> RefreshPlaylistInBackgroundAsync()
     {
         if (_activePlaylist is null || _catalog is null)
@@ -305,9 +329,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
             return string.IsNullOrWhiteSpace(ErrorMessage) ? null : ErrorMessage;
         }
 
-        if (!_pendingPlaylistRefreshTask.IsCompleted)
+        if (_playlistLoadInProgress || !_pendingPlaylistRefreshTask.IsCompleted)
         {
-            return await WhenPlaylistRefreshedAsync();
+            // Ya hay un refresco en proceso: este se ignora y no se
+            // espera al que está en vuelo.
+            _logService.LogInfo("Lista", "Refresco de lista ignorado: ya hay uno en proceso.");
+            return null;
         }
 
         SchedulePlaylistRefresh(_activePlaylist);
@@ -400,7 +427,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         BeginBusy();
         try
         {
-            await Task.Yield();
+            await YieldForSpinnerAsync();
             await prepare(cancellationToken);
             await InitializeAsync(cancellationToken);
         }
@@ -446,6 +473,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     {
         long loadStarted = _timeProvider.GetTimestamp();
         _playlistRefreshSequence++;
+        _playlistLoadInProgress = true;
         BeginBusy();
         ErrorMessage = null;
         HasNoPlaylist = false;
@@ -490,6 +518,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
         finally
         {
+            _playlistLoadInProgress = false;
             try
             {
                 await WaitForPendingFilterAsync();
@@ -515,6 +544,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _catalog = null;
         _ungroupedCatalog = null;
         _ungroupedSource = null;
+        _catalogueGeneration++;
         _epgSequence++;
         _carouselSequence++;
         _filterSequence++;
@@ -576,6 +606,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         ActivePlaylistId = active.Id;
         ChannelCount = _catalog.EntryCount;
         _channelsVersion++;
+        _catalogueGeneration++;
         RebuildGroupNames();
 
         if (resetGroup || !GroupNames.Contains(SelectedGroupName))
@@ -637,7 +668,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _notificationService.Notify(
             NotificationLevel.Info,
             $"Iniciando la carga de la lista «{active.Name}»…");
-        Result<PlaylistCatalog> result = await _playlistService.LoadSavedAsync(active, CatalogOptions, cancellationToken);
+        Result<PlaylistCatalog> result = await _playlistService.LoadSavedAsync(active, CatalogOptions, cancellationToken, active.TimeoutSeconds > 0 ? TimeSpan.FromSeconds(active.TimeoutSeconds) : null);
         if (result.IsFailure || result.Value is null)
         {
             ErrorMessage = result.DomainError?.Message ?? "No se pudo cargar la lista.";
@@ -672,6 +703,14 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // con la copia local y el fallo solo va al registro.
     private void SchedulePlaylistRefresh(SavedPlaylist active)
     {
+        if (!_pendingPlaylistRefreshTask.IsCompleted)
+        {
+            // Ya hay un refresco en proceso: este se ignora. Si era de
+            // otra lista, al terminar se descarta por lista activa.
+            _logService.LogInfo("Lista", "Refresco de lista en segundo plano ignorado: ya hay uno en proceso.");
+            return;
+        }
+
         int sequence = ++_playlistRefreshSequence;
         Task<string?> task = RefreshPlaylistInBackgroundAsync(sequence, active);
         _pendingPlaylistRefreshTask = task;
@@ -706,7 +745,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         try
         {
             _logService.LogInfo("Lista", $"Actualizando la lista en segundo plano: {active.Name}.");
-            Result<PlaylistCatalog> result = await _playlistService.LoadSavedAsync(active, CatalogOptions, CancellationToken.None);
+            Result<PlaylistCatalog> result = await _playlistService.LoadSavedAsync(active, CatalogOptions, CancellationToken.None, active.TimeoutSeconds > 0 ? TimeSpan.FromSeconds(active.TimeoutSeconds) : null);
             if (result.IsFailure || result.Value is null)
             {
                 string error = result.DomainError?.Message ?? "No se pudo cargar la lista.";
@@ -720,7 +759,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
             }
 
             await _playlistCacheStore.SaveAsync(active.Url, result.Value, CancellationToken.None);
-            if (sequence != _playlistRefreshSequence)
+            if (sequence != _playlistRefreshSequence
+                || !string.Equals(_activePlaylist?.Id, active.Id, StringComparison.Ordinal))
             {
                 return "La lista cambió durante la actualización.";
             }
@@ -1318,12 +1358,23 @@ public sealed partial class ChannelsViewModel : ObservableObject
             return;
         }
 
-        if (!explicitRefresh
-            && string.Equals(key, _epgFailureKey, StringComparison.Ordinal)
-            && _timeProvider.GetUtcNow() - _epgFailureAt < EpgFailureBackoff)
+        if (explicitRefresh && !_pendingEpgTask.IsCompleted)
         {
-            _logService.LogInfo("EPG", $"Enriquecimiento EPG en espera tras el último fallo (clave {key[..8]}); no se reintenta todavía.");
+            // Ya hay un refresco de guía en proceso: este se ignora
+            // (regla de David).
+            _logService.LogInfo("EPG", "Refresco de guía ignorado: ya hay uno en proceso.");
             return;
+        }
+
+        // La espera tras un fallo solo bloquea la descarga: la copia
+        // local se reaplica siempre al volver a la lista (decisión de
+        // David), así que el enriquecimiento sigue sin descargar.
+        bool downloadAllowed = explicitRefresh
+            || !string.Equals(key, _epgFailureKey, StringComparison.Ordinal)
+            || _timeProvider.GetUtcNow() - _epgFailureAt >= EpgFailureBackoff;
+        if (!downloadAllowed)
+        {
+            _logService.LogInfo("EPG", $"Descarga EPG en espera tras el último fallo (clave {key[..8]}); se reaplica la copia local sin descargar.");
         }
 
         if (explicitRefresh || !string.Equals(key, _epgEnrichmentKey, StringComparison.Ordinal))
@@ -1338,7 +1389,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
         _epgEnrichmentKey = key;
         int sequence = _epgSequence;
-        Task task = EnrichEpgAsync(sequence, active, key, explicitRefresh, CancellationToken.None);
+        Task task = EnrichEpgAsync(sequence, active, key, explicitRefresh, downloadAllowed, CancellationToken.None);
         _pendingEpgTask = task;
         _ = SafeFireAndForget.RunAsync(task, _logger);
     }
@@ -1361,8 +1412,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // Reaplica la EPG de la lista activa sin recargar la lista: lo
     // llama Ajustes al refrescar su guía (la configuración por lista
     // se edita en «Mis listas», pauta 72, y al guardar la activa se
-    // recarga con ReloadAsync). Es explícito: invalida el
-    // enriquecimiento en vuelo y salta la espera tras fallo.
+    // recarga con ReloadAsync). Es explícito: salta la espera tras
+    // fallo, pero si ya hay un refresco en proceso se ignora.
     public void ScheduleEpgRefresh()
     {
         if (_activePlaylist is not null)
@@ -1405,15 +1456,18 @@ public sealed partial class ChannelsViewModel : ObservableObject
         SavedPlaylist active,
         string key,
         bool explicitRefresh,
+        bool downloadAllowed,
         CancellationToken cancellationToken)
     {
         long epgStarted = _timeProvider.GetTimestamp();
         try
         {
             bool refreshFailed = false;
+            bool downloadAttempted = false;
             EpgGuide? guide = await _epgService.GetCachedGuideAsync(active, cancellationToken);
-            if (guide is null)
+            if (guide is null && downloadAllowed)
             {
+                downloadAttempted = true;
                 // Sin guía guardada toca descargar: inicio, éxito y
                 // error quedan en «Notificaciones» (pauta 73). Con
                 // guía guardada vigente no se apunta nada, para no
@@ -1438,9 +1492,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
                     _logService.LogWarning("EPG", $"No se pudo obtener la guía de {active.Name}: {loaded.DomainError?.Message ?? "sin detalle"}");
                 }
             }
-            else
+            else if (guide is not null)
             {
-                (guide, refreshFailed) = await RefreshEpgIfExpiredAsync(active, guide, cancellationToken);
+                (guide, refreshFailed, downloadAttempted) = await RefreshEpgIfExpiredAsync(active, guide, downloadAllowed, cancellationToken);
             }
 
             if (sequence != _epgSequence)
@@ -1464,7 +1518,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 && string.Equals(_epgAppliedPlaylistId, active.Id, StringComparison.Ordinal))
             {
                 ApplyEpgToCreatedItems();
-                MarkEpgFailure(key);
+                if (downloadAttempted)
+                {
+                    MarkEpgFailure(key);
+                }
+
                 _logService.LogWarning("EPG", $"Se conserva la guía ya aplicada de {active.Name} tras el fallo; se reintentará más tarde.");
                 _logService.LogInfo("Tiempos", $"EPG en segundo plano terminada en {ElapsedMilliseconds(epgStarted)} ms (secuencia {sequence}, guía conservada).");
                 return;
@@ -1477,12 +1535,16 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
             if (guide is null)
             {
-                MarkEpgFailure(key);
+                if (downloadAttempted)
+                {
+                    MarkEpgFailure(key);
+                }
+
                 _logService.LogInfo("EPG", $"Sin guía EPG para la lista {active.Name}.");
             }
             else
             {
-                if (refreshFailed)
+                if (refreshFailed && downloadAttempted)
                 {
                     MarkEpgFailure(key);
                 }
@@ -1606,9 +1668,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // descarga de nuevo en segundo plano. Si falla, se sigue con la
     // copia guardada (caducada pero usable) y se marca el fallo para
     // la espera entre reintentos.
-    private async Task<(EpgGuide Guide, bool RefreshFailed)> RefreshEpgIfExpiredAsync(
+    private async Task<(EpgGuide Guide, bool RefreshFailed, bool DownloadAttempted)> RefreshEpgIfExpiredAsync(
         SavedPlaylist active,
         EpgGuide guide,
+        bool downloadAllowed,
         CancellationToken cancellationToken)
     {
         int intervalHours = await _appSettingsStore.GetEpgRefreshIntervalHoursAsync(cancellationToken);
@@ -1618,9 +1681,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
 
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        if (guide.LoadedAt.AddHours(intervalHours) > now)
+        if (guide.LoadedAt.AddHours(intervalHours) > now || !downloadAllowed)
         {
-            return (guide, false);
+            // Vigente, o en espera tras un fallo: se sigue con la
+            // copia local sin descargar (el backoff es solo de
+            // descarga).
+            return (guide, false, false);
         }
 
         _notificationService.Notify(
@@ -1632,7 +1698,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             _notificationService.Notify(
                 NotificationLevel.Success,
                 $"Actualización de la EPG de «{active.Name}» finalizada con éxito.");
-            return (refreshed.Value, false);
+            return (refreshed.Value, false, true);
         }
 
         _notificationService.Notify(
@@ -1640,7 +1706,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             $"No se pudo actualizar la EPG de «{active.Name}»: {refreshed.DomainError?.Message ?? "sin detalle"} Se sigue con la guía guardada.");
         LogEpgRefreshFailed(refreshed.DomainError?.Message ?? "No se pudo refrescar la guía.");
         _logService.LogWarning("EPG", $"No se pudo refrescar la guía caducada de {active.Name}; se sigue con la copia guardada.");
-        return (guide, true);
+        return (guide, true, true);
     }
 
     // Matching persistido por lista (pautas 69 y 71) y registro de
@@ -1664,8 +1730,17 @@ public sealed partial class ChannelsViewModel : ObservableObject
         bool reuse = guide is not null && saved is not null && IsReusableMatchSet(saved, active, guide);
 
         long matchingStarted = _timeProvider.GetTimestamp();
-        EpgMatchingResult result = await Task.Run(
-            () => BuildMatchesAndDiagnostics(active, catalog, guide, reuse ? saved : null),
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        EpgMatchingService.MatchingResult result = await Task.Run(
+            () => _epgMatching.BuildMatchesAndDiagnostics(
+                active.Name,
+                catalog.Playlist.Entries
+                    .Where(entry => entry.Kind is LibraryContentKind.Live)
+                    .Select(ToChannel)
+                    .ToList(),
+                guide,
+                reuse ? saved : null,
+                now),
             cancellationToken);
         if (sequence != _epgSequence)
         {
@@ -1674,7 +1749,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
         _logService.LogInfo(
             "Tiempos",
-            $"Matching EPG {(reuse ? "reutilizado" : "construido")} y diagnóstico en {ElapsedMilliseconds(matchingStarted)} ms: {result.MatchedCount} canales con match, {result.ConflictCount} conflictos (host {guide?.SourceHost ?? "-"}, fuente {ShortHash(guide?.SourceHash)}).");
+            $"Matching EPG {(reuse ? "reutilizado" : "construido")} y diagnóstico en {ElapsedMilliseconds(matchingStarted)} ms: {result.MatchedCount} canales con match por tvg-id (host {guide?.SourceHost ?? "-"}, fuente {ShortHash(guide?.SourceHash)}).");
 
         if (guide is not null)
         {
@@ -1727,135 +1802,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private static string ChannelIdsHashOf(EpgGuide guide) =>
         ChannelIdsHashes.GetValue(guide, static guide => guide.ComputeChannelIdsHash());
 
-    private sealed record EpgMatchingResult(
-        Dictionary<string, string> Matches,
-        string Report,
-        int MatchedCount,
-        int ConflictCount);
-
-    // Una pasada: matching (o reutilización del guardado) y
-    // diagnóstico comparten recorrido y caché por título|tvg-id|logo.
-    // "Con match" cuenta los canales en directo que casan con un canal
-    // EPG; "sin match", los que no casan con ninguno. Solo se guarda
-    // el host de la fuente EPG, nunca la URL.
-    private EpgMatchingResult BuildMatchesAndDiagnostics(
-        SavedPlaylist active,
-        PlaylistCatalog catalog,
-        EpgGuide? guide,
-        EpgMatchSet? saved)
-    {
-        DateTimeOffset now = _timeProvider.GetUtcNow();
-        string epgHost = guide?.SourceHost ?? "-";
-        int epgChannelCount = guide?.ProgrammesByChannel.Count ?? 0;
-        string loadedAt = guide is null
-            ? "sin cargar"
-            : guide.LoadedAt.ToString("yyyy-MM-dd HH:mm:ss UTC", CultureInfo.InvariantCulture);
-        Dictionary<string, string> matches = saved is null
-            ? new Dictionary<string, string>(StringComparer.Ordinal)
-            : saved.Matches.ToDictionary(
-                match => match.StreamUrl,
-                match => match.EpgChannelId,
-                StringComparer.Ordinal);
-        var matchedExamples = new List<(Channel Channel, string EpgChannelId)>();
-        var unmatchedExamples = new List<Channel>();
-        var conflictExamples = new List<(Channel Channel, string TvgIdChannelId, string TitleChannelId)>();
-        var resolveCache = new Dictionary<string, (string? EpgChannelId, (string TvgIdChannelId, string TitleChannelId)? Conflict)>(StringComparer.Ordinal);
-        int liveCount = 0;
-        int matchedCount = 0;
-        int conflictCount = 0;
-        foreach (PlaylistEntry entry in catalog.Playlist.Entries)
-        {
-            if (entry.Kind is not LibraryContentKind.Live)
-            {
-                continue;
-            }
-
-            liveCount++;
-            Channel channel = ToChannel(entry);
-            string cacheKey = $"{channel.Title}|{channel.TvgId}|{channel.LogoUrl}";
-            if (!resolveCache.TryGetValue(cacheKey, out (string? EpgChannelId, (string TvgIdChannelId, string TitleChannelId)? Conflict) resolved))
-            {
-                resolved = guide is null ? (null, null) : ResolveEpgMatch(guide, channel);
-                resolveCache[cacheKey] = resolved;
-            }
-
-            // Con matching reutilizado manda el guardado; el cálculo
-            // solo aporta los conflictos del diagnóstico.
-            string? epgChannelId = saved is null
-                ? resolved.EpgChannelId
-                : matches.GetValueOrDefault(channel.StreamUrl.AbsoluteUri);
-            if (epgChannelId is null)
-            {
-                if (unmatchedExamples.Count < 50)
-                {
-                    unmatchedExamples.Add(channel);
-                }
-            }
-            else
-            {
-                matchedCount++;
-                if (saved is null)
-                {
-                    matches[channel.StreamUrl.AbsoluteUri] = epgChannelId;
-                }
-
-                if (matchedExamples.Count < 10)
-                {
-                    matchedExamples.Add((channel, epgChannelId));
-                }
-            }
-
-            if (resolved.Conflict is { } conflict)
-            {
-                conflictCount++;
-                if (conflictExamples.Count < 20)
-                {
-                    conflictExamples.Add((channel, conflict.TvgIdChannelId, conflict.TitleChannelId));
-                }
-            }
-        }
-
-        var report = new StringBuilder();
-        report.AppendLine("Registro EPG — Ami IPTV");
-        report.Append("Fecha: ").AppendLine(now.ToString("yyyy-MM-dd HH:mm:ss UTC", CultureInfo.InvariantCulture));
-        report.Append("Lista: ").AppendLine(active.Name);
-        report.Append("EPG host: ").AppendLine(epgHost);
-        report.Append("Guía cargada: ").AppendLine(loadedAt);
-        report.Append("Canales con EPG: ").AppendLine(epgChannelCount.ToString(CultureInfo.InvariantCulture));
-        report.Append("Canales en directo de la lista: ").AppendLine(liveCount.ToString(CultureInfo.InvariantCulture));
-        report.Append("Con match: ").AppendLine(matchedCount.ToString(CultureInfo.InvariantCulture));
-        report.Append("Sin match: ").AppendLine((liveCount - matchedCount).ToString(CultureInfo.InvariantCulture));
-        report.Append("Conflictos tvg-id vs título: ").AppendLine(conflictCount.ToString(CultureInfo.InvariantCulture));
-        report.AppendLine();
-        report.AppendLine("Ejemplos con match (título | tvg-id | slug | canal EPG):");
-        foreach ((Channel channel, string epgChannelId) in matchedExamples)
-        {
-            report.Append("- ").Append(channel.Title).Append(" | ").Append(channel.TvgId ?? "-")
-                .Append(" | ").Append(SlugKey(channel.Title)).Append(" | ").AppendLine(epgChannelId);
-        }
-
-        report.AppendLine();
-        report.AppendLine("Sin match (máx. 50) (título | tvg-id | slug):");
-        foreach (Channel channel in unmatchedExamples)
-        {
-            report.Append("- ").Append(channel.Title).Append(" | ").Append(channel.TvgId ?? "-")
-                .Append(" | ").AppendLine(SlugKey(channel.Title));
-        }
-
-        report.AppendLine();
-        report.AppendLine("Conflictos (máx. 20) (título | tvg-id | canal EPG del tvg-id | canal EPG del título):");
-        foreach ((Channel channel, string tvgIdChannelId, string titleChannelId) in conflictExamples)
-        {
-            report.Append("- ").Append(channel.Title).Append(" | ").Append(channel.TvgId ?? "-")
-                .Append(" | ").Append(tvgIdChannelId).Append(" | ").AppendLine(titleChannelId);
-        }
-
-        return new EpgMatchingResult(matches, report.ToString(), matchedCount, conflictCount);
-    }
-
     // Programas de un canal usando el matching persistido cuando vale
-    // para esta guía (mismos ids de canal y misma fuente, pauta 71);
-    // si no, el matching completo (directo + slug).
+    // para esta guía (mismos ids de canal y misma fuente, pauta 71) y
+    // coincide con el tvg-id; si no, el matching por tvg-id del
+    // servicio.
     public IReadOnlyList<EpgProgramme> FindProgrammesFor(EpgGuide guide, Channel channel)
     {
         ArgumentNullException.ThrowIfNull(guide);
@@ -1864,12 +1814,15 @@ public sealed partial class ChannelsViewModel : ObservableObject
             && string.Equals(_epgMatchesChannelIdsHash, ChannelIdsHashOf(guide), StringComparison.Ordinal)
             && string.Equals(_epgMatchesSourceHash, guide.SourceHash, StringComparison.Ordinal)
             && _epgMatches.TryGetValue(channel.StreamUrl.AbsoluteUri, out string? epgChannelId)
-            && guide.HasChannel(epgChannelId))
+            && guide.HasChannel(epgChannelId)
+            && string.Equals(epgChannelId, _epgMatching.FindEpgChannelId(guide, channel), StringComparison.Ordinal))
         {
+            // El matching persistido solo vale si es el que resuelve
+            // el tvg-id: uno viejo por título no resucita.
             return guide.GetProgrammes(epgChannelId);
         }
 
-        return FindProgrammes(guide, channel);
+        return _epgMatching.FindProgrammes(guide, channel);
     }
 
     // Reaplica favorito y EPG a un item creado en segundo plano justo
@@ -1940,301 +1893,6 @@ public sealed partial class ChannelsViewModel : ObservableObject
         item.CurrentProgrammeStart = programme.Start;
         item.CurrentProgrammeEnd = programme.End;
         item.CurrentProgrammeDescription = programme.Description;
-    }
-
-    // Matching canal ↔ EPG, compartido con la Guía: primero por tvg-id
-    // (exacto o slug por tokens); si no hay tvg-id o no casa, por título
-    // y por el id EPG del tvg-logo; si tvg-id y título casan con canales
-    // distintos, gana el título (hay tvg-ids erróneos en la lista).
-    public static EpgProgramme? FindCurrentProgramme(EpgGuide guide, Channel channel, DateTimeOffset now)
-    {
-        ArgumentNullException.ThrowIfNull(guide);
-        ArgumentNullException.ThrowIfNull(channel);
-        IReadOnlyList<EpgProgramme> programmes = FindProgrammes(guide, channel);
-        return programmes.FirstOrDefault(programme => programme.IsLiveAt(now));
-    }
-
-    public static IReadOnlyList<EpgProgramme> FindProgrammes(EpgGuide guide, Channel channel)
-    {
-        ArgumentNullException.ThrowIfNull(guide);
-        ArgumentNullException.ThrowIfNull(channel);
-        string? epgChannelId = FindEpgChannelId(guide, channel);
-        return epgChannelId is null ? [] : guide.GetProgrammes(epgChannelId);
-    }
-
-    // Id del canal EPG que casa con un canal de la lista, o null si no hay
-    // match. Se usa también para persistir el matching en local.
-    // Orden: 1) por tvg-id (exacto o slug por tokens); 2) si el canal no
-    // tiene tvg-id, o su tvg-id no casa con ningún canal EPG, por título
-    // (exacto o slug, y solo después prefijo) y por el id EPG del nombre
-    // del fichero del tvg-logo ("LA1.es.png"). El tvg-id está vacío en la
-    // inmensa mayoría de la lista, así que el fallback por título/logo
-    // es imprescindible. Si el tvg-id casa con un canal EPG y el título
-    // con otro distinto (hay tvg-ids erróneos en la lista), gana el
-    // título. Todo con índices O(1)/log n por guía (pauta 71): antes el
-    // título escaneaba linealmente los canales EPG por cada canal único.
-    public static string? FindEpgChannelId(EpgGuide guide, Channel channel)
-    {
-        ArgumentNullException.ThrowIfNull(guide);
-        ArgumentNullException.ThrowIfNull(channel);
-        return ResolveEpgMatch(guide, channel).EpgChannelId;
-    }
-
-    // Conflicto tvg-id vs título: ambos casan, con canales EPG distintos.
-    // Se deja constancia en el registro de diagnóstico; el título gana.
-    public static (string TvgIdChannelId, string TitleChannelId)? FindTvgIdConflict(EpgGuide guide, Channel channel)
-    {
-        ArgumentNullException.ThrowIfNull(guide);
-        ArgumentNullException.ThrowIfNull(channel);
-        return ResolveEpgMatch(guide, channel).Conflict;
-    }
-
-    // Match y conflicto en un solo cálculo, para que la pasada de
-    // matching+diagnóstico no repita el trabajo (pauta 71).
-    private static (string? EpgChannelId, (string TvgIdChannelId, string TitleChannelId)? Conflict) ResolveEpgMatch(
-        EpgGuide guide,
-        Channel channel)
-    {
-        string? tvgIdChannelId = FindTvgIdChannelId(guide, channel);
-        string? titleChannelId = FindTitleChannelId(guide, channel);
-        if (tvgIdChannelId is not null && titleChannelId is not null && tvgIdChannelId != titleChannelId)
-        {
-            return (titleChannelId, (tvgIdChannelId, titleChannelId));
-        }
-
-        return (tvgIdChannelId ?? titleChannelId ?? FindLogoChannelId(guide, channel), null);
-    }
-
-    // Canal EPG que casa con el tvg-id del canal (exacto o slug por
-    // tokens), o null si no tiene tvg-id o no casa con ninguno.
-    public static string? FindTvgIdChannelId(EpgGuide guide, Channel channel)
-    {
-        ArgumentNullException.ThrowIfNull(guide);
-        ArgumentNullException.ThrowIfNull(channel);
-        string? tvgId = NormalizeKey(channel.TvgId);
-        if (!string.IsNullOrWhiteSpace(tvgId) && guide.HasChannel(tvgId))
-        {
-            return tvgId;
-        }
-
-        EpgChannelIndex index = ChannelIndexes.GetValue(guide, static guide => new EpgChannelIndex(guide));
-        string slug = StripQualitySuffix(SlugKey(channel.TvgId));
-        return !string.IsNullOrWhiteSpace(slug) && index.BySlug.TryGetValue(slug, out string? channelId)
-            ? channelId
-            : null;
-    }
-
-    // Canal EPG que casa con el título del canal, o null si no casa con
-    // ninguno. Orden (pauta 71): exacto O(1), slug O(1) y solo después
-    // prefijo, también con índice: la clave EPG que es prefijo del
-    // título (la más larga) probando prefijos contra el diccionario, y
-    // la clave que empieza por el título con búsqueda binaria sobre
-    // las claves ordenadas. Nada de escanear los canales EPG por canal.
-    public static string? FindTitleChannelId(EpgGuide guide, Channel channel)
-    {
-        ArgumentNullException.ThrowIfNull(guide);
-        ArgumentNullException.ThrowIfNull(channel);
-        string? title = NormalizeKey(channel.Title);
-        if (string.IsNullOrWhiteSpace(title))
-        {
-            return null;
-        }
-
-        if (guide.HasChannel(title))
-        {
-            return title;
-        }
-
-        EpgChannelIndex index = ChannelIndexes.GetValue(guide, static guide => new EpgChannelIndex(guide));
-        string slug = StripQualitySuffix(SlugKey(channel.Title));
-        if (!string.IsNullOrWhiteSpace(slug)
-            && index.BySlug.TryGetValue(slug, out string? slugChannelId))
-        {
-            return slugChannelId;
-        }
-
-        for (int length = title.Length - 1; length >= 3; length--)
-        {
-            string prefix = title[..length];
-            if (guide.HasChannel(prefix))
-            {
-                return prefix;
-            }
-        }
-
-        if (title.Length >= 3)
-        {
-            int position = index.SortedKeys.BinarySearch(title, StringComparer.Ordinal);
-            if (position < 0)
-            {
-                position = ~position;
-            }
-
-            if (position < index.SortedKeys.Count
-                && index.SortedKeys[position].StartsWith(title, StringComparison.Ordinal))
-            {
-                return index.SortedKeys[position];
-            }
-        }
-
-        return null;
-    }
-
-    // Canal EPG que casa con el id extraído del nombre del fichero del
-    // tvg-logo ("https://static.epg.best/es/LA1.es.png" -> "la1.es"), o
-    // null si el logo no sigue ese patrón o no está en la guía.
-    public static string? FindLogoChannelId(EpgGuide guide, Channel channel)
-    {
-        ArgumentNullException.ThrowIfNull(guide);
-        ArgumentNullException.ThrowIfNull(channel);
-        string? logoId = ExtractEpgIdFromLogo(channel.LogoUrl);
-        if (string.IsNullOrWhiteSpace(logoId))
-        {
-            return null;
-        }
-
-        // logoId no es blanco aquí, así que NormalizeKey no devuelve
-        // null; aun así se comprueba en vez de forzar con «!».
-        string? normalized = NormalizeKey(logoId);
-        return normalized is not null && guide.HasChannel(normalized) ? normalized : null;
-    }
-
-    // Id EPG del nombre del fichero del logo cuando termina en ".es.<ext>"
-    // ("LA1.es.png" -> "LA1.es", "Antena3.es.png" -> "Antena3.es"). Otros
-    // logos (picons, tv-logos de GitHub...) no llevan el id y devuelven null.
-    public static string? ExtractEpgIdFromLogo(string? logoUrl)
-    {
-        if (string.IsNullOrWhiteSpace(logoUrl)
-            || !Uri.TryCreate(logoUrl.Trim(), UriKind.Absolute, out Uri? uri)
-            || uri.Segments.Length == 0)
-        {
-            return null;
-        }
-
-        string fileName = uri.Segments[^1];
-        int lastDot = fileName.LastIndexOf('.');
-        if (lastDot <= 0)
-        {
-            return null;
-        }
-
-        string withoutExtension = fileName[..lastDot];
-        return withoutExtension.EndsWith(".es", StringComparison.OrdinalIgnoreCase) ? withoutExtension : null;
-    }
-
-    private static readonly ConditionalWeakTable<EpgGuide, EpgChannelIndex> ChannelIndexes = new();
-
-    // Índices de canales EPG calculados una vez por guía (pauta 71):
-    // slug -> id (la clave es el slug del id sin el sufijo de calidad,
-    // "antena3hd" y "antena3" apuntan al mismo canal) y las claves
-    // ordenadas para el prefijo por búsqueda binaria.
-    private sealed class EpgChannelIndex
-    {
-        public EpgChannelIndex(EpgGuide guide)
-        {
-            ArgumentNullException.ThrowIfNull(guide);
-            var bySlug = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (string key in guide.ProgrammesByChannel.Keys)
-            {
-                string slug = StripQualitySuffix(SlugKey(key));
-                if (!string.IsNullOrWhiteSpace(slug))
-                {
-                    bySlug.TryAdd(slug, key);
-                }
-            }
-
-            BySlug = bySlug;
-            SortedKeys = guide.ProgrammesByChannel.Keys
-                .OrderBy(key => key, StringComparer.Ordinal)
-                .ToList();
-        }
-
-        public Dictionary<string, string> BySlug { get; }
-
-        public List<string> SortedKeys { get; }
-    }
-
-    // Quita un sufijo de calidad pegado al final del slug ("antena3hd" ->
-    // "antena3", "amclivingfhd" -> "amcliving"). Se mira el sufijo más
-    // largo primero. El slug por tokens ya quita la calidad cuando viene
-    // como token aparte ("Antena 3 HD ES"); esto cubre la que viene pegada
-    // al id ("Antena3HD.es").
-    private static string StripQualitySuffix(string slug)
-    {
-        foreach (string suffix in new[] { "fhd", "uhd", "hevc", "4k", "hd", "sd" })
-        {
-            if (slug.Length > suffix.Length && slug.EndsWith(suffix, StringComparison.Ordinal))
-            {
-                return slug[..^suffix.Length];
-            }
-        }
-
-        return slug;
-    }
-
-    private static readonly string[] QualityTokens = ["hd", "fhd", "uhd", "4k", "sd", "hevc"];
-
-    private static string? NormalizeKey(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
-
-    // Slug por tokens: "La 1 ES" -> "la1"; "TVE LA 1 ES" -> "la1";
-    // "Antena 3 HD ES" -> "antena3"; "ES - AMC Living" -> "amcliving";
-    // "Antena3.es" -> "antena3"; "7 Región de Murcia.es" ->
-    // "7regiondemurcia". Se quitan las tildes (FormD), se parte en tokens
-    // por todo lo que no sea letra o dígito, se elimina el token "es" en
-    // cualquier posición, los tokens de calidad en cualquier posición y el
-    // token inicial "tve". El token "tv" NO se elimina: "ES - Aragón TV"
-    // debe dar "aragontv" para casar con "AragonTV.es".
-    private static string SlugKey(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return string.Empty;
-        }
-
-        string normalized = value.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
-        var letters = new StringBuilder(normalized.Length);
-        foreach (char character in normalized)
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
-            {
-                letters.Append(character);
-            }
-        }
-
-        var tokens = new List<string>();
-        var token = new StringBuilder();
-        foreach (char character in letters.ToString())
-        {
-            if (char.IsLetterOrDigit(character))
-            {
-                token.Append(character);
-            }
-            else if (token.Length > 0)
-            {
-                tokens.Add(token.ToString());
-                token.Clear();
-            }
-        }
-
-        if (token.Length > 0)
-        {
-            tokens.Add(token.ToString());
-        }
-
-        var slug = new StringBuilder();
-        for (int i = 0; i < tokens.Count; i++)
-        {
-            string current = tokens[i];
-            if (current == "es" || QualityTokens.Contains(current) || (i == 0 && current == "tve"))
-            {
-                continue;
-            }
-
-            slug.Append(current);
-        }
-
-        return slug.ToString();
     }
 
     // Texto de la ficha del canal, sin depender de la UI: se puede probar.
@@ -2408,6 +2066,19 @@ public sealed partial class ChannelsViewModel : ObservableObject
         IsBusy = true;
     }
 
+    // Cede el hilo dos veces tras activar el spinner: un solo
+    // Task.Yield() no garantiza que Android pinte un frame con el
+    // overlay antes de que la continuación siga (la cola del hilo de
+    // UI puede correr antes que el vsync), y con el trabajo cacheado
+    // IsBusy volvía a false sin que el spinner se hubiera visto nunca
+    // al cambiar de sección. La segunda cesión deja pasar el frame.
+    // Sin retardos artificiales: solo ceder.
+    internal static async Task YieldForSpinnerAsync()
+    {
+        await Task.Yield();
+        await Task.Yield();
+    }
+
     private void EndBusy()
     {
         _busyCount = Math.Max(0, _busyCount - 1);
@@ -2478,7 +2149,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     {
         try
         {
-            await Task.Yield();
+            await YieldForSpinnerAsync();
             long queryStarted = _timeProvider.GetTimestamp();
             (List<ChannelItemViewModel> items, int total) = await Task.Run(
                 () => QueryWindow(
@@ -2536,7 +2207,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _groupChannels,
         _hideAdultContent,
         _channelsVersion,
-        _favouritesVersion);
+        _favouritesVersion,
+        _catalogueGeneration);
 
     // Siguiente ventana de 40 elementos al hacer scroll
     // (CollectionView: RemainingItemsThresholdReachedCommand): se
@@ -2569,8 +2241,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
                     ungrouped: false));
             if (signature != BuildFilterSignature() || skip != _nextSkip)
             {
-                // El filtro cambió mientras se consultaba: esta ventana
-                // ya no es la siguiente de la lista visible.
+                // El filtro o el catálogo cambió mientras se
+                // consultaba: esta ventana ya no es la siguiente. Se
+                // reconstruye la primera ventana con la firma vigente
+                // para que el disparador de scroll no quede atascado
+                // esperando un cambio de conteo que no llega.
+                ScheduleApplyFilter(FilterApplyMode.SkipIfUnchanged);
                 return;
             }
 
@@ -2635,6 +2311,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
             _catalog = new PlaylistCatalog(_catalog.Playlist, CatalogOptions, _catalog.LoadedAt);
             _ungroupedCatalog = null;
             _channelsVersion++;
+            _catalogueGeneration++;
         }
 
         RebuildGroupNames();
@@ -2906,7 +2583,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
         bool GroupChannels,
         bool HideAdultContent,
         int ChannelsVersion,
-        int FavouritesVersion)
+        int FavouritesVersion,
+        int CatalogueGeneration)
     {
         // En Favoritos manda el submenú (canales/películas/series); en
         // el resto, el tipo de la sección.

@@ -42,7 +42,7 @@ public sealed class PlayerPlaybackTests
         IEpgDiagnosticsStore epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
         IChannelVariantPicker variantPicker = Substitute.For<IChannelVariantPicker>();
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleCatalog());
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(SampleCatalog());
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
@@ -208,11 +208,11 @@ public sealed class PlayerPlaybackTests
     [Fact]
     public async Task Should_ResumeSameChannel_When_ResumeFullscreenIsCalledAfterPause()
     {
-        (ChannelsViewModel viewModel, PlayerViewModel player, _) =
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
             await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
         ChannelItemViewModel channel = viewModel.VisibleChannels[0];
         await player.PlayChannelAsync(channel, TestContext.Current.CancellationToken);
-        player.PauseFullscreen();
+        coordinator.Pause(PlaybackTarget.Fullscreen);
 
         bool resumed = player.ResumeFullscreen();
 

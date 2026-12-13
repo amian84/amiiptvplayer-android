@@ -40,6 +40,7 @@ public sealed partial class NotificationsPage : ContentPage
             _subscribed = true;
         }
 
+        _viewModel.IsBusy = true;
         _ = SafeFireAndForget.RunAsync(
             _viewModel.LoadCommand.ExecuteAsync(null),
             _logger);

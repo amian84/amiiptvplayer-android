@@ -102,63 +102,6 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         }
     }
 
-    public void SeekTo(TimeSpan position)
-    {
-        IExoPlayer? player = _player;
-        if (player is null || position < TimeSpan.Zero)
-        {
-            return;
-        }
-
-        try
-        {
-            player.SeekTo((long)position.TotalMilliseconds);
-        }
-        catch (Exception ex)
-        {
-            LogError("No se pudo saltar a la posición pedida.", ex);
-        }
-    }
-
-    public TimeSpan GetPosition()
-    {
-        IExoPlayer? player = _player;
-        if (player is null)
-        {
-            return TimeSpan.Zero;
-        }
-
-        try
-        {
-            return TimeSpan.FromMilliseconds(Math.Max(0, player.CurrentPosition));
-        }
-        catch (Exception ex)
-        {
-            LogError("No se pudo leer la posición de reproducción.", ex);
-            return TimeSpan.Zero;
-        }
-    }
-
-    public TimeSpan GetDuration()
-    {
-        IExoPlayer? player = _player;
-        if (player is null)
-        {
-            return TimeSpan.Zero;
-        }
-
-        try
-        {
-            long duration = player.Duration;
-            return duration == C.TimeUnset ? TimeSpan.Zero : TimeSpan.FromMilliseconds(Math.Max(0, duration));
-        }
-        catch (Exception ex)
-        {
-            LogError("No se pudo leer la duración del stream.", ex);
-            return TimeSpan.Zero;
-        }
-    }
-
     protected override PlayerView CreatePlatformView()
     {
         Context? context = MauiContext?.Context;

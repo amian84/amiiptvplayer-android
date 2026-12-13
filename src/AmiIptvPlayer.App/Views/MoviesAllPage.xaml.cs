@@ -22,6 +22,7 @@ public sealed partial class MoviesAllPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        _viewModel.IsBusy = true;
         _ = SafeFireAndForget.RunAsync(_viewModel.EnterAsync(), _logger);
     }
 }

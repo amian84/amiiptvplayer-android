@@ -31,20 +31,27 @@ public sealed partial class PlaylistService
         _logger = logger;
     }
 
-    public Task<Result<PlaylistCatalog>> LoadAsync(Uri playlistUri, PlaylistCatalogOptions catalogOptions, CancellationToken cancellationToken) =>
-        LoadCoreAsync(playlistUri, _options.DefaultUserAgent, catalogOptions, cancellationToken);
+    // downloadTimeout es el timeout configurado en la lista (5-300 s
+    // en el formulario): plazo total de la descarga, reintentos
+    // incluidos. Sin él manda la resiliencia general.
+    public Task<Result<PlaylistCatalog>> LoadAsync(Uri playlistUri, PlaylistCatalogOptions catalogOptions, CancellationToken cancellationToken, TimeSpan? downloadTimeout = null) =>
+        LoadCoreAsync(playlistUri, _options.DefaultUserAgent, catalogOptions, downloadTimeout, cancellationToken);
 
-    public Task<Result<PlaylistCatalog>> LoadSavedAsync(SavedPlaylist playlist, PlaylistCatalogOptions catalogOptions, CancellationToken cancellationToken)
+    public Task<Result<PlaylistCatalog>> LoadSavedAsync(SavedPlaylist playlist, PlaylistCatalogOptions catalogOptions, CancellationToken cancellationToken, TimeSpan? downloadTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(playlist);
-        return LoadCoreAsync(playlist.Url, playlist.UserAgent, catalogOptions, cancellationToken);
+        return LoadCoreAsync(playlist.Url, playlist.UserAgent, catalogOptions, downloadTimeout, cancellationToken);
     }
 
-    private async Task<Result<PlaylistCatalog>> LoadCoreAsync(Uri playlistUri, string userAgent, PlaylistCatalogOptions catalogOptions, CancellationToken cancellationToken)
+    private async Task<Result<PlaylistCatalog>> LoadCoreAsync(Uri playlistUri, string userAgent, PlaylistCatalogOptions catalogOptions, TimeSpan? downloadTimeout, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(playlistUri);
         ArgumentException.ThrowIfNullOrWhiteSpace(userAgent);
         ArgumentNullException.ThrowIfNull(catalogOptions);
+        if (downloadTimeout is { } timeout && timeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(downloadTimeout), timeout, "El timeout de descarga debe ser positivo.");
+        }
 
         if (!playlistUri.IsAbsoluteUri)
         {
@@ -53,7 +60,7 @@ public sealed partial class PlaylistService
 
         try
         {
-            PlaylistCatalog catalog = await _loader.LoadAsync(playlistUri, userAgent, catalogOptions, cancellationToken);
+            PlaylistCatalog catalog = await _loader.LoadAsync(playlistUri, userAgent, catalogOptions, cancellationToken, downloadTimeout);
             return Result.Success(catalog);
         }
         catch (InvalidPlaylistFormatException ex)
@@ -72,8 +79,6 @@ public sealed partial class PlaylistService
         }
         catch (HttpRequestException ex)
         {
-            // Incluye el circuito abierto de Polly, que el adaptador
-            // traduce a HttpRequestException.
             LogDownloadFailed(_logger, playlistUri.Host, ex.GetType().Name);
             return Result.Failure<PlaylistCatalog>(PlaylistErrors.DownloadFailed(DownloadFailureDetail(ex)));
         }
@@ -92,38 +97,6 @@ public sealed partial class PlaylistService
         catch (ArgumentException ex)
         {
             LogInvalidPlaylist(_logger, playlistUri.Host, ex.GetType().Name);
-            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(InvalidFormatDetail));
-        }
-    }
-
-    public async Task<Result<PlaylistCatalog>> LoadFromTextAsync(string text, PlaylistCatalogOptions catalogOptions, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        ArgumentNullException.ThrowIfNull(catalogOptions);
-
-        try
-        {
-            PlaylistCatalog catalog = await _loader.LoadFromTextAsync(text, catalogOptions, cancellationToken);
-            return Result.Success(catalog);
-        }
-        catch (InvalidPlaylistFormatException ex)
-        {
-            LogInvalidTextPlaylist(_logger, ex.GetType().Name);
-            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(InvalidFormatDetail));
-        }
-        catch (OperationCanceledException ex)
-        {
-            LogTextLoadCancelled(_logger, ex.GetType().Name);
-            return Result.Failure<PlaylistCatalog>(PlaylistErrors.Cancelled);
-        }
-        catch (UriFormatException ex)
-        {
-            LogInvalidTextPlaylist(_logger, ex.GetType().Name);
-            return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(InvalidFormatDetail));
-        }
-        catch (ArgumentException ex)
-        {
-            LogInvalidTextPlaylist(_logger, ex.GetType().Name);
             return Result.Failure<PlaylistCatalog>(PlaylistErrors.InvalidFormat(InvalidFormatDetail));
         }
     }
@@ -154,10 +127,4 @@ public sealed partial class PlaylistService
 
     [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "Playlist {PlaylistHost} load was cancelled: {ErrorType}")]
     private static partial void LogLoadCancelled(ILogger logger, string playlistHost, string errorType);
-
-    [LoggerMessage(EventId = 4, Level = LogLevel.Warning, Message = "The provided text is not a valid M3U playlist: {ErrorType}")]
-    private static partial void LogInvalidTextPlaylist(ILogger logger, string errorType);
-
-    [LoggerMessage(EventId = 5, Level = LogLevel.Warning, Message = "Playlist load from text was cancelled: {ErrorType}")]
-    private static partial void LogTextLoadCancelled(ILogger logger, string errorType);
 }

@@ -58,12 +58,6 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
                 : IAppSettingsStore.DefaultEpgSourceMode);
     }
 
-    public Task SaveEpgSourceModeAsync(EpgSourceMode mode, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        Preferences.Set(EpgSourceModeKey, mode.ToString());
-        return Task.CompletedTask;
-    }
 
     public Task<int> GetEpgRefreshIntervalHoursAsync(CancellationToken cancellationToken)
     {

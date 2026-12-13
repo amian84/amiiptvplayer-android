@@ -44,7 +44,7 @@ public sealed class SettingsViewModelTests
     private SettingsViewModel CreateViewModel(ChannelsViewModel? channelsViewModel = null, IPlaylistCacheStore? cacheStore = null)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(SampleParsed);
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
@@ -81,7 +81,7 @@ public sealed class SettingsViewModelTests
         IPlaylistLoader loader = playlistLoader ?? Substitute.For<IPlaylistLoader>();
         if (playlistLoader is null)
         {
-            loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(SampleParsed);
+            loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(SampleParsed);
         }
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
@@ -287,7 +287,7 @@ public sealed class SettingsViewModelTests
     public async Task Should_RefreshChannelCount_When_ActivePlaylistChanges()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>())
             .Returns(call => call.Arg<Uri>() == OtherPlaylistUri ? OtherParsed : SampleParsed);
         ChannelsViewModel channels = CreateChannelsViewModel(loader);
         await channels.InitializeAsync(TestContext.Current.CancellationToken);
@@ -336,7 +336,7 @@ public sealed class SettingsViewModelTests
     public async Task Should_NotRefreshCounts_When_DetachedFromChannels()
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>())
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>())
             .Returns(call => call.Arg<Uri>() == OtherPlaylistUri ? OtherParsed : SampleParsed);
         ChannelsViewModel channels = CreateChannelsViewModel(loader);
         await channels.InitializeAsync(TestContext.Current.CancellationToken);
@@ -707,6 +707,18 @@ public sealed class SettingsViewModelTests
         viewModel.HistoryCount.Should().Be(0);
         viewModel.StatusMessage.Should().Be("Historial borrado.");
         await _historyStore.Received(1).ClearAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_NotClearHistory_When_ConfirmationIsDeclined()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        viewModel.ConfirmDeleteAsync = (_, _) => Task.FromResult(false);
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        await viewModel.ClearHistoryCommand.ExecuteAsync(null);
+
+        await _historyStore.DidNotReceive().ClearAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

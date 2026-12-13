@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http;
 using AmiIptvPlayer.Application.DependencyInjection;
 using AmiIptvPlayer.Application.Options;
@@ -10,6 +11,7 @@ using AmiIptvPlayer.Infrastructure.Playlists;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
+using Polly;
 
 namespace AmiIptvPlayer.Infrastructure.DependencyInjection;
 
@@ -24,16 +26,38 @@ public static class InfrastructureExtensions
     public const int EpgTotalTimeoutSeconds = 120;
     public const int EpgMaxRetryAttempts = 1;
 
+    // Resiliencia de la descarga de lista (decisión OQ-4 de David):
+    // intento de 60 s como la EPG (un servidor Xtream puede tardar
+    // generando la lista), reintentos ante fallos transitorios pero
+    // nunca ante HTTP 429 (reintentar empeora el límite) y sin
+    // circuit breaker (el de un servidor caído no debe bloquear otra
+    // lista sana). El total es el máximo del timeout por lista
+    // (300 s): el plazo real de cada lista lo impone su timeout.
+    public const int PlaylistAttemptTimeoutSeconds = 60;
+    public const int PlaylistTotalTimeoutSeconds = 300;
+    public const int PlaylistMaxRetryAttempts = 3;
+
     public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(TimeProvider.System);
         var playlistOptions = new PlaylistOptions();
         services.AddSingleton(playlistOptions);
-        services.AddHttpClient<IPlaylistLoader, PlaylistClientAdapter>()
-            .AddStandardResilienceHandler(handler =>
+        // Sin timeout propio del HttpClient (por defecto 100 s):
+        // mandan la resiliencia y el timeout de cada lista.
+        services.AddHttpClient<IPlaylistLoader, PlaylistClientAdapter>(
+                client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .AddResilienceHandler("Playlist", builder =>
             {
-                handler.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(playlistOptions.DefaultTimeoutSeconds);
+                builder
+                    .AddTimeout(TimeSpan.FromSeconds(PlaylistTotalTimeoutSeconds))
+                    .AddRetry(new HttpRetryStrategyOptions
+                    {
+                        MaxRetryAttempts = PlaylistMaxRetryAttempts,
+                        ShouldHandle = arguments => ValueTask.FromResult(
+                            ShouldRetryPlaylistRequest(arguments.Outcome)),
+                    })
+                    .AddTimeout(TimeSpan.FromSeconds(PlaylistAttemptTimeoutSeconds));
             });
         // Las listas guardadas llevan su configuración de EPG (pauta
         // 69); el almacén recibe la configuración global anterior
@@ -114,6 +138,12 @@ public static class InfrastructureExtensions
                 provider.GetRequiredService<PlaylistOptions>()));
         return services;
     }
+
+    // Reintento de lista: fallos transitorios sí, HTTP 429 nunca
+    // (el servidor ya ha pedido que paremos).
+    public static bool ShouldRetryPlaylistRequest(Outcome<HttpResponseMessage> outcome) =>
+        outcome is not { Result.StatusCode: HttpStatusCode.TooManyRequests }
+        && HttpClientResiliencePredicates.IsTransient(outcome);
 
     private static string LocalFolderPath() =>
         Path.Combine(

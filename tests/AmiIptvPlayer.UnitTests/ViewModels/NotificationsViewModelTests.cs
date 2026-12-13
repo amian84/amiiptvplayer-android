@@ -43,15 +43,33 @@ public sealed class NotificationsViewModelTests
     }
 
     [Fact]
-    public async Task Should_ShowTimeTodayAndDateBefore_When_Loaded()
+    public async Task Should_ShowDateAndTime_When_Loaded()
     {
         NotificationsViewModel viewModel = CreateViewModel();
 
         await viewModel.LoadCommand.ExecuteAsync(null);
 
-        viewModel.Items[0].TimeText.Should().Contain(":");
-        viewModel.Items[0].TimeText.Should().NotContain("/");
-        viewModel.Items[1].TimeText.Should().Contain("/");
+        viewModel.Items[0].TimeText.Should().Contain("/").And.Contain(":");
+        viewModel.Items[1].TimeText.Should().Contain("/").And.Contain(":");
+        viewModel.IsBusy.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_ReverseOrder_When_SortOrderIsToggled()
+    {
+        NotificationsViewModel viewModel = CreateViewModel();
+        await viewModel.LoadCommand.ExecuteAsync(null);
+        viewModel.Items[0].Message.Should().Be("Carga de la EPG finalizada con éxito.");
+
+        viewModel.ToggleSortOrderCommand.Execute(null);
+
+        viewModel.Items[0].Message.Should().Be("No se pudo cargar la lista.");
+        viewModel.SortOrderText.Should().Be("Más antiguas primero");
+
+        viewModel.ToggleSortOrderCommand.Execute(null);
+
+        viewModel.Items[0].Message.Should().Be("Carga de la EPG finalizada con éxito.");
+        viewModel.SortOrderText.Should().Be("Más recientes primero");
     }
 
     [Fact]

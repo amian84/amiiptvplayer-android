@@ -31,7 +31,7 @@ public sealed class MovieDetailViewModelTests
     private MovieDetailViewModel CreateViewModel(string? tmdbApiKey = null)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Zorro", MovieUri, "https://example.test/zorro.png", "Cine", AmiIptvParser.ContentKind.Movie, null, null),
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Zorro", MovieUri, "https://example.test/zorro.png", "Cine", AmiIptvParser.ContentKind.Movie, null, null),
                 TestCatalog.Entry(2, "News One", new Uri("https://example.test/news.m3u8"), null, "News", AmiIptvParser.ContentKind.Live, null, null)));
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
@@ -106,6 +106,7 @@ public sealed class MovieDetailViewModelTests
         await viewModel.LoadMovieAsync("https://example.test/no-existe.mp4", TestContext.Current.CancellationToken);
 
         viewModel.HasMovie.Should().BeFalse();
+        viewModel.ErrorMessage.Should().Be("No se encontró la película.");
         viewModel.HasNoMovie.Should().BeTrue();
         viewModel.Title.Should().BeEmpty();
     }
@@ -150,5 +151,16 @@ public sealed class MovieDetailViewModelTests
         await viewModel.PlayMovieCommand.ExecuteAsync(null);
 
         viewModel.ErrorMessage.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_ShowError_When_KeyBelongsToLiveChannel()
+    {
+        MovieDetailViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadMovieAsync("https://example.test/news.m3u8", TestContext.Current.CancellationToken);
+
+        viewModel.HasMovie.Should().BeFalse();
+        viewModel.ErrorMessage.Should().Be("Ese contenido no es una película.");
     }
 }

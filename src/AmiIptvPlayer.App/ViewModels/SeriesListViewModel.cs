@@ -69,7 +69,7 @@ public sealed partial class SeriesListViewModel : ObservableObject
         ErrorMessage = null;
         try
         {
-            await Task.Yield();
+            await ChannelsViewModel.YieldForSpinnerAsync();
             await _channelsViewModel.EnterSeriesTabAsync(cancellationToken);
             // El índice de series se construye al pedir los grupos:
             // fuera del hilo de UI, con el spinner ya pintado.
@@ -119,7 +119,7 @@ public sealed partial class SeriesListViewModel : ObservableObject
     public Task ApplyFilterAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var snapshot = new SeriesFilterSnapshot(SelectedSeriesGroupName, SearchText);
+        var snapshot = new SeriesFilterSnapshot(SelectedSeriesGroupName, SearchText, _channelsViewModel.CatalogueGeneration);
         int sequence = ++_filterSequence;
         BeginBusy();
         Task task = ApplyFilterCoreAsync(sequence, snapshot);
@@ -142,7 +142,7 @@ public sealed partial class SeriesListViewModel : ObservableObject
     {
         try
         {
-            await Task.Yield();
+            await ChannelsViewModel.YieldForSpinnerAsync();
             (IReadOnlyList<SeriesItem> items, int total) = await Task.Run(
                 () => _channelsViewModel.QuerySeriesWindow(
                     snapshot.SelectedGroupName,
@@ -179,7 +179,7 @@ public sealed partial class SeriesListViewModel : ObservableObject
             return;
         }
 
-        var snapshot = new SeriesFilterSnapshot(SelectedSeriesGroupName, SearchText);
+        var snapshot = new SeriesFilterSnapshot(SelectedSeriesGroupName, SearchText, _channelsViewModel.CatalogueGeneration);
         int skip = FilteredSeriesGroups.Count;
         _loadingMore = true;
         try
@@ -197,6 +197,15 @@ public sealed partial class SeriesListViewModel : ObservableObject
                 return;
             }
 
+            if (snapshot.CatalogueGeneration != _channelsViewModel.CatalogueGeneration)
+            {
+                // El catálogo cambió: esta ventana es de otro. Se
+                // reconstruye la primera para no atascar el scroll.
+                _loadingMore = false;
+                await ApplyFilterAsync();
+                return;
+            }
+
             _totalSeries = total;
             foreach (SeriesItem series in items)
             {
@@ -211,7 +220,7 @@ public sealed partial class SeriesListViewModel : ObservableObject
         }
     }
 
-    private sealed record SeriesFilterSnapshot(string SelectedGroupName, string SearchText);
+    private sealed record SeriesFilterSnapshot(string SelectedGroupName, string SearchText, int CatalogueGeneration);
 
     private void BeginBusy()
     {

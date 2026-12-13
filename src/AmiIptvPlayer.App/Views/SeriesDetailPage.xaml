@@ -54,6 +54,9 @@
           </DataTemplate>
         </BindableLayout.ItemTemplate>
       </VerticalStackLayout>
+      <Label Text="{Binding ErrorMessage}"
+             TextColor="{DynamicResource LiveBadgeColor}"
+             FontSize="14" />
       <Label Text="Sin episodios en esta serie."
              IsVisible="{Binding HasNoSeasons}"
              TextColor="{DynamicResource SecondaryTextColor}"

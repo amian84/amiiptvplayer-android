@@ -30,7 +30,7 @@ public sealed class SeriesListViewModelTests
     private SeriesListViewModel CreateViewModel(PlaylistCatalog? catalog = null)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(catalog ?? TestCatalog.Catalog(TestCatalog.Entry(1, "Alfa S01E01", new Uri("https://example.test/alfa-s1e1.m3u8"), null, "Comedia", AmiIptvParser.ContentKind.Episode, null, null),
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(catalog ?? TestCatalog.Catalog(TestCatalog.Entry(1, "Alfa S01E01", new Uri("https://example.test/alfa-s1e1.m3u8"), null, "Comedia", AmiIptvParser.ContentKind.Episode, null, null),
                 TestCatalog.Entry(2, "Alfa S01E02", new Uri("https://example.test/alfa-s1e2.m3u8"), null, "Comedia", AmiIptvParser.ContentKind.Episode, null, null),
                 TestCatalog.Entry(3, "Beta S01E01", new Uri("https://example.test/beta-s1e1.m3u8"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
                 TestCatalog.Entry(4, "Zeta S01E01", new Uri("https://example.test/zeta-s1e1.m3u8"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null),

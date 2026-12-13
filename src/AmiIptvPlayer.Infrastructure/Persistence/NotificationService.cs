@@ -7,7 +7,10 @@ namespace AmiIptvPlayer.Infrastructure.Persistence;
 // JSON local (notifications.json): sobrevive a cerrar la app, como un
 // registro que se lee y se borra desplazando cada entrada. Se guardan
 // como mucho MaxNotifications, las más recientes; al pasar del límite
-// caen las más antiguas, para que no crezca sin fin. Las operaciones
+// caen las más antiguas, para que no crezca sin fin. Cada
+// notificación vive 2 días (decisión de David): pasadas 48 h se
+// autoborra al cargar, al apuntar una nueva y al listar/contar.
+// Las operaciones
 // van en una cola en orden (cargar, apuntar, borrar, persistir), así
 // una notificación lanzada antes de terminar la carga inicial no se
 // pierde ni pisa las guardadas. Nunca lanza: un fallo de E/S se traga
@@ -15,6 +18,9 @@ namespace AmiIptvPlayer.Infrastructure.Persistence;
 public sealed class NotificationService : INotificationService
 {
     public const int MaxNotifications = 100;
+
+    // Vida de cada notificación: más de 48 h, fuera.
+    public static readonly TimeSpan MaxAge = TimeSpan.FromDays(2);
 
     private readonly JsonFileStore<List<AppNotification>> _store;
     private readonly TimeProvider _timeProvider;
@@ -43,6 +49,7 @@ public sealed class NotificationService : INotificationService
         {
             lock (_lock)
             {
+                PruneExpiredLocked();
                 return [.. _notifications];
             }
         }
@@ -54,6 +61,7 @@ public sealed class NotificationService : INotificationService
         {
             lock (_lock)
             {
+                PruneExpiredLocked();
                 return _notifications.Count(notification => !notification.IsRead);
             }
         }
@@ -69,6 +77,7 @@ public sealed class NotificationService : INotificationService
         {
             lock (_lock)
             {
+                PruneExpiredLocked();
                 _notifications.Insert(
                     0,
                     new AppNotification(_idGenerator(), timestamp, level, message, IsRead: false));
@@ -230,6 +239,7 @@ public sealed class NotificationService : INotificationService
             return;
         }
 
+        bool pruned;
         lock (_lock)
         {
             // Las guardadas van detrás de las que ya hubiera en memoria
@@ -242,9 +252,24 @@ public sealed class NotificationService : INotificationService
                 .OrderByDescending(notification => notification.Timestamp)
                 .Take(MaxNotifications)
                 .ToList();
+            pruned = PruneExpiredLocked() > 0;
             _loaded = true;
             _loadFailed = false;
         }
+
+        if (pruned)
+        {
+            // El fichero queda sin las caducadas, no solo la memoria.
+            await PersistAsync().ConfigureAwait(false);
+        }
+    }
+
+    // Quita las notificaciones de más de 48 h (exactamente 48 h
+    // aún vive). Llamar siempre bajo _lock.
+    private int PruneExpiredLocked()
+    {
+        DateTimeOffset cutoff = _timeProvider.GetUtcNow() - MaxAge;
+        return _notifications.RemoveAll(notification => notification.Timestamp < cutoff);
     }
 
     private async Task PersistAsync()

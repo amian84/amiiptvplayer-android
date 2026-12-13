@@ -33,7 +33,7 @@ public sealed class EpisodeDetailViewModelTests
     private EpisodeDetailViewModel CreateViewModel(string? tmdbApiKey = null)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Sausage Party: Foodtopia (2024) S01E01", EpisodeUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(TestCatalog.Catalog(TestCatalog.Entry(1, "Sausage Party: Foodtopia (2024) S01E01", EpisodeUri, "https://example.test/sausage.png", "Series", AmiIptvParser.ContentKind.Episode, null, null),
                 TestCatalog.Entry(2, "News One", new Uri("https://example.test/news.m3u8"), null, "News", AmiIptvParser.ContentKind.Live, null, null)));
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         _playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
@@ -111,6 +111,7 @@ public sealed class EpisodeDetailViewModelTests
         viewModel.HasEpisode.Should().BeFalse();
         viewModel.HasNoEpisode.Should().BeTrue();
         viewModel.Title.Should().BeEmpty();
+        viewModel.ErrorMessage.Should().Be("No se encontró el episodio.");
     }
 
     [Fact]
@@ -153,6 +154,17 @@ public sealed class EpisodeDetailViewModelTests
         await viewModel.PlayEpisodeCommand.ExecuteAsync(null);
 
         viewModel.ErrorMessage.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_ShowError_When_KeyBelongsToLiveChannel()
+    {
+        EpisodeDetailViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadEpisodeAsync("https://example.test/news.m3u8", TestContext.Current.CancellationToken);
+
+        viewModel.HasEpisode.Should().BeFalse();
+        viewModel.ErrorMessage.Should().Be("Ese contenido no es un episodio.");
     }
 
     [Fact]

@@ -69,7 +69,7 @@ public sealed class ThemeServiceTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value!.Preset.Should().Be(ThemePreset.Teal);
-        result.Value.AccentHex.Should().Be("#14B8A6");
+        result.Value.AccentHex.Should().Be("#0F766E");
         await store.Received(1).SaveAsync(Arg.Is<ThemeChoice>(c => c.Preset == ThemePreset.Teal), Arg.Any<CancellationToken>());
     }
 

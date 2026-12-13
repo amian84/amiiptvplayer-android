@@ -45,12 +45,6 @@ public sealed class EpgGuideStore : IEpgGuideStore
         return StoreFor(playlistId).WriteAsync(ToFile(guide), cancellationToken);
     }
 
-    public Task ClearAsync(string playlistId, CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(playlistId);
-        return StoreFor(playlistId).WriteAsync(new EpgGuideFile([], DateTimeOffset.MinValue), cancellationToken);
-    }
-
     public Task DeleteAsync(string playlistId, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(playlistId);
@@ -84,7 +78,7 @@ public sealed class EpgGuideStore : IEpgGuideStore
         // Una guía descargada legítimamente vacía (0 programas, con
         // su hash de fuente) es una copia válida: devolver null
         // forzaba redescargarla en cada arranque. El fichero vaciado
-        // por ClearAsync/ClearLegacyAsync (sin hash, fecha mínima)
+        // por ClearLegacyAsync (sin hash, fecha mínima)
         // sigue sin valer. Colección o entradas nulas de un JSON con
         // forma corrupta se normalizan en vez de reventar.
         var programmes = (file.Programmes ?? [])

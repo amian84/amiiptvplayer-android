@@ -14,8 +14,6 @@ public interface IEpgGuideStore
 
     Task SaveAsync(string playlistId, EpgGuide guide, CancellationToken cancellationToken);
 
-    Task ClearAsync(string playlistId, CancellationToken cancellationToken);
-
     // Borra la copia de la guía de una lista (al borrar la lista).
     Task DeleteAsync(string playlistId, CancellationToken cancellationToken);
 

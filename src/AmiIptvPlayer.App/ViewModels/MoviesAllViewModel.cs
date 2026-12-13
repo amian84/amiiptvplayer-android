@@ -66,7 +66,7 @@ public sealed partial class MoviesAllViewModel : ObservableObject
         ErrorMessage = null;
         try
         {
-            await Task.Yield();
+            await ChannelsViewModel.YieldForSpinnerAsync();
             await _channelsViewModel.InitializeAsync(cancellationToken);
             await _channelsViewModel.EnsureDisplaySettingsAsync(cancellationToken);
             RebuildMovieGroups();
@@ -92,7 +92,7 @@ public sealed partial class MoviesAllViewModel : ObservableObject
             return;
         }
 
-        var snapshot = new MovieFilterSnapshot(SelectedMovieGroupName, SearchText);
+        var snapshot = new MovieFilterSnapshot(SelectedMovieGroupName, SearchText, _channelsViewModel.CatalogueGeneration);
         int skip = VisibleMovies.Count;
         _loadingMore = true;
         try
@@ -107,6 +107,15 @@ public sealed partial class MoviesAllViewModel : ObservableObject
                 || snapshot.SearchText != SearchText
                 || skip != VisibleMovies.Count)
             {
+                return;
+            }
+
+            if (snapshot.CatalogueGeneration != _channelsViewModel.CatalogueGeneration)
+            {
+                // El catálogo cambió: esta ventana es de otro. Se
+                // reconstruye la primera para no atascar el scroll.
+                _loadingMore = false;
+                await ApplyMovieFilterAsync();
                 return;
             }
 
@@ -155,7 +164,7 @@ public sealed partial class MoviesAllViewModel : ObservableObject
     public Task ApplyMovieFilterAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var snapshot = new MovieFilterSnapshot(SelectedMovieGroupName, SearchText);
+        var snapshot = new MovieFilterSnapshot(SelectedMovieGroupName, SearchText, _channelsViewModel.CatalogueGeneration);
         int sequence = ++_filterSequence;
         BeginBusy();
         Task task = ApplyMovieFilterCoreAsync(sequence, snapshot);
@@ -178,7 +187,7 @@ public sealed partial class MoviesAllViewModel : ObservableObject
     {
         try
         {
-            await Task.Yield();
+            await ChannelsViewModel.YieldForSpinnerAsync();
             (IReadOnlyList<ChannelItemViewModel> items, int total) = await Task.Run(
                 () => _channelsViewModel.QueryMoviesWindow(
                     snapshot.Group,
@@ -207,7 +216,7 @@ public sealed partial class MoviesAllViewModel : ObservableObject
         }
     }
 
-    private sealed record MovieFilterSnapshot(string Group, string SearchText);
+    private sealed record MovieFilterSnapshot(string Group, string SearchText, int CatalogueGeneration);
 
     private void BeginBusy()
     {
