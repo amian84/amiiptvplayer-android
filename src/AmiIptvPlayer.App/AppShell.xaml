@@ -37,6 +37,11 @@
                   Route="GuidePage"
                   ContentTemplate="{DataTemplate views:GuidePage}" />
   </FlyoutItem>
+  <FlyoutItem x:Name="NotificationsFlyoutItem" Title="Notificaciones" Icon="notifications.svg">
+    <ShellContent Title="Notificaciones"
+                  Route="NotificationsPage"
+                  ContentTemplate="{DataTemplate views:NotificationsPage}" />
+  </FlyoutItem>
   <FlyoutItem Title="Ajustes" Icon="settings.svg">
     <ShellContent Title="Ajustes"
                   Route="SettingsPage"

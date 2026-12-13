@@ -43,6 +43,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private readonly IPlaybackCoordinator _playbackCoordinator;
     private readonly ILogService _logService;
     private readonly IPlaylistCacheStore _playlistCacheStore;
+    private readonly INotificationService _notificationService;
     private readonly TimeProvider _timeProvider;
     private bool _initialized;
 
@@ -131,7 +132,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // Refresco de la lista en segundo plano (pauta 61): secuencia y
     // tarea del último lanzado, igual que el enriquecimiento EPG.
     private int _playlistRefreshSequence;
-    private Task _pendingPlaylistRefreshTask = Task.CompletedTask;
+    private Task<string?> _pendingPlaylistRefreshTask = Task.FromResult<string?>(null);
 
     // Mientras se navega al reproductor, un segundo toque se ignora:
     // sin este guard dos GoToAsync concurrentes apilan dos PlayerPage
@@ -155,6 +156,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _playbackCoordinator = dependencies.PlaybackCoordinator;
         _logService = dependencies.LogService;
         _playlistCacheStore = dependencies.PlaylistCacheStore ?? NullPlaylistCacheStore.Instance;
+        _notificationService = dependencies.NotificationService ?? NullNotificationService.Instance;
         _timeProvider = dependencies.TimeProvider;
         _playbackCoordinator.PlaybackChanged += OnPlaybackChanged;
     }
@@ -284,6 +286,31 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _initialized = false;
         ResetFilter();
         await InitializeCoreAsync(forceRefresh: true, cancellationToken);
+    }
+
+    // Refresco manual sin bloquear la UI (pauta 73): si ya hay una
+    // lista en pantalla, la descarga va por debajo, sin spinner, y al
+    // terminar se aplica sola y queda apuntada en «Notificaciones»
+    // (inicio, éxito o error); devuelve el error en español o null si
+    // fue bien. Sin lista en pantalla no hay nada que enseñar
+    // mientras tanto, así que se carga bloqueando como antes. Si ya
+    // hay un refresco en vuelo se espera a ese, sin descargar dos
+    // veces.
+    public async Task<string?> RefreshPlaylistInBackgroundAsync()
+    {
+        if (_activePlaylist is null || _catalog is null)
+        {
+            await RefreshPlaylistAsync();
+            return string.IsNullOrWhiteSpace(ErrorMessage) ? null : ErrorMessage;
+        }
+
+        if (!_pendingPlaylistRefreshTask.IsCompleted)
+        {
+            return await WhenPlaylistRefreshedAsync();
+        }
+
+        SchedulePlaylistRefresh(_activePlaylist);
+        return await WhenPlaylistRefreshedAsync();
     }
 
     private async Task InitializeCoreAsync(bool forceRefresh, CancellationToken cancellationToken)
@@ -454,6 +481,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             ErrorMessage = "No se pudo cargar la lista.";
+            _notificationService.Notify(NotificationLevel.Error, ErrorMessage);
             LogLoadFailed(ex);
             _logService.LogError("Lista", "No se pudo cargar la lista.", ex);
             _initialized = false;
@@ -554,16 +582,28 @@ public sealed partial class ChannelsViewModel : ObservableObject
             return (cache, stale || refreshOnStartup);
         }
 
+        // Descarga bloqueando (sin copia que enseñar o refresco
+        // forzado sin lista en pantalla): queda apuntada en
+        // «Notificaciones» (pauta 73).
+        _notificationService.Notify(
+            NotificationLevel.Info,
+            $"Iniciando la carga de la lista «{active.Name}»…");
         Result<PlaylistCatalog> result = await _playlistService.LoadSavedAsync(active, CatalogOptions, cancellationToken);
         if (result.IsFailure || result.Value is null)
         {
             ErrorMessage = result.DomainError?.Message ?? "No se pudo cargar la lista.";
             if (cache is not null)
             {
+                _notificationService.Notify(
+                    NotificationLevel.Error,
+                    $"No se pudo actualizar la lista «{active.Name}»: {ErrorMessage} Se usa la copia local.");
                 _logService.LogWarning("Lista", $"No se pudo actualizar la lista activa ({active.Name}): {ErrorMessage}. Se usa la copia cacheada.");
                 return (cache, false);
             }
 
+            _notificationService.Notify(
+                NotificationLevel.Error,
+                $"No se pudo cargar la lista «{active.Name}»: {ErrorMessage}");
             _logService.LogWarning("Lista", $"No se pudo cargar la lista activa ({active.Name}): {ErrorMessage}");
             _initialized = false;
             return (null, false);
@@ -571,6 +611,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
         PlaylistCatalog catalog = result.Value;
         await _playlistCacheStore.SaveAsync(active.Url, catalog, cancellationToken);
+        _notificationService.Notify(
+            NotificationLevel.Success,
+            $"Carga de la lista «{active.Name}» finalizada con éxito.");
         return (catalog, false);
     }
 
@@ -581,48 +624,72 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private void SchedulePlaylistRefresh(SavedPlaylist active)
     {
         int sequence = ++_playlistRefreshSequence;
-        Task task = RefreshPlaylistInBackgroundAsync(sequence, active);
+        Task<string?> task = RefreshPlaylistInBackgroundAsync(sequence, active);
         _pendingPlaylistRefreshTask = task;
         _ = SafeFireAndForget.RunAsync(task, _logger);
     }
 
-    public async Task WhenPlaylistRefreshedAsync()
+    // Espera al refresco en segundo plano en curso y devuelve su error
+    // en español, o null si la lista se actualizó (pauta 73: Ajustes
+    // lo usa para mostrar el resultado sin bloquear la UI).
+    public async Task<string?> WhenPlaylistRefreshedAsync()
     {
-        Task pending;
+        Task<string?> pending;
+        string? error;
         do
         {
             pending = _pendingPlaylistRefreshTask;
-            await pending;
+            error = await pending;
         }
         while (!ReferenceEquals(pending, _pendingPlaylistRefreshTask));
+
+        return error;
     }
 
-    private async Task RefreshPlaylistInBackgroundAsync(int sequence, SavedPlaylist active)
+    private async Task<string?> RefreshPlaylistInBackgroundAsync(int sequence, SavedPlaylist active)
     {
+        // Inicio, éxito y error quedan en «Notificaciones» (pauta 73):
+        // el refresco va por debajo, sin spinner ni bloquear la UI, y
+        // al terminar la pantalla se actualiza sola.
+        _notificationService.Notify(
+            NotificationLevel.Info,
+            $"Iniciando la actualización de la lista «{active.Name}»…");
         try
         {
             _logService.LogInfo("Lista", $"Actualizando la lista en segundo plano: {active.Name}.");
             Result<PlaylistCatalog> result = await _playlistService.LoadSavedAsync(active, CatalogOptions, CancellationToken.None);
             if (result.IsFailure || result.Value is null)
             {
+                string error = result.DomainError?.Message ?? "No se pudo cargar la lista.";
+                _notificationService.Notify(
+                    NotificationLevel.Error,
+                    $"No se pudo actualizar la lista «{active.Name}»: {error} Se sigue con la copia local.");
                 _logService.LogWarning(
                     "Lista",
-                    $"No se pudo actualizar la lista en segundo plano ({active.Name}): {result.DomainError?.Message ?? "No se pudo cargar la lista."}. Se sigue con la copia local.");
-                return;
+                    $"No se pudo actualizar la lista en segundo plano ({active.Name}): {error}. Se sigue con la copia local.");
+                return error;
             }
 
             await _playlistCacheStore.SaveAsync(active.Url, result.Value, CancellationToken.None);
             if (sequence != _playlistRefreshSequence)
             {
-                return;
+                return "La lista cambió durante la actualización.";
             }
 
             await ApplyPlaylistAsync(active, result.Value, resetGroup: false, CancellationToken.None);
+            _notificationService.Notify(
+                NotificationLevel.Success,
+                $"Actualización de la lista «{active.Name}» finalizada con éxito.");
             _logService.LogInfo("Lista", $"Lista actualizada en segundo plano: {active.Name}.");
+            return null;
         }
         catch (Exception ex)
         {
+            _notificationService.Notify(
+                NotificationLevel.Error,
+                $"No se pudo actualizar la lista «{active.Name}». Se sigue con la copia local.");
             _logService.LogWarning("Lista", $"La actualización en segundo plano falló ({active.Name}); se sigue con la copia local.", ex);
+            return "No se pudo actualizar la lista.";
         }
     }
 
@@ -1196,14 +1263,27 @@ public sealed partial class ChannelsViewModel : ObservableObject
             EpgGuide? guide = await _epgService.GetCachedGuideAsync(active, cancellationToken);
             if (guide is null)
             {
+                // Sin guía guardada toca descargar: inicio, éxito y
+                // error quedan en «Notificaciones» (pauta 73). Con
+                // guía guardada vigente no se apunta nada, para no
+                // llenar el registro en cada arranque.
+                _notificationService.Notify(
+                    NotificationLevel.Info,
+                    $"Iniciando la carga de la EPG de «{active.Name}»…");
                 Result<EpgGuide> loaded = await _epgService.RefreshAsync(active, cancellationToken);
                 if (loaded is { IsSuccess: true, Value: not null })
                 {
                     guide = loaded.Value;
+                    _notificationService.Notify(
+                        NotificationLevel.Success,
+                        $"Carga de la EPG de «{active.Name}» finalizada con éxito.");
                 }
                 else
                 {
                     refreshFailed = true;
+                    _notificationService.Notify(
+                        NotificationLevel.Error,
+                        $"No se pudo cargar la EPG de «{active.Name}»: {loaded.DomainError?.Message ?? "sin detalle"}");
                     _logService.LogWarning("EPG", $"No se pudo obtener la guía de {active.Name}: {loaded.DomainError?.Message ?? "sin detalle"}");
                 }
             }
@@ -1392,12 +1472,21 @@ public sealed partial class ChannelsViewModel : ObservableObject
             return (guide, false);
         }
 
+        _notificationService.Notify(
+            NotificationLevel.Info,
+            $"Iniciando la actualización de la EPG de «{active.Name}»…");
         Result<EpgGuide> refreshed = await _epgService.RefreshAsync(active, cancellationToken);
         if (refreshed is { IsSuccess: true, Value: not null })
         {
+            _notificationService.Notify(
+                NotificationLevel.Success,
+                $"Actualización de la EPG de «{active.Name}» finalizada con éxito.");
             return (refreshed.Value, false);
         }
 
+        _notificationService.Notify(
+            NotificationLevel.Error,
+            $"No se pudo actualizar la EPG de «{active.Name}»: {refreshed.DomainError?.Message ?? "sin detalle"} Se sigue con la guía guardada.");
         LogEpgRefreshFailed(refreshed.DomainError?.Message ?? "No se pudo refrescar la guía.");
         _logService.LogWarning("EPG", $"No se pudo refrescar la guía caducada de {active.Name}; se sigue con la copia guardada.");
         return (guide, true);
@@ -2030,9 +2119,26 @@ public sealed partial class ChannelsViewModel : ObservableObject
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
+            _notificationService.Notify(
+                NotificationLevel.Error,
+                $"No se pudo reproducir el canal «{item.Title}».");
             LogPlayChannelFailed(ex);
             _logService.LogError("Reproducción", $"No se pudo reproducir el canal en línea: {item.Title}.", ex);
         }
+    }
+
+    // Fallo del reproductor en línea (MediaFailed en HomePage): el
+    // mismo mensaje en español que a pantalla completa y el error
+    // apuntado en «Notificaciones» (pauta 73).
+    public void ReportInlinePlaybackFailure()
+    {
+        ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
+        string? title = InlineChannel?.Title;
+        _notificationService.Notify(
+            NotificationLevel.Error,
+            title is null
+                ? "No se pudo reproducir el canal."
+                : $"No se pudo reproducir el canal «{title}».");
     }
 
     // Pausa del ciclo de vida (HomePage.OnDisappearing): el canal se
@@ -2359,6 +2465,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
+            _notificationService.Notify(
+                NotificationLevel.Error,
+                $"No se pudo reproducir el canal «{channel.Title}».");
             LogPlayChannelFailed(ex);
             _logService.LogError("Reproducción", $"No se pudo reproducir el canal a pantalla completa: {channel.Title}.", ex);
         }

@@ -35,11 +35,12 @@ public sealed partial class HomePage : ContentPage
     }
 
     // El stream en línea no se pudo cargar o decodificar: mismo mensaje
-    // en español que en el reproductor a pantalla completa. El detalle
-    // técnico solo va a logs.
+    // en español que en el reproductor a pantalla completa y el error
+    // apuntado en «Notificaciones» (pauta 73). El detalle técnico solo
+    // va a logs.
     private void OnInlineMediaFailed(object? sender, ExoPlayerMediaFailedEventArgs e)
     {
-        _viewModel.ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
+        _viewModel.ReportInlinePlaybackFailure();
         LogInlinePlaybackFailed(e.ErrorMessage ?? "Unknown playback failure.");
     }
 

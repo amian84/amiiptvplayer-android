@@ -22,4 +22,8 @@ public sealed record ChannelsViewModelDependencies(
     ILogService LogService,
     // Caché local de la lista (pauta 53): opcional, sin ella siempre se
     // descarga la lista, como antes.
-    IPlaylistCacheStore? PlaylistCacheStore = null);
+    IPlaylistCacheStore? PlaylistCacheStore = null,
+    // Registro de notificaciones internas (pauta 73): opcional, sin él
+    // los eventos de lista/EPG no se apuntan en la sección
+    // «Notificaciones».
+    INotificationService? NotificationService = null);

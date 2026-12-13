@@ -62,7 +62,9 @@
   (`Resources/Images/`) referenciados desde `AppShell.xaml`.
 - Navegación por menú lateral (`Flyout` en `AppShell.xaml`): Inicio
   (`HomePage`), Favoritos, Canales, Cine (`MoviesPage`), Series
-  (`SeriesPage`), Guía (`GuidePage`) y Ajustes, con la versión en el pie
+  (`SeriesPage`), Guía (`GuidePage`), Notificaciones
+  (`NotificationsPage`, campana `notifications.svg`, pauta 73) y
+  Ajustes, con la versión en el pie
   del menú. Sin inicio de sesión ni pestañas inferiores. El menú es
   siempre oscuro (`#121212`) y sus iconos SVG son blancos
   (`Resources/Images/`, `fill="#FFFFFF"`), con el texto del elemento
@@ -308,10 +310,14 @@
   secuencia; al terminar guarda la copia y la aplica sin resetear el
   grupo si sigue existiendo) y si falla se sigue con la copia, sin
   pantalla de error, sin `ErrorMessage` y sin doble carga al cambiar
-  de sección. Solo se descarga bloqueando sin copia que mostrar o al
-  forzar con «Refrescar lista ahora»; si el refresco forzado falla
-  habiendo copia, se muestra el error en español y se sigue con la
-  copia sin resetear `_initialized`. Sin copia y con fallo sí se
+  de sección. Solo se descarga bloqueando sin copia que mostrar;
+  «Refrescar lista ahora» con lista en pantalla va por debajo, sin
+  spinner ni bloquear la UI (pauta 73,
+  `RefreshPlaylistInBackgroundAsync`: si ya hay un refresco en vuelo
+  se espera a ese; al terminar se aplica sola y el resultado queda
+  en «Notificaciones» y en el estado de Ajustes; si falla habiendo
+  copia, error en español y se sigue con la copia sin resetear
+  `_initialized`). Sin copia y con fallo sí se
   resetea `_initialized` para reintentarlo en la próxima pestaña
   (pauta 46). Arranque con caché (pautas 58, 70 y 71): la splash no
   espera al enriquecimiento EPG ni a los carruseles de Inicio/Cine,
@@ -477,7 +483,10 @@
   suenan las dos a la vez.
 - Ajustes: sin botón «Cuenta Xtream» (eliminado); campo «Clave API de TMDB
   (opcional)» con guardado por botón (`IAppSettingsStore`, clave
-  `TmdbApiKey`, vacía por defecto). Refrescar la EPG muestra spinner;
+  `TmdbApiKey`, vacía por defecto). Refrescar la EPG y la lista va por
+  debajo, sin spinner ni bloquear la UI (pauta 73): el estado dice
+  «Actualizando … en segundo plano…», un segundo toque mientras
+  descarga no lanza otra, y al terminar el estado se actualiza solo;
   su configuración por lista se edita en «Mis listas» (pauta 72), no
   en Ajustes. Listas guardadas («Mis listas», `AddPlaylistPage`): la
   lista activa se marca con «Activa» en color de acento y su botón
@@ -519,6 +528,30 @@
   de la serie arriba con la puntuación al lado, título, descripción,
   actores y botón de reproducir abajo del todo; sin clave TMDB, aviso de
   configurar la apikey y «-»; con clave, hueco para TMDB (sin llamada).
+- Notificaciones internas (pauta 73): sección «Notificaciones» en el
+  menú con campana, registro interno de eventos de la app —inicio,
+  fin con éxito y errores de las cargas/actualizaciones de lista y
+  EPG (automáticas y manuales) y errores de reproducción—, las más
+  recientes arriba, con hora (y fecha si no es de hoy), punto de
+  nivel (información/éxito/error) y no leídas en negrita; se borran
+  desplazándolas (SwipeView, `DismissCommand` del item) o todas con
+  «Borrar todas». Solo dentro de la app: NADA de notificaciones de
+  Android ni de su gestor. `INotificationService` (Application/Ports,
+  `NullNotificationService` para constructores sin servicio real,
+  dependencia opcional en los records de Channels/Settings y
+  parámetro opcional en `PlayerViewModel`) con implementación
+  persistente `NotificationService` (Infrastructure/Persistence,
+  `notifications.json`, máximo 100 entradas, caen las más antiguas;
+  operaciones en cola en orden con carga inicial perezosa, nunca
+  lanza). Al abrir la sección se marcan todas como leídas y el menú
+  muestra el nº sin leer en el título («Notificaciones (3)»,
+  `AppShell.OnHandlerChanged` resuelve el servicio porque AppShell
+  se crea con `new`, pauta 46). Con la sección en pantalla, un
+  cambio del registro actualiza la lista sola (la página escucha
+  `Changed` y reconstruye en el hilo de UI). Sin ruido: la EPG con
+  guía guardada vigente y la entrada con copia local no apuntan
+  nada; solo descargas reales y errores. Los textos van en español
+  y nunca llevan URLs.
 - Arranque: al abrir la app sale una pantalla de arranque
   (`StartupPage` + `StartupViewModel`, fondo `#121212`) que cubre todo
   mientras carga, con el logo de Ami IPTV (`tv.svg` + «Ami IPTV» en

@@ -39,6 +39,7 @@ public sealed class SettingsViewModelTests
     private readonly IEpgService _epgService = Substitute.For<IEpgService>();
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
     private readonly ILogService _logService = Substitute.For<ILogService>();
+    private readonly INotificationService _notificationService = Substitute.For<INotificationService>();
 
     private SettingsViewModel CreateViewModel(ChannelsViewModel? channelsViewModel = null, IPlaylistCacheStore? cacheStore = null)
     {
@@ -71,7 +72,8 @@ public sealed class SettingsViewModelTests
             _epgDiagnosticsStore,
             _logService,
             channelsViewModel,
-            cacheStore));
+            cacheStore,
+            _notificationService));
     }
 
     private ChannelsViewModel CreateChannelsViewModel(IPlaylistLoader? playlistLoader = null)
@@ -108,7 +110,9 @@ public sealed class SettingsViewModelTests
             _epgDiagnosticsStore,
             Substitute.For<IChannelVariantPicker>(),
             playbackCoordinator,
-            NullLogService.Instance));
+            NullLogService.Instance,
+            null,
+            _notificationService));
     }
 
     [Fact]
@@ -243,9 +247,37 @@ public sealed class SettingsViewModelTests
         viewModel.ChannelCount.Should().Be(2);
 
         await viewModel.RefreshPlaylistCommand.ExecuteAsync(null);
+        await viewModel.WhenPlaylistRefreshCompletedAsync();
 
         viewModel.PlaylistStatusMessage.Should().Be("Lista actualizada.");
         viewModel.ChannelCount.Should().Be(2);
+    }
+
+    // Pauta 73: refrescar la lista ya no bloquea la UI con spinner;
+    // va por debajo y al terminar queda apuntado en
+    // «Notificaciones» (inicio y éxito).
+    [Fact]
+    public async Task Should_NotBlockUi_When_PlaylistIsRefreshed()
+    {
+        ChannelsViewModel channels = CreateChannelsViewModel();
+        await channels.InitializeAsync(TestContext.Current.CancellationToken);
+        await channels.WhenEpgEnrichedAsync();
+        SettingsViewModel viewModel = CreateViewModel(channels);
+        await viewModel.LoadCommand.ExecuteAsync(null);
+        _notificationService.ClearReceivedCalls();
+
+        await viewModel.RefreshPlaylistCommand.ExecuteAsync(null);
+
+        viewModel.IsBusy.Should().BeFalse();
+        viewModel.PlaylistStatusMessage.Should().Be("Actualizando la lista en segundo plano…");
+        await viewModel.WhenPlaylistRefreshCompletedAsync();
+        viewModel.PlaylistStatusMessage.Should().Be("Lista actualizada.");
+        _notificationService.Received(1).Notify(
+            NotificationLevel.Info,
+            Arg.Is<string>(message => message.Contains("Iniciando la actualización de la lista")));
+        _notificationService.Received(1).Notify(
+            NotificationLevel.Success,
+            Arg.Is<string>(message => message.Contains("finalizada con éxito")));
     }
 
     // Pauta 66: al cambiar de lista activa y recargarse su contenido,
@@ -475,6 +507,7 @@ public sealed class SettingsViewModelTests
         await viewModel.LoadCommand.ExecuteAsync(null);
 
         await viewModel.RefreshEpgCommand.ExecuteAsync(null);
+        await viewModel.WhenEpgRefreshCompletedAsync();
 
         await _epgService.Received(1).RefreshAsync(
             Arg.Is<SavedPlaylist>(playlist => playlist.Id == Saved.Id),
@@ -633,24 +666,34 @@ public sealed class SettingsViewModelTests
         viewModel.TmdbStatusMessage.Should().Be("Clave de TMDB borrada.");
     }
 
+    // Pauta 73: refrescar la EPG ya no bloquea la UI con spinner; va
+    // por debajo, el estado lo dice, y al terminar se actualiza solo
+    // y queda apuntado en «Notificaciones» (inicio y éxito).
     [Fact]
-    public async Task Should_ShowSpinner_When_EpgIsRefreshed()
+    public async Task Should_NotBlockUi_When_EpgIsRefreshed()
     {
         SettingsViewModel viewModel = CreateViewModel();
         var guide = new EpgGuide(new Dictionary<string, IReadOnlyList<EpgProgramme>>(), new DateTimeOffset(2026, 12, 9, 20, 0, 0, TimeSpan.Zero));
-        // El refresco se retiene hasta que el test lo libera, para que
-        // la comprobación del spinner no dependa de una carrera.
+        // El refresco se retiene hasta que el test lo libera, para
+        // comprobar que la UI no queda bloqueada mientras descarga.
         var refreshTcs = new TaskCompletionSource<Result<EpgGuide>>();
         _epgService.RefreshAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns(refreshTcs.Task);
         await viewModel.LoadCommand.ExecuteAsync(null);
 
-        Task refreshing = viewModel.RefreshEpgCommand.ExecuteAsync(null);
+        await viewModel.RefreshEpgCommand.ExecuteAsync(null);
 
-        viewModel.IsBusy.Should().BeTrue();
+        viewModel.IsBusy.Should().BeFalse();
+        viewModel.EpgStatusMessage.Should().Be("Actualizando la EPG en segundo plano…");
+        _notificationService.Received(1).Notify(
+            NotificationLevel.Info,
+            Arg.Is<string>(message => message.Contains("Iniciando la actualización de la EPG")));
         refreshTcs.SetResult(Result.Success<EpgGuide>(guide));
-        await refreshing;
+        await viewModel.WhenEpgRefreshCompletedAsync();
         viewModel.IsBusy.Should().BeFalse();
         viewModel.EpgStatusMessage.Should().Be("EPG actualizada.");
+        _notificationService.Received(1).Notify(
+            NotificationLevel.Success,
+            Arg.Is<string>(message => message.Contains("finalizada con éxito")));
     }
 
     [Fact]

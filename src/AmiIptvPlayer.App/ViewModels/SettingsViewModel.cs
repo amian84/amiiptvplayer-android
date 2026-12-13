@@ -28,7 +28,16 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly ILogService _logService;
     private readonly ChannelsViewModel? _channelsViewModel;
     private readonly IPlaylistCacheStore _playlistCacheStore;
+    private readonly INotificationService _notificationService;
     private bool _loadingSettings;
+
+    // Refrescos manuales en segundo plano (pauta 73): sin spinner ni
+    // bloquear la UI; la tarea se guarda para quien puede esperar
+    // (tests) y el guard evita lanzar dos descargas a la vez.
+    private Task _pendingEpgRefreshTask = Task.CompletedTask;
+    private Task _pendingPlaylistRefreshTask = Task.CompletedTask;
+    private bool _epgRefreshing;
+    private bool _playlistRefreshing;
 
     // Suscripción a los cambios de la lista cargada en memoria (pauta
     // 66): el contador de canales se refresca cuando cambia la lista
@@ -66,6 +75,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _logService = dependencies.LogService;
         _channelsViewModel = dependencies.ChannelsViewModel;
         _playlistCacheStore = dependencies.PlaylistCacheStore ?? NullPlaylistCacheStore.Instance;
+        _notificationService = dependencies.NotificationService ?? NullNotificationService.Instance;
         EnsureChannelsSubscription();
     }
 
@@ -331,36 +341,72 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    // Refresco manual de la EPG sin bloquear la UI (pauta 73): va por
+    // debajo, sin spinner; el estado dice que está actualizando y al
+    // terminar se actualiza solo y queda apuntado en
+    // «Notificaciones» (inicio, éxito o error). Un segundo toque
+    // mientras descarga no lanza otra.
     [RelayCommand]
-    private async Task RefreshEpgAsync(CancellationToken cancellationToken)
+    private Task RefreshEpgAsync(CancellationToken cancellationToken)
     {
-        // Refrescar la guía descarga el documento XMLTV: el spinner se
-        // activa y se cede una vez para que se pinte antes del trabajo.
-        BeginBusy();
+        if (_activePlaylist is null)
+        {
+            EpgStatusMessage = "EPG no disponible: no hay lista activa. Elige una lista en «Mis listas».";
+            EpgLastUpdated = "EPG no cargada.";
+            return Task.CompletedTask;
+        }
+
+        if (_epgRefreshing)
+        {
+            return Task.CompletedTask;
+        }
+
+        _epgRefreshing = true;
+        EpgStatusMessage = "Actualizando la EPG en segundo plano…";
+        Task task = RefreshEpgInBackgroundAsync(_activePlaylist);
+        _pendingEpgRefreshTask = task;
+        _ = SafeFireAndForget.RunAsync(task, _logger);
+        return Task.CompletedTask;
+    }
+
+    public async Task WhenEpgRefreshCompletedAsync()
+    {
+        Task pending;
+        do
+        {
+            pending = _pendingEpgRefreshTask;
+            await pending;
+        }
+        while (!ReferenceEquals(pending, _pendingEpgRefreshTask));
+    }
+
+    private async Task RefreshEpgInBackgroundAsync(SavedPlaylist active)
+    {
+        _notificationService.Notify(
+            NotificationLevel.Info,
+            $"Iniciando la actualización de la EPG de «{active.Name}»…");
         try
         {
-            await Task.Yield();
-            if (_activePlaylist is null)
-            {
-                EpgStatusMessage = "EPG no disponible: no hay lista activa. Elige una lista en «Mis listas».";
-                EpgLastUpdated = "EPG no cargada.";
-                return;
-            }
-
-            Result<EpgGuide> result = await _epgService.RefreshAsync(_activePlaylist, cancellationToken);
+            Result<EpgGuide> result = await _epgService.RefreshAsync(active, CancellationToken.None);
             if (result is { IsSuccess: true, Value: not null })
             {
                 EpgStatusMessage = "EPG actualizada.";
                 EpgLastUpdated = $"EPG actualizada: {result.Value.LoadedAt:dd/MM/yyyy HH:mm}.";
                 _epgAvailabilityWarningShown = false;
+                _notificationService.Notify(
+                    NotificationLevel.Success,
+                    $"Actualización de la EPG de «{active.Name}» finalizada con éxito.");
                 _logService.LogInfo("EPG", $"EPG actualizada: {result.Value.ProgrammesByChannel.Count} canales, {result.Value.ProgrammesByChannel.Values.Sum(programmes => programmes.Count)} programas.");
             }
             else
             {
                 EpgStatusMessage = result.DomainError?.Message ?? "No se pudo refrescar la guía.";
                 _epgAvailabilityWarningShown = result.DomainError?.Code is "epg.default_not_available" or "epg.not_configured";
-                DateTimeOffset? lastUpdated = await _epgService.GetLastUpdatedAsync(_activePlaylist, cancellationToken);
+                DateTimeOffset? lastUpdated = await _epgService.GetLastUpdatedAsync(active, CancellationToken.None);
                 EpgLastUpdated = lastUpdated is null ? "EPG no cargada." : $"EPG actualizada: {lastUpdated:dd/MM/yyyy HH:mm}.";
+                _notificationService.Notify(
+                    NotificationLevel.Error,
+                    $"No se pudo actualizar la EPG de «{active.Name}»: {EpgStatusMessage}");
                 _logService.LogWarning("EPG", $"No se pudo refrescar la EPG: {result.DomainError?.Message ?? "sin detalle"}.");
             }
 
@@ -368,50 +414,76 @@ public sealed partial class SettingsViewModel : ObservableObject
             // disponible) se reaplica a los canales ya cargados.
             _channelsViewModel?.ScheduleEpgRefresh();
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex)
         {
             EpgStatusMessage = "No se pudo refrescar la guía.";
+            _notificationService.Notify(
+                NotificationLevel.Error,
+                $"No se pudo actualizar la EPG de «{active.Name}».");
             LogRefreshEpgFailed(ex);
         }
         finally
         {
-            EndBusy();
+            _epgRefreshing = false;
         }
     }
 
-    // Fuerza la descarga de la lista activa aunque la caché esté vigente
-    // (pauta 53). El refresco en sí lo hace ChannelsViewModel; aquí solo
-    // se muestra el resultado y se actualiza el contador de canales.
+    // Fuerza la descarga de la lista activa aunque la caché esté
+    // vigente (pauta 53), sin bloquear la UI (pauta 73): va por
+    // debajo, sin spinner, y al terminar la pantalla se actualiza
+    // sola y queda apuntado en «Notificaciones». El refresco en sí lo
+    // hace ChannelsViewModel; aquí solo se muestra el resultado y se
+    // actualiza el contador de canales.
     [RelayCommand]
-    private async Task RefreshPlaylistAsync(CancellationToken cancellationToken)
+    private Task RefreshPlaylistAsync(CancellationToken cancellationToken)
     {
         if (_channelsViewModel is null)
         {
             PlaylistStatusMessage = "La lista no se pudo refrescar.";
-            return;
+            return Task.CompletedTask;
         }
 
-        // Refrescar la lista descarga y parsea: el spinner se activa y se
-        // cede una vez para que se pinte antes del trabajo.
-        BeginBusy();
+        if (_playlistRefreshing)
+        {
+            return Task.CompletedTask;
+        }
+
+        _playlistRefreshing = true;
+        PlaylistStatusMessage = "Actualizando la lista en segundo plano…";
+        Task task = RefreshPlaylistInBackgroundAsync(_channelsViewModel);
+        _pendingPlaylistRefreshTask = task;
+        _ = SafeFireAndForget.RunAsync(task, _logger);
+        return Task.CompletedTask;
+    }
+
+    public async Task WhenPlaylistRefreshCompletedAsync()
+    {
+        Task pending;
+        do
+        {
+            pending = _pendingPlaylistRefreshTask;
+            await pending;
+        }
+        while (!ReferenceEquals(pending, _pendingPlaylistRefreshTask));
+    }
+
+    private async Task RefreshPlaylistInBackgroundAsync(ChannelsViewModel channelsViewModel)
+    {
         try
         {
-            await Task.Yield();
-            await _channelsViewModel.RefreshPlaylistAsync(cancellationToken);
-            SavedPlaylist? active = await _playlistStore.GetActiveAsync(cancellationToken);
-            ChannelCount = await CountActiveChannelsAsync(active, cancellationToken);
-            PlaylistStatusMessage = string.IsNullOrWhiteSpace(_channelsViewModel.ErrorMessage)
-                ? "Lista actualizada."
-                : _channelsViewModel.ErrorMessage;
+            string? error = await channelsViewModel.RefreshPlaylistInBackgroundAsync();
+            SavedPlaylist? active = await _playlistStore.GetActiveAsync(CancellationToken.None);
+            ChannelCount = await CountActiveChannelsAsync(active, CancellationToken.None);
+            PlaylistStatusMessage = error ?? "Lista actualizada.";
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex)
         {
-            PlaylistStatusMessage = "The playlist could not be refreshed.";
+            PlaylistStatusMessage = "No se pudo refrescar la lista.";
             LogRefreshPlaylistFailed(ex);
         }
         finally
         {
-            EndBusy();
+            _playlistRefreshing = false;
         }
     }
 

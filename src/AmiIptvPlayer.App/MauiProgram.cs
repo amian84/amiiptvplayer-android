@@ -58,7 +58,8 @@ public static class MauiProgram
             sp.GetRequiredService<IEpgDiagnosticsStore>(),
             sp.GetRequiredService<ILogService>(),
             sp.GetRequiredService<ChannelsViewModel>(),
-            sp.GetRequiredService<IPlaylistCacheStore>()));
+            sp.GetRequiredService<IPlaylistCacheStore>(),
+            sp.GetRequiredService<INotificationService>()));
         builder.Services.AddSingleton<ChannelsViewModel>();
         builder.Services.AddSingleton<PlayerViewModel>();
         builder.Services.AddTransient<SeriesDetailViewModel>();
@@ -70,6 +71,7 @@ public static class MauiProgram
         builder.Services.AddTransient<AddPlaylistViewModel>();
         builder.Services.AddTransient<SettingsViewModel>();
         builder.Services.AddTransient<ThemesViewModel>();
+        builder.Services.AddTransient<NotificationsViewModel>();
         builder.Services.AddTransient<HomePage>();
         builder.Services.AddTransient<ChannelsPage>();
         builder.Services.AddTransient<FavouritesPage>();
@@ -84,6 +86,7 @@ public static class MauiProgram
         builder.Services.AddTransient<AddPlaylistPage>();
         builder.Services.AddTransient<SettingsPage>();
         builder.Services.AddTransient<ThemesPage>();
+        builder.Services.AddTransient<NotificationsPage>();
 
         MauiApp app = builder.Build();
         ValidateOptions();

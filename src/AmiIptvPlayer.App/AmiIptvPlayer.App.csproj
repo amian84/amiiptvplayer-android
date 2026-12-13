@@ -23,6 +23,7 @@
     <MauiImage Include="Resources\Images\series.svg" />
     <MauiImage Include="Resources\Images\guide.svg" />
     <MauiImage Include="Resources\Images\tv.svg" />
+    <MauiImage Include="Resources\Images\notifications.svg" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\AmiIptvPlayer.Application\AmiIptvPlayer.Application.csproj" />

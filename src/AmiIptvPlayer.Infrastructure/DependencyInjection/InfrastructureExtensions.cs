@@ -94,6 +94,13 @@ public static class InfrastructureExtensions
             new AppLogService(
                 LocalFilePath("app-debug.log"),
                 provider.GetRequiredService<TimeProvider>()));
+        // Registro de notificaciones internas (pauta 73): persistente
+        // en notifications.json, con límite de entradas; solo dentro
+        // de la app, nunca notificaciones de Android.
+        services.AddSingleton<INotificationService>(provider =>
+            new NotificationService(
+                new JsonFileStore<List<AppNotification>>(LocalFilePath("notifications.json")),
+                provider.GetRequiredService<TimeProvider>()));
         // EpgService resuelve la fuente efectiva de cada lista desde
         // su propia configuración (pauta 69).
         services.AddSingleton<IEpgService>(provider =>

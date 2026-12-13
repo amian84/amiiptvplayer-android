@@ -24,4 +24,8 @@ public sealed record SettingsViewModelDependencies(
     // recarga aún no terminó o falló), sin descargar nada (pauta 66).
     // Opcional: sin ella, ese conteo sale a 0 hasta que la recarga
     // termina y el contador se actualiza solo.
-    IPlaylistCacheStore? PlaylistCacheStore = null);
+    IPlaylistCacheStore? PlaylistCacheStore = null,
+    // Registro de notificaciones internas (pauta 73): opcional, sin él
+    // el refresco manual de la EPG no se apunta en la sección
+    // «Notificaciones».
+    INotificationService? NotificationService = null);

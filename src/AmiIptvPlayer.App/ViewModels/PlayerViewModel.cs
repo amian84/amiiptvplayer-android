@@ -1,5 +1,6 @@
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Models;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 
@@ -27,6 +28,7 @@ public sealed partial class PlayerViewModel : ObservableObject
     private readonly IPlaybackCoordinator _playbackCoordinator;
     private readonly ILogger<PlayerViewModel> _logger;
     private readonly ILogService _logService;
+    private readonly INotificationService _notificationService;
     private readonly TimeProvider _timeProvider;
 
     // Temporizador del borrado automático del error y secuencia del
@@ -35,13 +37,14 @@ public sealed partial class PlayerViewModel : ObservableObject
     private ITimer? _errorTimer;
     private int _errorSequence;
 
-    public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null, ILogService? logService = null)
+    public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null, ILogService? logService = null, INotificationService? notificationService = null)
     {
         ArgumentNullException.ThrowIfNull(playbackCoordinator);
         ArgumentNullException.ThrowIfNull(logger);
         _playbackCoordinator = playbackCoordinator;
         _logger = logger;
         _logService = logService ?? NullLogService.Instance;
+        _notificationService = notificationService ?? NullNotificationService.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _playbackCoordinator.PlaybackChanged += OnPlaybackChanged;
     }
@@ -155,6 +158,14 @@ public sealed partial class PlayerViewModel : ObservableObject
     {
         IsBusy = false;
         SetError(PlaybackErrorMessage);
+        // El error también queda en «Notificaciones» (pauta 73), con el
+        // canal si se conoce y sin el detalle técnico ni la URL.
+        string? title = CurrentChannel?.Title;
+        _notificationService.Notify(
+            NotificationLevel.Error,
+            title is null
+                ? "No se pudo reproducir el canal."
+                : $"No se pudo reproducir el canal «{title}».");
         LogPlaybackFailed(errorDetail ?? "Unknown playback failure.");
         // El detalle técnico lo escribe el servicio de logs: las URLs
         // que pueda traer se redactan allí antes de escribir.
