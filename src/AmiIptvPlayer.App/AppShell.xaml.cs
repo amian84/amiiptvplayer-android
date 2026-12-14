@@ -10,6 +10,7 @@ namespace AmiIptvPlayer.App;
 public sealed partial class AppShell : Shell
 {
     private INotificationService? _notificationService;
+    private bool _exitPromptShown;
 
     public AppShell()
     {
@@ -53,6 +54,59 @@ public sealed partial class AppShell : Shell
         _ = SafeFireAndForget.RunAsync(
             _notificationService.LoadAsync(CancellationToken.None),
             logger);
+    }
+
+    // Botón atrás de Android (pauta de David, 2026-12-14): desde
+    // cualquier sección vuelve a Inicio en vez de cerrar la app, y
+    // desde Inicio pide confirmación antes de salir. Las páginas
+    // apiladas (fichas, reproductor…) y el menú abierto conservan el
+    // comportamiento por defecto de Shell.
+    protected override bool OnBackButtonPressed()
+    {
+        BackNavigationAction action = BackNavigationPolicy.Decide(
+            CurrentState?.Location?.OriginalString,
+            Navigation?.NavigationStack?.Count ?? 1,
+            FlyoutIsPresented);
+        switch (action)
+        {
+            case BackNavigationAction.GoHome:
+                _ = SafeFireAndForget.RunAsync(
+                    GoToAsync(BackNavigationPolicy.HomeRoute),
+                    NullLogger<AppShell>.Instance);
+                return true;
+            case BackNavigationAction.ConfirmExit:
+                if (!_exitPromptShown)
+                {
+                    _exitPromptShown = true;
+                    _ = SafeFireAndForget.RunAsync(
+                        ConfirmExitAsync(),
+                        NullLogger<AppShell>.Instance);
+                }
+
+                return true;
+            default:
+                return base.OnBackButtonPressed();
+        }
+    }
+
+    private async Task ConfirmExitAsync()
+    {
+        try
+        {
+            bool exit = await DisplayAlertAsync(
+                "Salir",
+                "¿Quieres salir de AmiIptvPlayer?",
+                "Salir",
+                "Cancelar");
+            if (exit)
+            {
+                Microsoft.Maui.Controls.Application.Current?.Quit();
+            }
+        }
+        finally
+        {
+            _exitPromptShown = false;
+        }
     }
 
     private void OnNotificationsChanged(object? sender, EventArgs e) =>

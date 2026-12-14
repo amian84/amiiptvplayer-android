@@ -27,6 +27,7 @@
     <Compile Include="..\..\src\AmiIptvPlayer.App\Services\IPlaybackCoordinator.cs" Link="Linked\Services\IPlaybackCoordinator.cs" />
     <Compile Include="..\..\src\AmiIptvPlayer.App\Services\PlaybackCoordinator.cs" Link="Linked\Services\PlaybackCoordinator.cs" />
     <Compile Include="..\..\src\AmiIptvPlayer.App\Services\PlaybackTarget.cs" Link="Linked\Services\PlaybackTarget.cs" />
+    <Compile Include="..\..\src\AmiIptvPlayer.App\Services\BackNavigationPolicy.cs" Link="Linked\Services\BackNavigationPolicy.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="AmiIptvParser" />

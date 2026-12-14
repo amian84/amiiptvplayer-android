@@ -41,7 +41,15 @@ public sealed class ExoPlayerView : View
         nameof(IsPlaying),
         typeof(bool),
         typeof(ExoPlayerView),
-        true);
+        true,
+        propertyChanged: OnIsPlayingChanged);
+
+    // Vistas reproduciendo ahora mismo (pauta de David, 2026-12-14):
+    // mientras alguna reproduzca, la pantalla no se bloquea sola; en
+    // pausa o parado vuelve el bloqueo automático. Hay dos vistas
+    // (Inicio y pantalla completa) y la inactiva liga IsPlaying a
+    // false, así que manda el conjunto, no la última que cambie.
+    private static readonly HashSet<ExoPlayerView> PlayingViews = [];
 
     public static readonly BindableProperty AspectProperty = BindableProperty.Create(
         nameof(Aspect),
@@ -93,17 +101,65 @@ public sealed class ExoPlayerView : View
     // nunca discrepen.
     public event EventHandler<ExoPlayerPlayWhenReadyChangedEventArgs>? PlayWhenReadyChanged;
 
-    public void Play() => (Handler as IExoPlayerViewHandler)?.Play();
+    public void Play()
+    {
+        SetKeepScreenOn(true);
+        (Handler as IExoPlayerViewHandler)?.Play();
+    }
 
-    public void Pause() => (Handler as IExoPlayerViewHandler)?.Pause();
+    public void Pause()
+    {
+        SetKeepScreenOn(false);
+        (Handler as IExoPlayerViewHandler)?.Pause();
+    }
 
-    public void Stop() => (Handler as IExoPlayerViewHandler)?.Stop();
+    public void Stop()
+    {
+        SetKeepScreenOn(false);
+        (Handler as IExoPlayerViewHandler)?.Stop();
+    }
+
+    protected override void OnHandlerChanged()
+    {
+        base.OnHandlerChanged();
+        if (Handler is null)
+        {
+            SetKeepScreenOn(false);
+        }
+    }
+
+    private static void OnIsPlayingChanged(BindableObject bindable, object oldValue, object newValue)
+    {
+        if (bindable is ExoPlayerView view)
+        {
+            view.SetKeepScreenOn(newValue is true && view.Source is not null);
+        }
+    }
+
+    private void SetKeepScreenOn(bool playing)
+    {
+        if (playing)
+        {
+            PlayingViews.Add(this);
+        }
+        else
+        {
+            PlayingViews.Remove(this);
+        }
+
+        DeviceDisplay.Current.KeepScreenOn = PlayingViews.Count > 0;
+    }
 
     internal void RaiseMediaOpened() => MediaOpened?.Invoke(this, EventArgs.Empty);
 
     internal void RaiseMediaFailed(string? errorMessage) =>
         MediaFailed?.Invoke(this, new ExoPlayerMediaFailedEventArgs(errorMessage));
 
-    internal void RaisePlayWhenReadyChanged(bool playWhenReady) =>
+    internal void RaisePlayWhenReadyChanged(bool playWhenReady)
+    {
+        // Pausar desde los controles nativos también libera la
+        // pantalla; reanudar la vuelve a mantener encendida.
+        SetKeepScreenOn(playWhenReady && Source is not null);
         PlayWhenReadyChanged?.Invoke(this, new ExoPlayerPlayWhenReadyChangedEventArgs(playWhenReady));
+    }
 }
