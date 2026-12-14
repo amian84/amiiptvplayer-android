@@ -1,0 +1,76 @@
+name: Android APK
+
+# Cada commit en main genera el APK con versión
+# X.X.X-build{hash corto del commit} (pauta de David, 2026-12-14).
+# Esa versión es el ApplicationDisplayVersion del APK, así que la app
+# la muestra tal cual en el menú, el arranque y Ajustes
+# (AppInfo.VersionString). El versionCode es el número de ejecución,
+# siempre creciente, para poder instalar encima del APK anterior.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compute version
+        id: version
+        shell: bash
+        run: |
+          base="$(grep -oPm1 '(?<=<ApplicationDisplayVersion>)[^<]+' src/AmiIptvPlayer.App/AmiIptvPlayer.App.csproj)"
+          version="${base}-build${GITHUB_SHA::7}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Versión del APK: ${version} (versionCode ${{ github.run_number }})"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install MAUI Android workload
+        run: dotnet workload install maui-android
+
+      - name: Run tests
+        run: dotnet test tests/AmiIptvPlayer.UnitTests/AmiIptvPlayer.UnitTests.csproj -c Release
+
+      - name: Publish APK
+        run: >
+          dotnet publish src/AmiIptvPlayer.App/AmiIptvPlayer.App.csproj
+          -c Release
+          -f net10.0-android
+          -p:AndroidPackageFormat=apk
+          -p:ApplicationDisplayVersion=${{ steps.version.outputs.version }}
+          -p:InformationalVersion=${{ steps.version.outputs.version }}
+          -p:ApplicationVersion=${{ github.run_number }}
+
+      - name: Rename APK with version
+        shell: bash
+        run: |
+          apk="$(find src/AmiIptvPlayer.App/bin/Release/net10.0-android -name '*-Signed.apk' | head -n 1)"
+          test -n "$apk"
+          cp "$apk" "AmiIptvPlayer-${{ steps.version.outputs.version }}.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AmiIptvPlayer-${{ steps.version.outputs.version }}
+          path: AmiIptvPlayer-${{ steps.version.outputs.version }}.apk
+          if-no-files-found: error
