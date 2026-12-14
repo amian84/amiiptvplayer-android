@@ -5,6 +5,74 @@
              xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
              x:Class="AmiIptvPlayer.App.Views.MoviesPage"
              x:DataType="viewmodels:ChannelsViewModel"
-             Title="Películas">
-  <controls:ChannelListView />
+             Title="Cine">
+  <ContentPage.Resources>
+    <controls:CachedImageSourceConverter x:Key="CachedPosterImageSource" />
+  </ContentPage.Resources>
+  <Grid>
+    <ScrollView Padding="12">
+      <VerticalStackLayout Spacing="12">
+      <CollectionView x:Name="SectionsView" ItemsSource="{Binding MovieSections}">
+        <CollectionView.ItemTemplate>
+          <DataTemplate x:DataType="viewmodels:ContentSection">
+            <VerticalStackLayout Spacing="6" Padding="0,0,0,12">
+              <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                <Label Grid.Column="0" Text="{Binding Title}" FontAttributes="Bold" FontSize="18" />
+              </Grid>
+              <CollectionView ItemsSource="{Binding Items}" HeightRequest="210">
+                <CollectionView.ItemsLayout>
+                  <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+                </CollectionView.ItemsLayout>
+                <CollectionView.ItemTemplate>
+                  <DataTemplate x:DataType="viewmodels:ChannelItemViewModel">
+                    <VerticalStackLayout WidthRequest="120" Spacing="4">
+                      <VerticalStackLayout.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding ShowInfoCommand}"
+                                              CommandParameter="{Binding .}" />
+                      </VerticalStackLayout.GestureRecognizers>
+                      <!-- Póster (pauta 44b): el fondo es el color de
+                           tarjeta, no negro, así que mientras la carátula
+                           carga (o si no hay) no sale un rectángulo negro.
+                           La imagen va con caché en disco (converter) para
+                           no descargarse en cada navegación. -->
+                      <Border BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 8,8,8,8" HeightRequest="170">
+                        <Image Source="{Binding LogoUrl, Converter={StaticResource CachedPosterImageSource}}" Aspect="AspectFill" />
+                      </Border>
+                      <Label Text="{Binding Title}" FontSize="12" LineBreakMode="TailTruncation" MaxLines="2" />
+                    </VerticalStackLayout>
+                  </DataTemplate>
+                </CollectionView.ItemTemplate>
+              </CollectionView>
+            </VerticalStackLayout>
+          </DataTemplate>
+        </CollectionView.ItemTemplate>
+      </CollectionView>
+      <Label Text="Sin películas en esta lista. Las carátulas y los nombres son los que trae la lista M3U; sin TMDB no hay valoraciones ni géneros."
+             IsVisible="{Binding HasNoMovieSections}"
+             TextColor="{DynamicResource SecondaryTextColor}"
+             FontSize="12" />
+      <Button Text="Ver todo"
+              Command="{Binding GoToMoviesAllCommand}"
+              HorizontalOptions="Fill" />
+      <Label Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
+      </VerticalStackLayout>
+    </ScrollView>
+    <!-- Overlay de carga (pauta 38): último hijo del layout raíz, por
+         encima de todo el contenido, con fondo semitransparente que
+         cubre la página mientras IsBusy. Antes el spinner iba en flujo
+         dentro del ScrollView (primera fila): se desplazaba con el
+         contenido y quedaba tapado al cargar las secciones. -->
+    <Grid BackgroundColor="#80000000"
+          IsVisible="{Binding IsBusy}">
+      <VerticalStackLayout Spacing="8"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center">
+        <ActivityIndicator IsRunning="{Binding IsBusy}"
+                           Color="{DynamicResource AccentColor}" />
+        <Label Text="Cargando películas…"
+               HorizontalOptions="Center"
+               TextColor="White" />
+      </VerticalStackLayout>
+    </Grid>
+  </Grid>
 </ContentPage>

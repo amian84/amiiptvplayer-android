@@ -24,7 +24,16 @@ public static partial class SafeFireAndForget
         catch (Exception ex)
         {
             LogTaskFailed(logger, ex);
-            onError?.Invoke(ex);
+            try
+            {
+                onError?.Invoke(ex);
+            }
+            catch (Exception onErrorException)
+            {
+                // Ni el callback de error puede hacer fallar la tarea:
+                // el contrato es que RunAsync nunca falla.
+                LogTaskFailed(logger, onErrorException);
+            }
         }
     }
 

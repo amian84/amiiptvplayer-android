@@ -1,14 +1,18 @@
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.App.Views;
+using AmiIptvPlayer.App.Views.Controls;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Domain.Results;
 using AmiIptvPlayer.Infrastructure.DependencyInjection;
-using CommunityToolkit.Maui;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+
+#if ANDROID
+using AmiIptvPlayer.App.Platforms.Android.Handlers;
+#endif
 
 namespace AmiIptvPlayer.App;
 
@@ -19,15 +23,29 @@ public static class MauiProgram
         MauiAppBuilder builder = MauiApp.CreateBuilder();
         builder
             .UseMauiApp<App>()
-            .UseMauiCommunityToolkitMediaElement(true);
+#if ANDROID
+            // Reproductor propio (pauta 50): ExoPlayer con la extensión
+            // FFmpeg, en vez del MediaElement del toolkit, que no deja
+            // inyectar renderers. Sin el toolkit tampoco hay servicio en
+            // primer plano de Android, así que nunca aparece la
+            // notificación «Ami IPTV se está ejecutando» (decisión de
+            // David, pauta 21: eliminada del todo).
+            .ConfigureMauiHandlers(handlers =>
+            {
+                handlers.AddHandler<ExoPlayerView, ExoPlayerViewHandler>();
+            })
+#endif
+            ;
 
         builder.Services.AddApplication();
+        // Antes que Infrastructure: EpgService depende del ajuste de
+        // fuente EPG (pauta 60) que vive en IAppSettingsStore.
+        builder.Services.AddSingleton<IAppSettingsStore, PreferenceAppSettingsStore>();
         builder.Services.AddInfrastructure();
         builder.Services.AddSingleton<IThemeApplier, MauiThemeApplier>();
-        builder.Services.AddSingleton<IAppSettingsStore, PreferenceAppSettingsStore>();
+        builder.Services.AddSingleton<IChannelVariantPicker, ShellChannelVariantPicker>();
+        builder.Services.AddSingleton<IPlaybackCoordinator, PlaybackCoordinator>();
         builder.Services.AddSingleton<ChannelsViewModelDependencies>();
-        // AppVersion is a plain string, so the record needs a factory:
-        // the container cannot resolve it on its own.
         builder.Services.AddSingleton(sp => new SettingsViewModelDependencies(
             sp.GetRequiredService<PlaylistService>(),
             sp.GetRequiredService<IPlaylistStore>(),
@@ -35,19 +53,40 @@ public static class MauiProgram
             sp.GetRequiredService<IHistoryStore>(),
             sp.GetRequiredService<IAppSettingsStore>(),
             sp.GetRequiredService<ILogger<SettingsViewModel>>(),
-            AppInfo.VersionString));
+            AppInfo.VersionString,
+            sp.GetRequiredService<IEpgService>(),
+            sp.GetRequiredService<IEpgDiagnosticsStore>(),
+            sp.GetRequiredService<ILogService>(),
+            sp.GetRequiredService<ChannelsViewModel>(),
+            sp.GetRequiredService<IPlaylistCacheStore>(),
+            sp.GetRequiredService<INotificationService>()));
         builder.Services.AddSingleton<ChannelsViewModel>();
         builder.Services.AddSingleton<PlayerViewModel>();
+        builder.Services.AddTransient<SeriesDetailViewModel>();
+        builder.Services.AddTransient<MovieDetailViewModel>();
+        builder.Services.AddTransient<EpisodeDetailViewModel>();
+        builder.Services.AddTransient<SeriesListViewModel>();
+        builder.Services.AddTransient<MoviesAllViewModel>();
+        builder.Services.AddTransient<GuideViewModel>();
         builder.Services.AddTransient<AddPlaylistViewModel>();
         builder.Services.AddTransient<SettingsViewModel>();
         builder.Services.AddTransient<ThemesViewModel>();
+        builder.Services.AddTransient<NotificationsViewModel>();
+        builder.Services.AddTransient<HomePage>();
         builder.Services.AddTransient<ChannelsPage>();
         builder.Services.AddTransient<FavouritesPage>();
         builder.Services.AddTransient<MoviesPage>();
+        builder.Services.AddTransient<MoviesAllPage>();
+        builder.Services.AddTransient<SeriesPage>();
+        builder.Services.AddTransient<SeriesDetailPage>();
+        builder.Services.AddTransient<MovieDetailPage>();
+        builder.Services.AddTransient<EpisodeDetailPage>();
+        builder.Services.AddTransient<GuidePage>();
         builder.Services.AddTransient<PlayerPage>();
         builder.Services.AddTransient<AddPlaylistPage>();
         builder.Services.AddTransient<SettingsPage>();
         builder.Services.AddTransient<ThemesPage>();
+        builder.Services.AddTransient<NotificationsPage>();
 
         MauiApp app = builder.Build();
         ValidateOptions();

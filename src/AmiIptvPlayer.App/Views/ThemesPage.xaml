@@ -6,6 +6,7 @@
              x:Class="AmiIptvPlayer.App.Views.ThemesPage"
              x:DataType="viewmodels:ThemesViewModel"
              Title="Temas">
+  <Grid>
   <ScrollView>
     <VerticalStackLayout Padding="16" Spacing="14">
       <Label Text="Temas" FontSize="22" FontAttributes="Bold" />
@@ -34,7 +35,7 @@
         </CollectionView.ItemTemplate>
       </CollectionView>
       <Label Text="Color personalizado" FontAttributes="Bold" />
-      <Entry Placeholder="#14B8A6"
+      <Entry Placeholder="#0F766E"
              Text="{Binding CustomHex}" />
       <HorizontalStackLayout Spacing="8">
         <Button Text="Aplicar color" Command="{Binding ApplyCustomCommand}" />
@@ -59,4 +60,14 @@
       <Label Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
     </VerticalStackLayout>
   </ScrollView>
+    <!-- Overlay de carga: último hijo, por encima de todo. -->
+    <Grid BackgroundColor="#80000000"
+          InputTransparent="False"
+          IsVisible="{Binding IsBusy}">
+      <VerticalStackLayout Spacing="8" HorizontalOptions="Center" VerticalOptions="Center">
+        <ActivityIndicator IsRunning="{Binding IsBusy}" Color="{DynamicResource AccentColor}" />
+        <Label Text="Cargando temas…" HorizontalOptions="Center" TextColor="White" />
+      </VerticalStackLayout>
+    </Grid>
+  </Grid>
 </ContentPage>

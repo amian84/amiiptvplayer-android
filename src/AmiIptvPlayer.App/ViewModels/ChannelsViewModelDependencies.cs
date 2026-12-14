@@ -1,3 +1,4 @@
+using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
 using Microsoft.Extensions.Logging;
@@ -11,4 +12,18 @@ public sealed record ChannelsViewModelDependencies(
     IHistoryStore HistoryStore,
     PlayerViewModel PlayerViewModel,
     IAppSettingsStore AppSettingsStore,
-    ILogger<ChannelsViewModel> Logger);
+    ILogger<ChannelsViewModel> Logger,
+    IEpgService EpgService,
+    IEpgMatchStore EpgMatchStore,
+    TimeProvider TimeProvider,
+    IEpgDiagnosticsStore EpgDiagnosticsStore,
+    IChannelVariantPicker VariantPicker,
+    IPlaybackCoordinator PlaybackCoordinator,
+    ILogService LogService,
+    // Caché local de la lista (pauta 53): opcional, sin ella siempre se
+    // descarga la lista, como antes.
+    IPlaylistCacheStore? PlaylistCacheStore = null,
+    // Registro de notificaciones internas (pauta 73): opcional, sin él
+    // los eventos de lista/EPG no se apuntan en la sección
+    // «Notificaciones».
+    INotificationService? NotificationService = null);

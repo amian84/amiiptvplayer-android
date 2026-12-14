@@ -22,9 +22,10 @@ public sealed partial class ThemesPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        _viewModel.IsBusy = true;
         _ = SafeFireAndForget.RunAsync(
             _viewModel.LoadCommand.ExecuteAsync(null),
             _logger,
-            _ => _viewModel.ErrorMessage = "The theme could not be loaded.");
+            _ => _viewModel.ErrorMessage = "No se pudo cargar el tema.");
     }
 }

@@ -5,13 +5,9 @@ namespace AmiIptvPlayer.Application.Options;
 
 public sealed class PlaylistOptions
 {
-    public const string SectionName = "Playlist";
-
     public string DefaultUserAgent { get; init; } = "AmiIptvPlayer/1.0 (Android)";
 
     public int DefaultTimeoutSeconds { get; init; } = 30;
-
-    public bool RefreshOnStart { get; init; } = true;
 
     public static PlaylistOptions Default { get; } = new();
 

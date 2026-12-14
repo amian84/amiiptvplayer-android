@@ -35,6 +35,9 @@ public sealed partial class ThemesViewModel : ObservableObject
     private bool _isDark = true;
 
     [ObservableProperty]
+    private bool _isBusy;
+
+    [ObservableProperty]
     private string? _errorMessage;
 
     [ObservableProperty]
@@ -46,12 +49,13 @@ public sealed partial class ThemesViewModel : ObservableObject
     [RelayCommand]
     private async Task LoadAsync(CancellationToken cancellationToken)
     {
+        IsBusy = true;
         try
         {
             Result<ThemeChoice> result = await _themeService.GetCurrentAsync(cancellationToken);
             if (result.IsFailure || result.Value is null)
             {
-                ErrorMessage = result.DomainError?.Message ?? "The theme could not be loaded.";
+                ErrorMessage = "No se pudo cargar el tema.";
                 return;
             }
 
@@ -64,8 +68,12 @@ public sealed partial class ThemesViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The theme could not be loaded.";
+            ErrorMessage = "No se pudo cargar el tema.";
             LogLoadFailed(ex);
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 
@@ -92,7 +100,7 @@ public sealed partial class ThemesViewModel : ObservableObject
         _ = SafeFireAndForget.RunAsync(
             SelectPresetAsync(value, CancellationToken.None),
             _logger,
-            _ => ErrorMessage = "The theme could not be applied.");
+            _ => ErrorMessage = "No se pudo aplicar el tema.");
     }
 
     [RelayCommand]
@@ -105,12 +113,13 @@ public sealed partial class ThemesViewModel : ObservableObject
     [RelayCommand]
     private async Task ResetAsync(CancellationToken cancellationToken)
     {
+        IsBusy = true;
         try
         {
             Result<ThemeChoice> result = await _themeService.ResetAsync(cancellationToken);
             if (result.IsFailure || result.Value is null)
             {
-                ErrorMessage = result.DomainError?.Message ?? "The theme could not be reset.";
+                ErrorMessage = "No se pudo restablecer el tema.";
                 return;
             }
 
@@ -124,19 +133,26 @@ public sealed partial class ThemesViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The theme could not be reset.";
+            ErrorMessage = "No se pudo restablecer el tema.";
             LogResetFailed(ex);
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 
     private async Task ApplyAsync(ThemeChoice choice, CancellationToken cancellationToken)
     {
+        IsBusy = true;
         try
         {
             Result<ThemeChoice> result = await _themeService.ApplyAsync(choice, cancellationToken);
             if (result.IsFailure || result.Value is null)
             {
-                ErrorMessage = result.DomainError?.Message ?? "The theme could not be applied.";
+                // El mensaje del DomainError va en inglés; la UI va en
+                // español, así que se muestra el texto propio.
+                ErrorMessage = "No se pudo aplicar el tema. Revisa el color: debe ser un código hex #RRGGBB.";
                 return;
             }
 
@@ -145,8 +161,12 @@ public sealed partial class ThemesViewModel : ObservableObject
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The theme could not be applied.";
+            ErrorMessage = "No se pudo aplicar el tema.";
             LogApplyFailed(ex);
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 

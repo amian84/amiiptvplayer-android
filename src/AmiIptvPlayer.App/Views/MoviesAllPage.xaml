@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:AmiIptvPlayer.App.Views.Controls"
+             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
+             x:Class="AmiIptvPlayer.App.Views.MoviesAllPage"
+             x:DataType="viewmodels:MoviesAllViewModel"
+             Title="Todas las películas">
+  <ContentPage.Resources>
+    <controls:CachedImageSourceConverter x:Key="CachedPosterImageSource" />
+  </ContentPage.Resources>
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Padding="12" RowSpacing="8">
+    <CollectionView Grid.Row="0"
+                    ItemsSource="{Binding MovieGroupNames}"
+                    SelectedItem="{Binding SelectedMovieGroupName}"
+                    SelectionMode="Single"
+                    HeightRequest="44">
+      <CollectionView.ItemsLayout>
+        <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+      </CollectionView.ItemsLayout>
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="x:String">
+          <Border WidthRequest="110"
+                  Padding="10,6"
+                  BackgroundColor="{DynamicResource CardBackgroundColor}"
+                  StrokeShape="RoundRectangle 20,20,20,20">
+            <VisualStateManager.VisualStateGroups>
+              <VisualStateGroup x:Name="CommonStates">
+                <VisualState x:Name="Normal" />
+                <VisualState x:Name="Selected">
+                  <VisualState.Setters>
+                    <Setter Property="BackgroundColor" Value="{DynamicResource AccentColor}" />
+                  </VisualState.Setters>
+                </VisualState>
+              </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+            <Label Text="{Binding .}"
+                   HorizontalOptions="Center"
+                   VerticalOptions="Center"
+                   LineBreakMode="TailTruncation"
+                   MaxLines="1" />
+          </Border>
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
+    <SearchBar Grid.Row="1"
+               Placeholder="Buscar películas…"
+               Text="{Binding SearchText}" />
+    <CollectionView Grid.Row="2"
+                    ItemsSource="{Binding VisibleMovies}"
+                    SelectedItem="{Binding SelectedMovie}"
+                    SelectionMode="Single"
+                    RemainingItemsThreshold="5"
+                    RemainingItemsThresholdReachedCommand="{Binding LoadMoreMoviesCommand}">
+      <CollectionView.EmptyView>
+        <Label Text="Sin películas en esta lista."
+               HorizontalOptions="Center"
+               VerticalOptions="Center" />
+      </CollectionView.EmptyView>
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="viewmodels:ChannelItemViewModel">
+          <Border Padding="10"
+                  Margin="0,0,0,8"
+                  BackgroundColor="{DynamicResource CardBackgroundColor}"
+                  StrokeShape="RoundRectangle 12,12,12,12">
+            <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="10">
+              <!-- Póster (pauta 44b): fondo del color de tarjeta, no negro,
+                   para que no salga un rectángulo negro mientras la
+                   carátula carga (o si no hay); imagen con caché en disco. -->
+              <Border Grid.Column="0"
+                      BackgroundColor="{DynamicResource CardBackgroundColor}"
+                      StrokeShape="RoundRectangle 8,8,8,8"
+                      HeightRequest="96"
+                      WidthRequest="64">
+                <Image Source="{Binding LogoUrl, Converter={StaticResource CachedPosterImageSource}}" Aspect="AspectFill" />
+              </Border>
+              <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                <Label Text="{Binding Title}"
+                       FontAttributes="Bold"
+                       LineBreakMode="TailTruncation"
+                       MaxLines="2" />
+                <Label Text="{Binding Group}"
+                       TextColor="{DynamicResource SecondaryTextColor}"
+                       FontSize="12" />
+              </VerticalStackLayout>
+              <Label Grid.Column="2"
+                     Text="›"
+                     FontSize="24"
+                     TextColor="{DynamicResource SecondaryTextColor}"
+                     VerticalOptions="Center" />
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
+    <Label Grid.Row="3"
+           Text="Sin películas en esta lista. Las carátulas y los nombres son los que trae la lista M3U; sin TMDB no hay valoraciones ni géneros."
+           IsVisible="{Binding HasNoMovies}"
+           TextColor="{DynamicResource SecondaryTextColor}"
+           FontSize="12" />
+    <Label Grid.Row="4" Text="{Binding ErrorMessage}" TextColor="{DynamicResource LiveBadgeColor}" />
+    <!-- Overlay de carga (pauta 38): último hijo del layout raíz, por
+         encima de todo el contenido, con fondo semitransparente que
+         cubre la página mientras IsBusy. Antes el spinner iba en flujo
+         (fila propia entre la búsqueda y la lista): empujaba el contenido
+         y quedaba tapado al cargar. -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="5"
+          BackgroundColor="#80000000"
+          IsVisible="{Binding IsBusy}">
+      <VerticalStackLayout Spacing="8"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center">
+        <ActivityIndicator IsRunning="{Binding IsBusy}"
+                           Color="{DynamicResource AccentColor}" />
+        <Label Text="Cargando películas…"
+               HorizontalOptions="Center"
+               TextColor="White" />
+      </VerticalStackLayout>
+    </Grid>
+  </Grid>
+</ContentPage>

@@ -1,0 +1,11 @@
+<metadata>
+  <!-- El AAR solo tiene que empaquetarse en el APK: DefaultRenderersFactory
+       carga los renderers FFmpeg por reflexión (Class.forName) y el código
+       C# nunca llama a estas clases. Se quita todo el paquete de la
+       generación de bindings porque el generador no puede compilarlo:
+       FfmpegAudioDecoder no es público en Java, así que FfmpegAudioRenderer
+       queda sin implementar los miembros abstractos de DecoderAudioRenderer
+       (CS0534/CS0234/CS0114). Quitar los nodos solo afecta al código C#
+       generado; las clases Java y las .so del AAR siguen empaquetándose. -->
+  <remove-node path="/api/package[@name='androidx.media3.decoder.ffmpeg']" />
+</metadata>

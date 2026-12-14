@@ -1,31 +1,70 @@
-using System.Collections.ObjectModel;
 using AmiIptvPlayer.App.Services;
-using CommunityToolkit.Maui.Views;
+using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Models;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 
 namespace AmiIptvPlayer.App.ViewModels;
 
+// Reproductor a pantalla completa: reproduce un único canal, sin lista de
+// canales (esa vista no existe: al tocar un canal se abre directamente aquí).
+// La reproducción se coordina con el reproductor en línea de Inicio a través
+// de IPlaybackCoordinator: solo uno de los dos suena a la vez.
 public sealed partial class PlayerViewModel : ObservableObject
 {
+    // Mensaje único de error de reproducción (pauta 37): en español, el
+    // mismo en el reproductor a pantalla completa, en línea (Inicio) y
+    // en la Guía, para que el usuario no vea nunca el texto en inglés
+    // «The channel could not be played.». El detalle técnico queda en
+    // los logs, no en la UI.
+    public const string PlaybackErrorMessage = "No se pudo reproducir este canal. El dispositivo no puede decodificar el stream o la señal no está disponible.";
+
+    // Tiempo que el mensaje de error permanece en pantalla antes de
+    // limpiarse solo (pauta 37): un fallo transitorio no debe quedarse
+    // fijo para siempre. Con TimeProvider inyectado el temporizador es
+    // testeable sin esperar en tiempo real.
+    private static readonly TimeSpan ErrorDisplayDuration = TimeSpan.FromSeconds(8);
+
+    private readonly IPlaybackCoordinator _playbackCoordinator;
     private readonly ILogger<PlayerViewModel> _logger;
+    private readonly ILogService _logService;
+    private readonly INotificationService _notificationService;
+    private readonly TimeProvider _timeProvider;
 
-    public PlayerViewModel(ILogger<PlayerViewModel> logger)
+    // Temporizador del borrado automático del error y secuencia del
+    // error que lo armó: si llega otro error mientras tanto, el
+    // temporizador viejo no debe borrar el nuevo. El callback corre en
+    // un hilo del pool y SetError/ClearError en el de UI, así que los
+    // tres comparten lock: sin él, un error nuevo podía entrar entre la
+    // comprobación de secuencia del callback viejo y su borrado, y el
+    // callback disponía el temporizador nuevo y limpiaba el error nuevo.
+    private readonly object _errorTimerLock = new();
+    private ITimer? _errorTimer;
+    private int _errorSequence;
+
+    // Salida explícita del reproductor (pauta 76): tras darle atrás
+    // la página no debe reanudar sola si vuelve a aparecer (p. ej. al
+    // entrar en Cine quedaba un reproductor parado en negro que se
+    // reabría). Solo un play nuevo levanta la supresión.
+    private bool _resumeSuppressed;
+
+    public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null, ILogService? logService = null, INotificationService? notificationService = null)
     {
+        ArgumentNullException.ThrowIfNull(playbackCoordinator);
         ArgumentNullException.ThrowIfNull(logger);
+        _playbackCoordinator = playbackCoordinator;
         _logger = logger;
+        _logService = logService ?? NullLogService.Instance;
+        _notificationService = notificationService ?? NullNotificationService.Instance;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _playbackCoordinator.PlaybackChanged += OnPlaybackChanged;
     }
-
-    public ObservableCollection<ChannelItemViewModel> Playlist { get; } = [];
 
     [ObservableProperty]
     private ChannelItemViewModel? _currentChannel;
 
     [ObservableProperty]
-    private ChannelItemViewModel? _selectedChannel;
-
-    [ObservableProperty]
-    private MediaSource? _currentSource;
+    private string? _currentSource;
 
     [ObservableProperty]
     private string? _nowPlaying;
@@ -33,50 +72,297 @@ public sealed partial class PlayerViewModel : ObservableObject
     [ObservableProperty]
     private string? _errorMessage;
 
-    public Task PlayChannelAsync(
-        ChannelItemViewModel channel,
-        IReadOnlyList<ChannelItemViewModel> playlist,
-        CancellationToken cancellationToken)
+    [ObservableProperty]
+    private bool _hasError;
+
+    // Carga del stream en curso: se activa al asignar una fuente nueva y
+    // se apaga cuando el ExoPlayerView abre el stream (MediaOpened) o
+    // falla (MediaFailed). Sin él, abrir el reproductor dejaba la UI
+    // quieta mientras ExoPlayer almacenaba en búfer (pauta 31).
+    [ObservableProperty]
+    private bool _isBusy;
+
+    // El reproductor a pantalla completa debe estar sonando según el
+    // coordinador (pauta 55): se liga al IsPlaying del ExoPlayerView,
+    // así una pausa del coordinador pausa el reproductor nativo de
+    // verdad y una reanudación lo reproduce. False en pausa y cuando
+    // el activo es el reproductor en línea de Inicio.
+    [ObservableProperty]
+    private bool _fullscreenIsPlaying;
+
+    // Rutas Shell de las secciones de origen, por nombre de página y
+    // nunca por tipo: los ViewModels se compilan enlazados en el
+    // proyecto de tests, sin el ensamblado de las vistas (igual que
+    // SeriesDetailRoute en ChannelsViewModel).
+    public static string? RouteForOriginPage(string pageTypeName) => pageTypeName switch
+    {
+        "HomePage" => "//HomePage",
+        "ChannelsPage" => "//ChannelsPage",
+        "FavouritesPage" => "//FavouritesPage",
+        "MoviesPage" => "//MoviesPage",
+        "SeriesPage" => "//SeriesPage",
+        "GuidePage" => "//GuidePage",
+        "SettingsPage" => "//SettingsPage",
+        "NotificationsPage" => "//NotificationsPage",
+        // Páginas empujadas sobre una sección (ficha de película o
+        // episodio, «Ver todo», detalle de serie): la salida es un
+        // Pop a donde estaba el usuario, no la ruta absoluta de una
+        // sección. Pauta 76: sin esto, atrás desde una película iba
+        // a Canales (la ruta por defecto) en vez de a su ficha, y la
+        // pila de Cine conservaba el reproductor parado.
+        "MovieDetailPage" => "..",
+        "EpisodeDetailPage" => "..",
+        "MoviesAllPage" => "..",
+        "SeriesDetailPage" => "..",
+        _ => null,
+    };
+
+    // Ruta de origen desde los nombres de tipo de las páginas de la pila
+    // de navegación (la penúltima es la sección desde la que se abrió el
+    // reproductor). Null si la pila no se puede leer, tiene menos de dos
+    // páginas o la penúltima no es una sección conocida: la salida usa
+    // //ChannelsPage (ResolveExitRoute). Recibe nombres y nunca tipos:
+    // los ViewModels se compilan enlazados en el proyecto de tests, sin
+    // el ensamblado de las vistas (pauta 54: OriginRouteFromStack
+    // reventaba con NullReferenceException al calcular la ruta desde la
+    // pila durante el push inicial de la página).
+    public static string? OriginRouteFromPageTypeNames(IReadOnlyList<string?>? pageTypeNames)
+    {
+        if (pageTypeNames is not { Count: >= 2 })
+        {
+            return null;
+        }
+
+        string? origin = pageTypeNames[^2];
+        return string.IsNullOrWhiteSpace(origin) ? null : RouteForOriginPage(origin);
+    }
+
+    // Ruta de salida del reproductor: la ruta absoluta de la sección
+    // de origen (Canales por defecto), o ".." si se abrió desde una
+    // ficha empujada sobre la sección (pauta 76: volver a donde
+    // estaba). Desde una sección no se usa el Pop: con dos PlayerPage
+    // apiladas el usuario seguiría dentro de un reproductor; la
+    // navegación absoluta aterriza seguro en la sección de origen y
+    // cierra el reproductor (pauta 27). Los guardas de reentrada de
+    // cada entrada impiden apilar dos PlayerPage sobre una ficha.
+    public static string ResolveExitRoute(string? originRoute) =>
+        string.IsNullOrWhiteSpace(originRoute) ? "//ChannelsPage" : originRoute;
+
+    public Task PlayChannelAsync(ChannelItemViewModel channel, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channel);
-        ArgumentNullException.ThrowIfNull(playlist);
         cancellationToken.ThrowIfCancellationRequested();
 
         try
         {
-            CurrentChannel = channel;
-            CurrentSource = MediaSource.FromUri(channel.Channel.StreamUrl);
-            NowPlaying = channel.Title;
-
-            Playlist.Clear();
-            foreach (ChannelItemViewModel item in playlist)
-            {
-                Playlist.Add(item);
-            }
+            _resumeSuppressed = false;
+            // El coordinador para el reproductor en línea antes de
+            // arrancar este; el manejador del evento aplica la fuente.
+            _logService.LogInfo("Reproducción", $"Reproducir canal a pantalla completa: {channel.Title}.");
+            _playbackCoordinator.Play(PlaybackTarget.Fullscreen, channel);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "The channel could not be played.";
+            IsBusy = false;
+            SetError(PlaybackErrorMessage);
             LogPlayChannelFailed(ex);
+            _logService.LogError("Reproducción", $"No se pudo reproducir el canal a pantalla completa: {channel.Title}.", ex);
         }
 
         return Task.CompletedTask;
     }
 
-    partial void OnSelectedChannelChanged(ChannelItemViewModel? value)
+    // Fallo de reproducción del ExoPlayerView (MediaFailed): ExoPlayer no
+    // pudo cargar o decodificar el stream. Sin este puente el reproductor
+    // se quedaba en negro sin decir nada: el fallo nunca llegaba a la UI.
+    // Es el caso de los canales M+ cuando el dispositivo no tiene
+    // decodificador para su códec (pauta 26): la app no puede saber el
+    // códec desde aquí, pero el usuario ve por fin por qué no suena. El
+    // detalle técnico queda en los logs, no en la UI.
+    public void ReportPlaybackFailure(string? errorDetail)
     {
-        if (value is null)
+        IsBusy = false;
+        SetError(PlaybackErrorMessage);
+        // El error también queda en «Notificaciones» (pauta 73), con el
+        // canal si se conoce y sin el detalle técnico ni la URL.
+        string? title = CurrentChannel?.Title;
+        _notificationService.Notify(
+            NotificationLevel.Error,
+            title is null
+                ? "No se pudo reproducir el canal."
+                : $"No se pudo reproducir el canal «{title}».");
+        // A ILogger solo va el texto fijo: el detalle crudo puede traer
+        // la URL del stream con credenciales y ese sink no redacta.
+        LogPlaybackFailed();
+        // El detalle técnico lo escribe el servicio de logs: las URLs
+        // que pueda traer se redactan allí antes de escribir.
+        _logService.LogError("Reproducción", $"Fallo de reproducción: {errorDetail ?? "sin detalle"}.");
+    }
+
+    // El ExoPlayerView ha cargado el stream (MediaOpened): se acabó la
+    // espera y se limpia cualquier error anterior.
+    public void ReportPlaybackOpened()
+    {
+        IsBusy = false;
+        ClearError();
+        _logService.LogInfo("Reproducción", $"Stream abierto: {CurrentChannel?.Title ?? "sin canal"}.");
+    }
+
+    // Limpieza explícita del error (pauta 37): al cambiar de vista
+    // (PlayerPage.OnDisappearing) el mensaje no se queda pegado para la
+    // próxima vez que se abra el reproductor.
+    public void ClearError()
+    {
+        lock (_errorTimerLock)
+        {
+            // La secuencia también avanza al limpiar: un callback ya en
+            // vuelo del temporizador dispuesto no debe limpiar un error
+            // posterior.
+            _errorSequence++;
+            _errorTimer?.Dispose();
+            _errorTimer = null;
+            ErrorMessage = null;
+        }
+    }
+
+    // Muestra el error y arma su borrado automático al cabo de
+    // ErrorDisplayDuration. Un error nuevo rearma el temporizador: el
+    // mensaje visible siempre tiene sus 8 segundos completos.
+    private void SetError(string message)
+    {
+        lock (_errorTimerLock)
+        {
+            ErrorMessage = message;
+            int sequence = ++_errorSequence;
+            _errorTimer?.Dispose();
+            _errorTimer = _timeProvider.CreateTimer(OnErrorExpired, sequence, ErrorDisplayDuration, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    // El temporizador de borrado automático ha vencido: solo limpia el
+    // error que lo armó; si mientras tanto llegó otro error, ese tiene
+    // su propio temporizador. Corre en un hilo del pool: el binding de
+    // MAUI lleva el cambio de propiedad al hilo de UI. La comprobación
+    // y el borrado van bajo el mismo lock que SetError/ClearError.
+    private void OnErrorExpired(object? state)
+    {
+        lock (_errorTimerLock)
+        {
+            if (state is int sequence && sequence == _errorSequence)
+            {
+                _errorTimer?.Dispose();
+                _errorTimer = null;
+                ErrorMessage = null;
+            }
+        }
+    }
+
+    // Los controles nativos del reproductor a pantalla completa han
+    // cambiado su playWhenReady (pauta 55): se sincroniza el
+    // coordinador, que no se enteraba de la pausa/play de los botones
+    // del PlayerView y acababa desincronizado del ExoPlayer real.
+    public void ReportFullscreenNativePlaybackState(bool playWhenReady) =>
+        _playbackCoordinator.ReportNativePlaybackState(PlaybackTarget.Fullscreen, playWhenReady);
+
+    // Parada del ciclo de vida (PlayerPage.OnDisappearing): para el
+    // reproductor a pantalla completa y vacía su fuente (StopAll), para
+    // que nada siga sonando al salir del reproductor (pauta 45). El
+    // canal se conserva en el coordinador para reanudarlo al volver a
+    // una vista con reproductor; la fuente se vuelve a asignar al
+    // reanudar, así que la parada no rompe la reanudación. Se prefiere
+    // a la pausa al salir de la página porque la pausa conserva la
+    // fuente en el ViewModel y un cambio posterior de fuente podía
+    // reactivar el reproductor de una página ya sacada de la pila.
+    public void StopFullscreen()
+    {
+        _playbackCoordinator.StopAll();
+        ClearError();
+    }
+
+    // Salida explícita del reproductor (atrás o botón de pantalla
+    // completa, pauta 76): para la reproducción del reproductor único
+    // y suprime la reanudación automática si la página vuelve a
+    // aparecer sin un play nuevo, para que entrar en la sección no
+    // reabra un reproductor parado en negro.
+    public void ExitFullscreen()
+    {
+        _resumeSuppressed = true;
+        StopFullscreen();
+    }
+
+    // Reanudación del ciclo de vida (PlayerPage.OnAppearing): devuelve true
+    // cuando hay un canal que reanudar, para que la página llame a Play()
+    // sobre el ExoPlayerView.
+    public bool ResumeFullscreen()
+    {
+        if (_resumeSuppressed || _playbackCoordinator.CurrentChannel is null)
+        {
+            return false;
+        }
+
+        if (_playbackCoordinator.IsPlaying && _playbackCoordinator.ActiveTarget == PlaybackTarget.Fullscreen)
+        {
+            return false;
+        }
+
+        _playbackCoordinator.ResumePlayback(PlaybackTarget.Fullscreen);
+        return true;
+    }
+
+    // Aplica el estado del coordinador a este reproductor: si otro
+    // reproductor ha tomado el relevo (o se ha hecho stop), la fuente se
+    // vacía y el reproductor se para; si este es el activo y está
+    // sonando, se asegura la fuente del canal actual. En pausa se
+    // conserva la fuente para reanudar desde la posición. La fuente es
+    // la URL del stream como string: asignarla nunca lanza, así que la
+    // cadena síncrona PlaybackChanged no puede reventar con el
+    // NullReferenceException del primer play a pantalla completa
+    // (pauta 52, antes MediaSource.FromUri del toolkit).
+    private void OnPlaybackChanged(object? sender, EventArgs e)
+    {
+        // El estado se aplica al reproductor nativo antes que la fuente
+        // (pauta 55): al pausar o al tomar el relevo Inicio,
+        // FullscreenIsPlaying=false pausa el ExoPlayer en el acto; al
+        // reproducir, true lo arranca cuando la fuente se asigne.
+        FullscreenIsPlaying = _playbackCoordinator.IsPlaying
+            && _playbackCoordinator.ActiveTarget == PlaybackTarget.Fullscreen;
+
+        if (_playbackCoordinator.ActiveTarget != PlaybackTarget.Fullscreen)
+        {
+            CurrentSource = null;
+            IsBusy = false;
+            return;
+        }
+
+        if (!_playbackCoordinator.IsPlaying)
+        {
+            // En pausa se conserva la fuente para reanudar desde la
+            // posición; el sonido ya lo ha parado
+            // FullscreenIsPlaying=false.
+            return;
+        }
+
+        ChannelItemViewModel? channel = _playbackCoordinator.CurrentChannel;
+        if (channel is null)
         {
             return;
         }
 
-        SelectedChannel = null;
-        _ = SafeFireAndForget.RunAsync(
-            PlayChannelAsync(value, Playlist, CancellationToken.None),
-            _logger,
-            _ => ErrorMessage = "The channel could not be played.");
+        if (CurrentChannel != channel || CurrentSource is null)
+        {
+            CurrentChannel = channel;
+            CurrentSource = channel.Channel.StreamUrl.AbsoluteUri;
+            NowPlaying = channel.Title;
+            ClearError();
+            IsBusy = true;
+        }
     }
+
+    partial void OnErrorMessageChanged(string? value) => HasError = !string.IsNullOrWhiteSpace(value);
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to play the selected channel.")]
     private partial void LogPlayChannelFailed(Exception exception);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "Playback failed.")]
+    private partial void LogPlaybackFailed();
 }

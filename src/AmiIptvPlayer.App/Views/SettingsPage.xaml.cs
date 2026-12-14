@@ -25,6 +25,17 @@ public sealed partial class SettingsPage : ContentPage
         _ = SafeFireAndForget.RunAsync(
             _viewModel.LoadCommand.ExecuteAsync(null),
             _logger,
-            _ => _viewModel.StatusMessage = "The settings could not be loaded.");
+            _ => _viewModel.StatusMessage = "No se pudieron cargar los ajustes.");
+    }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+
+        // El ViewModel es transitorio y escucha al singleton de
+        // canales para refrescar los contadores (pauta 66): al salir
+        // de Ajustes se desuscribe, y al volver LoadAsync lo
+        // resuscribe.
+        _viewModel.DetachFromChannels();
     }
 }

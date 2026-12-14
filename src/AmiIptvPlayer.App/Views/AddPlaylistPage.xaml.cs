@@ -25,6 +25,6 @@ public sealed partial class AddPlaylistPage : ContentPage
         _ = SafeFireAndForget.RunAsync(
             _viewModel.LoadSavedPlaylistsCommand.ExecuteAsync(null),
             _logger,
-            _ => _viewModel.StatusMessage = "The saved playlists could not be loaded.");
+            _ => _viewModel.StatusMessage = "No se pudieron cargar las listas guardadas.");
     }
 }

@@ -5,6 +5,6 @@
              xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
              x:Class="AmiIptvPlayer.App.Views.ChannelsPage"
              x:DataType="viewmodels:ChannelsViewModel"
-             Title="Inicio">
+             Title="Canales">
   <controls:ChannelListView />
 </ContentPage>

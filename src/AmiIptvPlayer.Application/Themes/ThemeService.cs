@@ -26,7 +26,13 @@ public sealed partial class ThemeService
     public async Task<Result<ThemeChoice>> GetCurrentAsync(CancellationToken cancellationToken)
     {
         ThemeChoice? stored = await _store.GetAsync(cancellationToken);
-        return Result.Success(stored ?? ThemeChoice.Default);
+        // Lo guardado también se valida: un JSON editado o corrupto
+        // (hex inválido, preset desconocido) cae al tema por defecto
+        // en vez de llegar tal cual al applier.
+        return Result.Success(
+            stored is not null && Validate(stored).IsSuccess
+                ? stored
+                : ThemeChoice.Default);
     }
 
     public async Task<Result<ThemeChoice>> ApplyAsync(ThemeChoice choice, CancellationToken cancellationToken)
@@ -56,6 +62,11 @@ public sealed partial class ThemeService
 
     private static Result Validate(ThemeChoice choice)
     {
+        if (!Enum.IsDefined(choice.Preset))
+        {
+            return Result.Failure(ThemeErrors.InvalidPreset);
+        }
+
         if (choice.Preset is ThemePreset.Custom)
         {
             return IsValidHex(choice.CustomHex)

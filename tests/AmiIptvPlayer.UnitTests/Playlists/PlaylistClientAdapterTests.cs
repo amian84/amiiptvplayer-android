@@ -1,13 +1,13 @@
 using System.Net;
 using AmiIptvParser;
 using AmiIptvPlayer.Application.Playlists;
-using AmiIptvPlayer.Domain.Models;
+using AmiIptvPlayer.Infrastructure.DependencyInjection;
 using AmiIptvPlayer.Infrastructure.Playlists;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Polly;
 using Xunit;
-using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
 
 namespace AmiIptvPlayer.UnitTests.Playlists;
 
@@ -29,17 +29,18 @@ public sealed class PlaylistClientAdapterTests : IDisposable
     {
         PlaylistClientAdapter adapter = CreateAdapter(SampleM3U);
 
-        ParsedPlaylist playlist = await adapter.LoadAsync(
+        PlaylistCatalog catalog = await adapter.LoadAsync(
             new Uri("https://example.com/playlist.m3u"),
             "AmiIptvPlayer/1.0 (Android)",
+            PlaylistCatalogOptions.Default,
             CancellationToken.None);
 
-        playlist.Entries.Should().HaveCount(2);
-        playlist.Entries[0].Title.Should().Be("News One");
-        playlist.Entries[0].Kind.Should().Be(DomainContentKind.Live);
-        playlist.Entries[1].Group.Should().Be("Sports");
-        playlist.Groups.Should().BeEquivalentTo("News", "Sports");
-        playlist.EpgUrl.Should().BeNull();
+        catalog.EntryCount.Should().Be(2);
+        catalog.Playlist.Entries[0].Title.Should().Be("News One");
+        catalog.Playlist.Entries[0].Kind.Should().Be(AmiIptvParser.ContentKind.Live);
+        catalog.Playlist.Entries[1].Group.Should().Be("Sports");
+        catalog.Groups().Should().BeEquivalentTo("News", "Sports");
+        catalog.LoadedAt.Should().NotBeNull();
     }
 
     [Fact]
@@ -50,31 +51,50 @@ public sealed class PlaylistClientAdapterTests : IDisposable
         Func<Task> act = async () => await adapter.LoadAsync(
             new Uri("https://example.com/playlist.m3u"),
             "AmiIptvPlayer/1.0 (Android)",
+            PlaylistCatalogOptions.Default,
             CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidPlaylistFormatException>();
     }
 
+    // El timeout de la lista es el plazo total: si el servidor no
+    // responde, vence como TimeoutException, no como cancelación.
     [Fact]
-    public async Task Should_LoadPlaylistFromText_When_TextIsValid()
+    public async Task Should_ThrowTimeout_When_DownloadTimeoutExpires()
     {
-        PlaylistClientAdapter adapter = CreateAdapter(SampleM3U);
+        var services = new ServiceCollection();
+        services.AddHttpClient("Test").ConfigurePrimaryHttpMessageHandler(() => new HangingHandler());
+        _provider = services.BuildServiceProvider();
+        HttpClient client = _provider.GetRequiredService<IHttpClientFactory>().CreateClient("Test");
+        var adapter = new PlaylistClientAdapter(client, NullLogger<PlaylistLoader>.Instance);
 
-        ParsedPlaylist playlist = await adapter.LoadFromTextAsync(SampleM3U, CancellationToken.None);
+        Func<Task> act = async () => await adapter.LoadAsync(
+            new Uri("https://example.com/playlist.m3u"),
+            "AmiIptvPlayer/1.0 (Android)",
+            PlaylistCatalogOptions.Default,
+            CancellationToken.None,
+            TimeSpan.FromMilliseconds(50));
 
-        playlist.Entries.Should().HaveCount(2);
-        playlist.Entries[0].Title.Should().Be("News One");
-        playlist.Entries[1].Group.Should().Be("Sports");
+        await act.Should().ThrowAsync<TimeoutException>();
     }
 
+    // OQ-4: intento 60 s, sin reintento ante 429, transitorios sí.
     [Fact]
-    public async Task Should_ThrowInvalidPlaylistFormat_When_TextIsNotAPlaylist()
+    public void Should_NotRetry_When_ServerRespondsTooManyRequests()
     {
-        PlaylistClientAdapter adapter = CreateAdapter(SampleM3U);
-
-        Func<Task> act = async () => await adapter.LoadFromTextAsync("<html>Not found</html>", CancellationToken.None);
-
-        await act.Should().ThrowAsync<InvalidPlaylistFormatException>();
+        InfrastructureExtensions.PlaylistAttemptTimeoutSeconds.Should().Be(60);
+        InfrastructureExtensions.ShouldRetryPlaylistRequest(
+                Outcome.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)))
+            .Should().BeFalse();
+        InfrastructureExtensions.ShouldRetryPlaylistRequest(
+                Outcome.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)))
+            .Should().BeTrue();
+        InfrastructureExtensions.ShouldRetryPlaylistRequest(
+                Outcome.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)))
+            .Should().BeFalse();
+        InfrastructureExtensions.ShouldRetryPlaylistRequest(
+                Outcome.FromException<HttpResponseMessage>(new HttpRequestException("sin red")))
+            .Should().BeTrue();
     }
 
     private PlaylistClientAdapter CreateAdapter(string body)
@@ -83,7 +103,21 @@ public sealed class PlaylistClientAdapterTests : IDisposable
         services.AddHttpClient("Test").ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(body));
         _provider = services.BuildServiceProvider();
         HttpClient client = _provider.GetRequiredService<IHttpClientFactory>().CreateClient("Test");
-        return new PlaylistClientAdapter(client, NullLogger<PlaylistClient>.Instance);
+        return new PlaylistClientAdapter(client, NullLogger<PlaylistLoader>.Instance);
+    }
+
+    private sealed class HangingHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            var never = new TaskCompletionSource<HttpResponseMessage>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            using CancellationTokenRegistration registration = cancellationToken.Register(
+                () => never.TrySetCanceled(cancellationToken));
+            return await never.Task;
+        }
     }
 
     private sealed class FakeHandler : HttpMessageHandler
