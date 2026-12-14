@@ -588,10 +588,27 @@
   guía guardada vigente y la entrada con copia local no apuntan
   nada; solo descargas reales y errores. Los textos van en español
   y nunca llevan URLs.
+- Marca oficial (elegida por David el 2026-12-15): tele retro con
+  antena en azul, texto «ami iptv» en blanco dentro de la pantalla
+  con un play en la «a», fondo oscuro de marca `#0C141F`; wordmark
+  «AmiIptvPlayer» con «Iptv» en azul y «IPTV PLAYER» debajo. El
+  icono del lanzador es el pack Android de David como recursos
+  nativos (`Platforms/Android/Resources/mipmap-*`: adaptive icon
+  `mipmap-anydpi-v26/ic_launcher.xml` con foreground/background y
+  densidades legacy mdpi-xxxhdpi con `ic_launcher` e
+  `ic_launcher_round`; el manifiesto apunta a `@mipmap/ic_launcher`
+  y no hay `MauiIcon`, que generaría otro icono). La splash
+  (`Resources/Splash/splash.png` sobre `#0C141F`) y el logo de la
+  pantalla de arranque y de «Acerca de» en Ajustes
+  (`Resources/Images/amiptv_logo.png`, isotipo transparente del pack
+  en `amiptv_symbol.png`) llevan la marca completa, y la cabecera
+  del README del repo es `docs/brand/amiptv-logo.png`. No sustituirla por el icono
+  anterior (círculo con play en verde azulado); el color de acento
+  de los temas no cambia por la marca.
 - Arranque: al abrir la app sale una pantalla de arranque
-  (`StartupPage` + `StartupViewModel`, fondo `#121212`) que cubre todo
-  mientras carga, con el logo de Ami IPTV (`tv.svg` + «Ami IPTV» en
-  texto, no hay logo en `Resources/Images`) y los pasos «Inicializando»,
+  (`StartupPage` + `StartupViewModel`, fondo de marca `#0C141F`) que
+  cubre todo mientras carga, con el logo oficial de AmiIptvPlayer
+  (`amiptv_logo.png`) y los pasos «Inicializando»,
   «Cargando lista» y «Cargando EPG (en segundo plano)» que se van
   marcando según avanza la carga real (reutiliza
   `ChannelsViewModel.InitializeAsync`, una sola obtención de la lista;

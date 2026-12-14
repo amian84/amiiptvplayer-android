@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/brand/amiptv-logo.png" alt="AmiIptvPlayer" width="420" />
+</p>
+
 # AmiIptvPlayer Android
 
 Reproductor IPTV para Android en .NET 10 con .NET MAUI. Las listas

@@ -116,7 +116,29 @@
         <Button Text="Favoritos" Command="{Binding GoToFavouritesCommand}" />
         <Button Text="Descargas" Command="{Binding ShowDownloadsInfoCommand}" />
         <Button Text="Borrar historial" Command="{Binding ClearHistoryCommand}" />
-        <Button Text="Acerca de Ami IPTV" Command="{Binding ShowAboutCommand}" />
+        <!-- Acerca de con la marca oficial AmiIptvPlayer: logo sobre el
+             fondo oscuro de marca, versión, aviso GPL-3.0 y repo. -->
+        <Border Padding="16" BackgroundColor="#0C141F" StrokeShape="RoundRectangle 12,12,12,12">
+          <VerticalStackLayout Spacing="8">
+            <Image Source="amiptv_logo.png"
+                   HeightRequest="180"
+                   Aspect="AspectFit"
+                   HorizontalOptions="Center" />
+            <Label Text="AmiIptvPlayer"
+                   FontAttributes="Bold"
+                   FontSize="20"
+                   TextColor="White"
+                   HorizontalOptions="Center" />
+            <Label Text="{Binding AppVersion, StringFormat='Versión {0}'}"
+                   TextColor="#B0BEC5"
+                   HorizontalOptions="Center" />
+            <Label Text="Incluye la extensión FFmpeg de Media3 (Jellyfin, GPL-3.0). Código fuente: https://github.com/amian84/amiiptvplayer-android"
+                   FontSize="12"
+                   TextColor="#B0BEC5"
+                   HorizontalTextAlignment="Center" />
+          </VerticalStackLayout>
+        </Border>
+        <Button Text="Acerca de AmiIptvPlayer" Command="{Binding ShowAboutCommand}" />
         <Label Text="{Binding StatusMessage}" />
         <Label Text="{Binding AppVersion, StringFormat='Versión {0}'}" TextColor="{DynamicResource SecondaryTextColor}" />
       </VerticalStackLayout>
