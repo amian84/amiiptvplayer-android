@@ -51,7 +51,23 @@ jobs:
       - name: Run tests
         run: dotnet test tests/AmiIptvPlayer.UnitTests/AmiIptvPlayer.UnitTests.csproj -c Release
 
+      # Firma estable: sin esto cada runner firma con una clave debug
+      # distinta y Android no deja instalar el APK encima del anterior
+      # (habría que desinstalar y perder listas/ajustes). Requiere los
+      # secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+      # ANDROID_KEY_ALIAS y ANDROID_KEY_PASSWORD en el repo.
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
       - name: Publish APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: >
           dotnet publish src/AmiIptvPlayer.App/AmiIptvPlayer.App.csproj
           -c Release
@@ -60,6 +76,11 @@ jobs:
           -p:ApplicationDisplayVersion=${{ steps.version.outputs.version }}
           -p:InformationalVersion=${{ steps.version.outputs.version }}
           -p:ApplicationVersion=${{ github.run_number }}
+          -p:AndroidKeyStore=true
+          -p:AndroidSigningKeyStore=$RUNNER_TEMP/release.keystore
+          -p:AndroidSigningStorePass=env:KEYSTORE_PASSWORD
+          -p:AndroidSigningKeyAlias="$KEY_ALIAS"
+          -p:AndroidSigningKeyPass=env:KEY_PASSWORD
 
       - name: Rename APK with version
         shell: bash
