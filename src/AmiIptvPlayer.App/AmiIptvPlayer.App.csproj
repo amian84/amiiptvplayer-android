@@ -31,7 +31,9 @@
     <MauiImage Include="Resources\Images\tv.svg" />
     <MauiImage Include="Resources\Images\notifications.svg" />
     <MauiImage Include="Resources\Images\amiptv_logo.png" />
-    <MauiImage Include="Resources\Images\amiptv_symbol.png" />
+    <!-- amiptv_symbol.png (isotipo del pack) queda en el repo sin
+         MauiImage hasta que una vista lo use: no se empaqueta un
+         asset que nadie muestra. -->
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\AmiIptvPlayer.Application\AmiIptvPlayer.Application.csproj" />

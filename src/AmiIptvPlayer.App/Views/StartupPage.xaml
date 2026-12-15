@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!-- Pantalla de inicio / splash al arrancar la app (pauta 39): cubre todo
-     mientras carga la lista (la EPG va en segundo plano, pauta 58), con el logo de Ami IPTV y los pasos
-     de carga visibles que se van marcando según avanza la carga real.
+     mientras carga la lista (la EPG va en segundo plano, pauta 58), con el
+     logo de AmiIptvPlayer y los pasos de carga visibles que se van
+     marcando según avanza la carga real.
      El fondo oscuro es el de la marca AmiIptvPlayer (#0C141F), el mismo
      de la splash nativa, así que no hay salto de color al arrancar. El
      logo oficial (tele con antena y wordmark, Resources/Images/
@@ -18,6 +19,7 @@
                          HorizontalOptions="Center"
                          VerticalOptions="Center">
       <Image Source="amiptv_logo.png"
+             SemanticProperties.Description="AmiIptvPlayer"
              HeightRequest="240"
              WidthRequest="220"
              Aspect="AspectFit"

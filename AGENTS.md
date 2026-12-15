@@ -600,9 +600,11 @@
   y no hay `MauiIcon`, que generaría otro icono). La splash
   (`Resources/Splash/splash.png` sobre `#0C141F`) y el logo de la
   pantalla de arranque y de «Acerca de» en Ajustes
-  (`Resources/Images/amiptv_logo.png`, isotipo transparente del pack
-  en `amiptv_symbol.png`) llevan la marca completa, y la cabecera
-  del README del repo es `docs/brand/amiptv-logo.png`. No sustituirla por el icono
+  (`Resources/Images/amiptv_logo.png`) llevan la marca completa, y
+  la cabecera del README del repo es `docs/brand/amiptv-logo.png`.
+  El isotipo transparente del pack (`amiptv_symbol.png`) queda en el
+  repo sin `MauiImage` hasta que una vista lo use, para no empaquetar
+  un asset que nadie muestra. No sustituirla por el icono
   anterior (círculo con play en verde azulado); el color de acento
   de los temas no cambia por la marca.
 - Arranque: al abrir la app sale una pantalla de arranque
