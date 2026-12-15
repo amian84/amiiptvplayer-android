@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/brand/amiptv-logo.png" alt="AmiIptvPlayer" width="420" />
+</p>
+
 # AmiIptvPlayer Android
 
 Reproductor IPTV para Android en .NET 10 con .NET MAUI. Las listas
@@ -123,5 +127,5 @@ repositorio de trabajo) sobre los archivos tocados.
 
 La app distribuida es GPL-3.0 porque incluye la extensión FFmpeg de
 Media3 (Jellyfin, GPL-3.0) para decodificar AC-3/E-AC-3 por software;
-el código fuente está en este repositorio y el aviso también va en
-«Acerca de» dentro de la app.
+el código fuente está en este repositorio y la licencia completa en
+el fichero `LICENSE`.

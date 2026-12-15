@@ -5,12 +5,12 @@ using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Domain.Models;
+using AmiIptvPlayer.Domain.Results;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
 using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
-using AmiIptvPlayer.Domain.Results;
 
 namespace AmiIptvPlayer.UnitTests.ViewModels;
 

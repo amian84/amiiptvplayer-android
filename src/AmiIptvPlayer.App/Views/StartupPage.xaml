@@ -1,30 +1,28 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!-- Pantalla de inicio / splash al arrancar la app (pauta 39): cubre todo
-     mientras carga la lista (la EPG va en segundo plano, pauta 58), con el logo de Ami IPTV y los pasos
-     de carga visibles que se van marcando según avanza la carga real.
-     El fondo oscuro es el mismo de la splash nativa (#121212), así que
-     no hay salto de color al arrancar. El icono es tv.svg (MauiImage de
-     Resources/Images): no hay un logo de imagen en el proyecto, así que
-     el nombre «Ami IPTV» va en texto grande con el color de acento. -->
+     mientras carga la lista (la EPG va en segundo plano, pauta 58), con el
+     logo de AmiIptvPlayer y los pasos de carga visibles que se van
+     marcando según avanza la carga real.
+     El fondo oscuro es el de la marca AmiIptvPlayer (#0C141F), el mismo
+     de la splash nativa, así que no hay salto de color al arrancar. El
+     logo oficial (tele con antena y wordmark, Resources/Images/
+     amiptv_logo.png) va como imagen, sin texto aparte. -->
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
              x:Class="AmiIptvPlayer.App.Views.StartupPage"
              x:DataType="viewmodels:StartupViewModel"
-             BackgroundColor="#121212">
+             BackgroundColor="#0C141F">
   <Grid RowDefinitions="*,Auto" Padding="24" RowSpacing="8">
     <VerticalStackLayout Grid.Row="0"
                          Spacing="12"
                          HorizontalOptions="Center"
                          VerticalOptions="Center">
-      <Image Source="tv.svg"
-             HeightRequest="96"
-             WidthRequest="96"
-             HorizontalOptions="Center" />
-      <Label Text="Ami IPTV"
-             FontAttributes="Bold"
-             FontSize="36"
-             TextColor="{DynamicResource AccentColor}"
+      <Image Source="amiptv_logo.png"
+             SemanticProperties.Description="AmiIptvPlayer"
+             HeightRequest="240"
+             WidthRequest="220"
+             Aspect="AspectFit"
              HorizontalOptions="Center" />
       <Label Text="{Binding CurrentStepText}"
              FontSize="16"

@@ -419,17 +419,15 @@ public sealed class SettingsViewModelTests
         viewModel.StatusMessage.Should().Be("No se pudieron cargar los ajustes.");
     }
 
-    // Pauta 50: la app distribuida es GPL-3.0 por la extensión FFmpeg
-    // de Media3 (Jellyfin); el «Acerca de» lo dice y enlaza el fuente.
+    // OQ-4 de la PR #4 (decisión de David del 2026-12-15): la tarjeta
+    // de «Acerca de» en Ajustes queda limpia, solo logo, nombre y la
+    // versión que expone el ViewModel.
     [Fact]
-    public async Task Should_MentionGplLicense_When_ShowAboutIsInvoked()
+    public void Should_ExposeAppVersion_When_ViewModelIsCreated()
     {
         SettingsViewModel viewModel = CreateViewModel();
 
-        await viewModel.ShowAboutCommand.ExecuteAsync(null);
-
-        viewModel.StatusMessage.Should().Contain("GPL-3.0");
-        viewModel.StatusMessage.Should().Contain("https://github.com/amian84/amiiptvplayer-android");
+        viewModel.AppVersion.Should().Be("1.0.0");
     }
 
     // Pauta 72: en Ajustes ya no se edita la configuración de EPG

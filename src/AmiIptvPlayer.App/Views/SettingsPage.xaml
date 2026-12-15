@@ -116,9 +116,27 @@
         <Button Text="Favoritos" Command="{Binding GoToFavouritesCommand}" />
         <Button Text="Descargas" Command="{Binding ShowDownloadsInfoCommand}" />
         <Button Text="Borrar historial" Command="{Binding ClearHistoryCommand}" />
-        <Button Text="Acerca de Ami IPTV" Command="{Binding ShowAboutCommand}" />
+        <!-- Acerca de con la marca oficial AmiIptvPlayer: tarjeta limpia
+             con logo sobre el fondo oscuro de marca, nombre y versión
+             (decisión de David del 2026-12-15, OQ-4 de la PR #4). -->
+        <Border Padding="16" BackgroundColor="#0C141F" StrokeShape="RoundRectangle 12,12,12,12">
+          <VerticalStackLayout Spacing="8">
+            <Image Source="amiptv_logo.png"
+                   SemanticProperties.Description="AmiIptvPlayer"
+                   HeightRequest="180"
+                   Aspect="AspectFit"
+                   HorizontalOptions="Center" />
+            <Label Text="AmiIptvPlayer"
+                   FontAttributes="Bold"
+                   FontSize="20"
+                   TextColor="White"
+                   HorizontalOptions="Center" />
+            <Label Text="{Binding AppVersion, StringFormat='Versión {0}'}"
+                   TextColor="#B0BEC5"
+                   HorizontalOptions="Center" />
+          </VerticalStackLayout>
+        </Border>
         <Label Text="{Binding StatusMessage}" />
-        <Label Text="{Binding AppVersion, StringFormat='Versión {0}'}" TextColor="{DynamicResource SecondaryTextColor}" />
       </VerticalStackLayout>
     </ScrollView>
     <!-- Overlay de carga: último hijo del layout raíz, por encima de
