@@ -3,8 +3,8 @@ name: Android APK
 # Cada commit en main genera el APK con versión
 # X.X.X-build_{hash corto del commit} (pauta de David, 2026-12-14;
 # guión bajo entre build y hash, 2026-12-15) y lo deja como artefacto
-# de Actions. Al empujar una etiqueta v* (p. ej. v1.0.0) se compila
-# ese commit con la versión de la etiqueta sin la v y sin
+# de Actions. Al empujar una etiqueta vX.Y.Z (p. ej. v1.0.0) se
+# compila ese commit con la versión de la etiqueta sin la v y sin
 # -build_{hash} (1.0.0) y se crea la release de GitHub con el APK
 # adjunto y notas generadas. Esa versión es el
 # ApplicationDisplayVersion del APK, así que la app la muestra tal
@@ -17,10 +17,11 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
-# contents: write solo lo necesita el paso de release en etiquetas;
-# el resto del trabajo solo lee el repo.
+# Permisos mínimos: el trabajo que compila y firma solo lee el repo;
+# contents: write lo tiene únicamente el trabajo de release, que solo
+# corre en etiquetas y no ve la clave de firma ni sus secrets.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -29,15 +30,24 @@ concurrency:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Compute version
         id: version
         shell: bash
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Etiqueta no válida: ${GITHUB_REF_NAME}. Usa vX.Y.Z (p. ej. v1.0.0)."
+              exit 1
+            fi
             version="${GITHUB_REF_NAME#v}"
           else
             base="$(grep -oPm1 '(?<=<ApplicationDisplayVersion>)[^<]+' src/AmiIptvPlayer.App/AmiIptvPlayer.App.csproj)"
@@ -71,35 +81,47 @@ jobs:
       - name: Decode signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          test -n "$KEYSTORE_BASE64"
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Falta el secret de firma ${name} (ANDROID_*)."
+              exit 1
+            fi
+          done
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
 
       - name: Publish APK
         env:
+          VERSION: ${{ steps.version.outputs.version }}
+          VERSION_CODE: ${{ github.run_number }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: >
+        run: >-
           dotnet publish src/AmiIptvPlayer.App/AmiIptvPlayer.App.csproj
           -c Release
           -f net10.0-android
           -p:AndroidPackageFormat=apk
-          -p:ApplicationDisplayVersion=${{ steps.version.outputs.version }}
-          -p:InformationalVersion=${{ steps.version.outputs.version }}
-          -p:ApplicationVersion=${{ github.run_number }}
+          -p:ApplicationDisplayVersion="$VERSION"
+          -p:InformationalVersion="$VERSION"
+          -p:ApplicationVersion="$VERSION_CODE"
           -p:AndroidKeyStore=true
-          -p:AndroidSigningKeyStore=$RUNNER_TEMP/release.keystore
+          -p:AndroidSigningKeyStore="$RUNNER_TEMP/release.keystore"
           -p:AndroidSigningStorePass=env:KEYSTORE_PASSWORD
           -p:AndroidSigningKeyAlias="$KEY_ALIAS"
           -p:AndroidSigningKeyPass=env:KEY_PASSWORD
 
       - name: Rename APK with version
         shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           apk="$(find src/AmiIptvPlayer.App/bin/Release/net10.0-android -name '*-Signed.apk' | head -n 1)"
           test -n "$apk"
-          cp "$apk" "AmiIptvPlayer-${{ steps.version.outputs.version }}.apk"
+          cp "$apk" "AmiIptvPlayer-${VERSION}.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -108,14 +130,27 @@ jobs:
           path: AmiIptvPlayer-${{ steps.version.outputs.version }}.apk
           if-no-files-found: error
 
-      # Solo en etiquetas v*: release de GitHub con el APK de la
-      # versión etiquetada y notas generadas desde los commits.
+  # Solo en etiquetas vX.Y.Z: release de GitHub con el APK de la
+  # versión etiquetada y notas generadas desde los commits. Trabajo
+  # aparte para que contents: write no conviva con la firma.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: AmiIptvPlayer-${{ needs.build-apk.outputs.version }}
+
       - name: Create GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: AmiIptvPlayer ${{ steps.version.outputs.version }}
-          files: AmiIptvPlayer-${{ steps.version.outputs.version }}.apk
+          name: AmiIptvPlayer ${{ needs.build-apk.outputs.version }}
+          files: AmiIptvPlayer-${{ needs.build-apk.outputs.version }}.apk
           generate_release_notes: true
           fail_on_unmatched_files: true
