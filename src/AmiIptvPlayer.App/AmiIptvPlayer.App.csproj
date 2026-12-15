@@ -7,7 +7,7 @@
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>
     <ApplicationId>com.amian84.amiiptvplayer</ApplicationId>
-    <ApplicationTitle>Ami IPTV</ApplicationTitle>
+    <ApplicationTitle>AmiIptvPlayer</ApplicationTitle>
     <ApplicationVersion>1</ApplicationVersion>
     <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
     <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>

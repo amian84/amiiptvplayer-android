@@ -658,18 +658,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         return Task.CompletedTask;
     }
 
-    [RelayCommand]
-    private Task ShowAboutAsync(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        // Licencia (pauta 50): la app distribuida es GPL-3.0 porque
-        // incluye la extensión FFmpeg de Media3 (Jellyfin, GPL-3.0) para
-        // decodificar AC-3/E-AC-3 por software; el fuente está en el
-        // repo público. Decisión de David del 2026-12-10.
-        StatusMessage = $"AmiIptvPlayer {AppVersion} para Android, con AmiIptvParser. Incluye la extensión FFmpeg de Media3 (Jellyfin, GPL-3.0): código fuente en https://github.com/amian84/amiiptvplayer-android.";
-        return Task.CompletedTask;
-    }
-
     // Estado de la EPG de la lista activa en Ajustes (pauta 72): su
     // nombre, si hay activa, cuándo se actualizó su guía y si su
     // fuente configurada en «Mis listas» está disponible. Al cambiar

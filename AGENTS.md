@@ -28,8 +28,11 @@
   proyecto `AmiIptvPlayer.Media3.Ffmpeg`, Android Binding Library
   con `AndroidMavenLibrary`) aporta decodificadores software de
   audio (AC-3/E-AC-3). La app distribuida es GPL-3.0 por ese AAR
-  (decisión de David del 2026-12-10; aviso en «Acerca de» de
-  Ajustes). El `MediaElement` del toolkit se eliminó del todo
+  (decisión de David del 2026-12-10; la licencia y el código fuente
+  van en el `LICENSE` GPL-3.0 y el README del repo: la tarjeta de
+  «Acerca de» en Ajustes queda limpia, solo logo, nombre y versión,
+  sin texto de licencia, decisión de David del 2026-12-15 tras ser
+  avisado de que ahí iba el aviso GPL). El `MediaElement` del toolkit se eliminó del todo
   (tampoco hay servicio en primer plano ni notificación).
 
 ## Reglas (Bundleport .NET)
