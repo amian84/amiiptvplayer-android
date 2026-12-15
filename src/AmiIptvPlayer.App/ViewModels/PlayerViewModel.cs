@@ -148,6 +148,20 @@ public sealed partial class PlayerViewModel : ObservableObject
     public static string ResolveExitRoute(string? originRoute) =>
         string.IsNullOrWhiteSpace(originRoute) ? "//ChannelsPage" : originRoute;
 
+    // Ruta al reproductor con la página de origen explícita: la pila
+    // de navegación de Shell no siempre incluye la página raíz de la
+    // sección (desde Inicio la pila es solo [PlayerPage]), así que
+    // deducir el origen de la penúltima página caía al defecto
+    // //ChannelsPage y atrás desde pantalla completa abierta en
+    // Inicio aterrizaba en Canales (arreglo de David del
+    // 2026-12-15). Quien navega dice desde dónde; PlayerPage lo
+    // recibe por query y la pila queda solo como respaldo.
+    public static string PlayerRoute(string? originPageTypeName) =>
+        !string.IsNullOrWhiteSpace(originPageTypeName)
+        && RouteForOriginPage(originPageTypeName) is not null
+            ? $"PlayerPage?origin={Uri.EscapeDataString(originPageTypeName)}"
+            : "PlayerPage";
+
     public Task PlayChannelAsync(ChannelItemViewModel channel, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channel);

@@ -51,6 +51,21 @@ public sealed class ExoPlayerView : View
     // false, así que manda el conjunto, no la última que cambie.
     private static readonly HashSet<ExoPlayerView> PlayingViews = [];
 
+    // Solo la vista de la página visible puede reproducir y
+    // sincronizar con el coordinador. Las páginas son transient y
+    // los ViewModels singleton: una Inicio recreada deja instancias
+    // viejas ligadas a la misma fuente e IsPlaying, y todas
+    // reaccionaban a cada cambio reclamando la reproducción y
+    // pausándose entre sí en un bucle pausa/reanudar que inundaba
+    // el log y acabó cerrando la app (registro de David del
+    // 2026-12-15: 2.135 reclamos en segundos). La página lo activa
+    // en OnAppearing y lo desactiva en OnDisappearing.
+    public static readonly BindableProperty IsPlaybackActiveProperty = BindableProperty.Create(
+        nameof(IsPlaybackActive),
+        typeof(bool),
+        typeof(ExoPlayerView),
+        false);
+
     public static readonly BindableProperty AspectProperty = BindableProperty.Create(
         nameof(Aspect),
         typeof(Aspect),
@@ -79,6 +94,12 @@ public sealed class ExoPlayerView : View
     {
         get => (bool)GetValue(IsPlayingProperty);
         set => SetValue(IsPlayingProperty, value);
+    }
+
+    public bool IsPlaybackActive
+    {
+        get => (bool)GetValue(IsPlaybackActiveProperty);
+        set => SetValue(IsPlaybackActiveProperty, value);
     }
 
     public Aspect Aspect

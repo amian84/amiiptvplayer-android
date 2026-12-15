@@ -2343,7 +2343,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
             await _playerViewModel.PlayChannelAsync(toPlay, cancellationToken);
             await _historyStore.AddAsync(toPlay.Channel.StreamUrl, cancellationToken);
-            await Shell.Current.GoToAsync("PlayerPage");
+            await Shell.Current.GoToAsync(
+                PlayerViewModel.PlayerRoute(Shell.Current.CurrentPage?.GetType().Name));
             ErrorMessage = null;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)

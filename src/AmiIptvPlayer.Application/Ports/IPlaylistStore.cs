@@ -13,4 +13,12 @@ public interface IPlaylistStore
     Task SetActiveAsync(string id, CancellationToken cancellationToken);
 
     Task DeleteAsync(string id, CancellationToken cancellationToken);
+
+    // Sustituye todas las listas y la activa de una vez (importar
+    // configuración): la activa solo vale si está entre las listas;
+    // si no, ninguna queda activa.
+    Task ReplaceAllAsync(
+        IReadOnlyList<SavedPlaylist> playlists,
+        string? activeId,
+        CancellationToken cancellationToken);
 }

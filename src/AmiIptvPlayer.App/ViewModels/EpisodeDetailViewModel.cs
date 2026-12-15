@@ -233,7 +233,7 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
         try
         {
             await _playerViewModel.PlayChannelAsync(_episode, cancellationToken);
-            await Shell.Current.GoToAsync("PlayerPage");
+            await Shell.Current.GoToAsync(PlayerViewModel.PlayerRoute("EpisodeDetailPage"));
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

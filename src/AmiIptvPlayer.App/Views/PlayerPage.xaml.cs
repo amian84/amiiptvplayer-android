@@ -10,7 +10,7 @@ using AndroidX.Media3.UI;
 
 namespace AmiIptvPlayer.App.Views;
 
-public sealed partial class PlayerPage : ContentPage
+public sealed partial class PlayerPage : ContentPage, IQueryAttributable
 {
     private readonly PlayerViewModel _viewModel;
     private readonly ILogger<PlayerPage> _logger;
@@ -55,9 +55,24 @@ public sealed partial class PlayerPage : ContentPage
     private void OnPlayWhenReadyChanged(object? sender, ExoPlayerPlayWhenReadyChangedEventArgs e) =>
         _viewModel.ReportFullscreenNativePlaybackState(e.PlayWhenReady);
 
+    // Página de origen explícita en la ruta (?origin=HomePage): la
+    // pila de Shell no siempre incluye la raíz de la sección y
+    // deducirla de la penúltima página mandaba atrás a Canales
+    // aunque se hubiera abierto desde Inicio.
+    public void ApplyQueryAttributes(IDictionary<string, object> query)
+    {
+        if (query.TryGetValue("origin", out object? origin)
+            && origin is string originPage
+            && PlayerViewModel.RouteForOriginPage(originPage) is { } route)
+        {
+            _originRoute = route;
+        }
+    }
+
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        PlayerElement.IsPlaybackActive = true;
         // La sección desde la que se abrió el reproductor (la página
         // debajo de esta en la pila de navegación): la salida navega a
         // su ruta absoluta. Solo se guarda la primera vez.
@@ -95,6 +110,7 @@ public sealed partial class PlayerPage : ContentPage
     protected override void OnDisappearing()
     {
         base.OnDisappearing();
+        PlayerElement.IsPlaybackActive = false;
         // Al salir del reproductor se para de verdad (pauta 45): Stop
         // del elemento nativo y StopAll del coordinador, que además vacía
         // la fuente del ViewModel. Solo pausar conservaba la fuente y un

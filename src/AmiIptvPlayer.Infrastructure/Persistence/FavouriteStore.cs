@@ -44,6 +44,16 @@ public sealed class FavouriteStore : IFavouriteStore
         }
     }
 
+    public async Task ReplaceAllAsync(
+        IReadOnlyList<Uri> streamUrls,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(streamUrls);
+        await _store.WriteAsync(
+            streamUrls.Select(url => url.AbsoluteUri).Distinct().ToList(),
+            cancellationToken);
+    }
+
     // Corrupt stored values are skipped instead of failing the whole read.
     private static Uri? TryParseUri(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) ? uri : null;

@@ -475,7 +475,7 @@ public sealed partial class GuideViewModel : ObservableObject
             }
 
             await _playerViewModel.PlayChannelAsync(toPlay, cancellationToken);
-            await Shell.Current.GoToAsync("PlayerPage");
+            await Shell.Current.GoToAsync(PlayerViewModel.PlayerRoute("GuidePage"));
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

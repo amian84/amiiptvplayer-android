@@ -2,9 +2,11 @@ using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.App.Views;
 using AmiIptvPlayer.App.Views.Controls;
+using AmiIptvPlayer.Application.Configuration;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Application.Themes;
 using AmiIptvPlayer.Domain.Results;
 using AmiIptvPlayer.Infrastructure.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
@@ -59,7 +61,9 @@ public static class MauiProgram
             sp.GetRequiredService<ILogService>(),
             sp.GetRequiredService<ChannelsViewModel>(),
             sp.GetRequiredService<IPlaylistCacheStore>(),
-            sp.GetRequiredService<INotificationService>()));
+            sp.GetRequiredService<INotificationService>(),
+            sp.GetRequiredService<ConfigurationTransferService>(),
+            sp.GetRequiredService<ThemeService>()));
         builder.Services.AddSingleton<ChannelsViewModel>();
         builder.Services.AddSingleton<PlayerViewModel>();
         builder.Services.AddTransient<SeriesDetailViewModel>();

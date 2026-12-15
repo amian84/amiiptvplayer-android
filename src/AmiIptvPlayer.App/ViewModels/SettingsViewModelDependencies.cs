@@ -1,5 +1,7 @@
+using AmiIptvPlayer.Application.Configuration;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Application.Themes;
 using Microsoft.Extensions.Logging;
 
 namespace AmiIptvPlayer.App.ViewModels;
@@ -28,4 +30,10 @@ public sealed record SettingsViewModelDependencies(
     // Registro de notificaciones internas (pauta 73): opcional, sin él
     // el refresco manual de la EPG no se apunta en la sección
     // «Notificaciones».
-    INotificationService? NotificationService = null);
+    INotificationService? NotificationService = null,
+    // Exportar/importar configuración (decisión de David del
+    // 2026-12-15): opcional, sin él los botones lo dicen en el
+    // estado en vez de fallar. ThemeService aplica el tema
+    // importado sin reiniciar.
+    ConfigurationTransferService? ConfigurationTransfer = null,
+    ThemeService? ThemeService = null);

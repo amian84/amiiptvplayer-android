@@ -65,6 +65,13 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
 
     public void Play()
     {
+        // Vista de una página ya no visible (instancia vieja ligada
+        // al ViewModel singleton): nunca reproduce ni reclama.
+        if (!VirtualView.IsPlaybackActive)
+        {
+            return;
+        }
+
         try
         {
             ClaimPlayback();
@@ -270,7 +277,7 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
                 // fuente nueva: solo suena si ShouldAutoPlay e IsPlaying
                 // lo piden; en caso contrario el nativo se pausa aunque
                 // la fuente no cambie.
-                if (VirtualView.ShouldAutoPlay && VirtualView.IsPlaying)
+                if (VirtualView.IsPlaybackActive && VirtualView.ShouldAutoPlay && VirtualView.IsPlaying)
                 {
                     ClaimPlayback();
                     player.Play();
@@ -288,7 +295,7 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
             _audioTracksLogged = false;
             player.SetMediaItem(MediaItem.FromUri(global::Android.Net.Uri.Parse(url)));
             player.Prepare();
-            if (VirtualView.ShouldAutoPlay && VirtualView.IsPlaying)
+            if (VirtualView.IsPlaybackActive && VirtualView.ShouldAutoPlay && VirtualView.IsPlaying)
             {
                 ClaimPlayback();
                 player.Play();
@@ -411,6 +418,20 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     // acto sin tocar el estado único.
     private void OnPlayWhenReadyChanged(bool playWhenReady)
     {
+        // Vista no visible: su play/pause nativo no sincroniza con
+        // el coordinador (era la mitad del bucle pausa/reanudar de
+        // las instancias viejas de Inicio); si intentaba sonar, se
+        // para en el acto.
+        if (!VirtualView.IsPlaybackActive)
+        {
+            if (playWhenReady)
+            {
+                PauseFromClaim();
+            }
+
+            return;
+        }
+
         bool isClaimHolder = IsClaimHolder();
         bool anotherIsClaimHolder = !isClaimHolder && HasClaimHolder();
         if (anotherIsClaimHolder)
@@ -426,6 +447,13 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         if (playWhenReady)
         {
             ClaimPlayback();
+        }
+        else if (!isClaimHolder)
+        {
+            // Pausa sin reclamo: no es el usuario pausando el que
+            // suena, es un reproductor duplicado al que se le impuso
+            // la pausa; no debe llegar al coordinador.
+            return;
         }
         else
         {
