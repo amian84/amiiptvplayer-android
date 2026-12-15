@@ -154,6 +154,13 @@ repositorio de trabajo) sobre los archivos tocados.
 - El timeout por lista guardada se almacena y se valida, pero la
   descarga usa el timeout global de las opciones.
 
+## Comunidad
+
+Tenemos un [grupo de Telegram](https://t.me/+VMKjSb5ncssaZ64G) para
+resolver dudas, aceptar sugerencias de funcionalidades y dar
+feedback. Pásate y cuéntanos qué te parece la app o qué te gustaría
+que hiciera.
+
 ## Licencia
 
 La app distribuida es GPL-3.0 porque incluye la extensión FFmpeg de
