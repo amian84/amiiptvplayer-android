@@ -135,17 +135,6 @@ lista, con su matching canal ↔ EPG persistido; los errores se
 muestran en español y las URLs con credenciales nunca van a los
 registros ni a la interfaz.
 
-## Reglas de código
-
-El proyecto sigue las reglas Bundleport para .NET 10: `Nullable`
-activado, avisos como errores, gestión central de paquetes,
-namespaces de ámbito de archivo, clases `sealed`, records para DTOs,
-async con `CancellationToken`, sin `new HttpClient()` (se usa
-`IHttpClientFactory`), DI por constructor y patrón `Result` para los
-errores esperados. Antes de entregar, se pasa el self-grep
-DN-01…DN-19 (`scripts/bundleport-dotnet-self-grep.sh`, en el
-repositorio de trabajo) sobre los archivos tocados.
-
 ## Pendiente
 
 - Descargas para ver sin conexión.
