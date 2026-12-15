@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text;
 using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Configuration;
@@ -676,11 +677,18 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             await Task.Yield();
-            string json;
+            string? json;
             await using (Stream stream = await picked.OpenReadAsync())
             using (var reader = new StreamReader(stream))
             {
-                json = await reader.ReadToEndAsync(cancellationToken);
+                json = await ReadBoundedAsync(reader, cancellationToken);
+            }
+
+            if (json is null)
+            {
+                ConfigurationStatusMessage =
+                    "El archivo no es una configuración válida de AmiIptvPlayer.";
+                return;
             }
 
             Result<AppConfigurationExport> parsed =
@@ -737,6 +745,28 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             EndBusy();
         }
+    }
+
+    // Lee el fichero elegido con tope: sin él, elegir por error un
+    // fichero enorme lo cargaría entero en memoria antes de que
+    // Parse pudiera rechazarlo. Null si supera el tope.
+    private static async Task<string?> ReadBoundedAsync(
+        StreamReader reader,
+        CancellationToken cancellationToken)
+    {
+        var builder = new StringBuilder();
+        char[] buffer = new char[8192];
+        int read;
+        while ((read = await reader.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            builder.Append(buffer, 0, read);
+            if (builder.Length > ConfigurationTransferService.MaxImportJsonLength)
+            {
+                return null;
+            }
+        }
+
+        return builder.ToString();
     }
 
     [RelayCommand]

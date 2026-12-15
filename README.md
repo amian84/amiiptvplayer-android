@@ -124,7 +124,10 @@ Navegación por menú lateral, en vertical y horizontal:
   para arrancar sin descargar y actualización en segundo plano.
 - **Ajustes:** contadores, visualización (separadores, agrupación,
   adultos), refresco de lista y EPG, clave de TMDB, registros de
-  depuración opcionales y acerca de.
+  depuración opcionales, exportar/importar la configuración
+  (listas, ajustes, favoritos, historial y clave de TMDB en un
+  JSON portable, con aviso de que contiene datos sensibles) y
+  acerca de.
 - **Temas:** modo oscuro/claro, 6 colores de acento predefinidos
   (verde azulado, azul, morado, rojo, naranja, verde) y color
   personalizado con paleta y código hex. La elección se guarda en
@@ -133,15 +136,13 @@ Navegación por menú lateral, en vertical y horizontal:
 La guía EPG (XMLTV, también `.xml.gz`) se descarga y se cachea por
 lista, con su matching canal ↔ EPG persistido; los errores se
 muestran en español y las URLs con credenciales nunca van a los
-registros ni a la interfaz.
+registros ni a las notificaciones.
 
 ## Pendiente
 
 - Descargas para ver sin conexión.
 - Matching con TMDB (hoy la ficha muestra la información de la lista
   y el hueco para TMDB; la llamada aún no está implementada).
-- El timeout por lista guardada se almacena y se valida, pero la
-  descarga usa el timeout global de las opciones.
 
 ## Comunidad
 

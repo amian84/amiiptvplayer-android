@@ -124,7 +124,7 @@ public sealed class ExoPlayerView : View
 
     public void Play()
     {
-        SetKeepScreenOn(true);
+        SetKeepScreenOn(IsPlaybackActive);
         (Handler as IExoPlayerViewHandler)?.Play();
     }
 
@@ -153,7 +153,8 @@ public sealed class ExoPlayerView : View
     {
         if (bindable is ExoPlayerView view)
         {
-            view.SetKeepScreenOn(newValue is true && view.Source is not null);
+            view.SetKeepScreenOn(
+                newValue is true && view.Source is not null && view.IsPlaybackActive);
         }
     }
 

@@ -72,6 +72,10 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        // Cada aparición es una salida nueva: si esta instancia
+        // quedó en la pila tras salir y reaparece, el atrás no debe
+        // tragarse por el _exiting de la salida anterior.
+        _exiting = false;
         PlayerElement.IsPlaybackActive = true;
         // La sección desde la que se abrió el reproductor (la página
         // debajo de esta en la pila de navegación): la salida navega a

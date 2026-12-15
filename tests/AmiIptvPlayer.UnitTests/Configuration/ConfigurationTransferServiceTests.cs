@@ -10,6 +10,11 @@ namespace AmiIptvPlayer.UnitTests.Configuration;
 
 public sealed class ConfigurationTransferServiceTests
 {
+    private static readonly System.Text.Json.JsonSerializerOptions CamelCaseJson = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+    };
+
     private static readonly SavedPlaylist Playlist = new(
         "id-1",
         "Mi lista",
@@ -37,7 +42,7 @@ public sealed class ConfigurationTransferServiceTests
             _historyStore,
             _appSettingsStore,
             _themeStore,
-            TimeProvider.System,
+            new FakeTimeProvider(DateTimeOffset.UnixEpoch),
             _playlistCacheStore,
             _epgGuideStore,
             _epgMatchStore);
@@ -71,6 +76,7 @@ public sealed class ConfigurationTransferServiceTests
         parsed.IsSuccess.Should().BeTrue();
         AppConfigurationExport export = parsed.Value!;
         export.Version.Should().Be(AppConfigurationExport.CurrentVersion);
+        export.ExportedAtUtc.Should().Be(DateTimeOffset.UnixEpoch);
         export.ActivePlaylistId.Should().Be("id-1");
         export.Playlists.Should().ContainSingle()
             .Which.Should().BeEquivalentTo(new ExportedPlaylist(
@@ -267,5 +273,151 @@ public sealed class ConfigurationTransferServiceTests
             Arg.Any<IReadOnlyList<SavedPlaylist>>(),
             null,
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void Should_RejectFile_When_PlaylistIdsAreDuplicated()
+    {
+        var export = new AppConfigurationExport(
+            AppConfigurationExport.CurrentVersion,
+            DateTimeOffset.UnixEpoch,
+            [
+                new ExportedPlaylist(
+                    "id-1", "Una", "https://example.com/a.m3u", "", 30, "Default", null),
+                new ExportedPlaylist(
+                    "id-1", "Otra", "https://example.com/b.m3u", "", 30, "Default", null),
+            ],
+            "id-1",
+            new ExportedSettings(true, true, true, false, 24, 5, false, false, null),
+            null,
+            [],
+            []);
+        string json = System.Text.Json.JsonSerializer.Serialize(export, CamelCaseJson);
+
+        Result<AppConfigurationExport> parsed = ConfigurationTransferService.Parse(json);
+
+        parsed.IsFailure.Should().BeTrue();
+        parsed.DomainError!.Code.Should().Be("configuration.invalid_file");
+    }
+
+    [Fact]
+    public void Should_RejectFile_When_EpgCustomUrlIsNotHttp()
+    {
+        string json = """
+            {
+              "version": 1,
+              "exportedAtUtc": "2026-12-15T00:00:00+00:00",
+              "playlists": [
+                {
+                  "id": "id-1",
+                  "name": "Rota",
+                  "url": "https://example.com/list.m3u",
+                  "userAgent": "",
+                  "timeoutSeconds": 30,
+                  "epgMode": "Custom",
+                  "epgCustomUrl": "file:///etc/passwd"
+                }
+              ],
+              "activePlaylistId": "id-1",
+              "settings": {
+                "resetFiltersOnTabChange": true,
+                "hideSeparators": true,
+                "groupChannels": true,
+                "hideAdultContent": false,
+                "epgRefreshIntervalHours": 24,
+                "playlistRefreshIntervalHours": 5,
+                "refreshPlaylistOnStartup": false,
+                "debugLoggingEnabled": false,
+                "tmdbApiKey": null
+              },
+              "theme": null,
+              "favourites": [],
+              "history": []
+            }
+            """;
+
+        Result<AppConfigurationExport> parsed = ConfigurationTransferService.Parse(json);
+
+        parsed.IsFailure.Should().BeTrue();
+        parsed.DomainError!.Code.Should().Be("configuration.invalid_file");
+    }
+
+    [Fact]
+    public void Should_RejectFile_When_JsonExceedsSizeLimit()
+    {
+        string json = new(' ', ConfigurationTransferService.MaxImportJsonLength + 1);
+
+        Result<AppConfigurationExport> parsed = ConfigurationTransferService.Parse(json);
+
+        parsed.IsFailure.Should().BeTrue();
+        parsed.DomainError!.Code.Should().Be("configuration.invalid_file");
+    }
+
+    [Fact]
+    public async Task Should_NotTouchStores_When_ImportedConfigurationIsInvalid()
+    {
+        var export = new AppConfigurationExport(
+            AppConfigurationExport.CurrentVersion,
+            DateTimeOffset.UnixEpoch,
+            [
+                new ExportedPlaylist(
+                    "id-1", "Rota", "file:///etc/passwd", "", 30, "Default", null),
+            ],
+            "id-1",
+            new ExportedSettings(true, true, true, false, 24, 5, false, false, null),
+            null,
+            [],
+            []);
+
+        Result result = await CreateService().ImportAsync(export, CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        await _playlistStore.DidNotReceive().ReplaceAllAsync(
+            Arg.Any<IReadOnlyList<SavedPlaylist>>(),
+            Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+        await _favouriteStore.DidNotReceive().ReplaceAllAsync(
+            Arg.Any<IReadOnlyList<Uri>>(),
+            Arg.Any<CancellationToken>());
+        await _historyStore.DidNotReceive().ReplaceAllAsync(
+            Arg.Any<IReadOnlyList<Uri>>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_NormalizePlaylistAndTheme_When_ImportedValuesAreOutOfRange()
+    {
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
+        var export = new AppConfigurationExport(
+            AppConfigurationExport.CurrentVersion,
+            DateTimeOffset.UnixEpoch,
+            [
+                new ExportedPlaylist(
+                    "id-1",
+                    "Mi lista",
+                    "https://example.com/list.m3u",
+                    "",
+                    999_999,
+                    "5",
+                    null),
+            ],
+            "id-1",
+            new ExportedSettings(true, true, true, false, 24, 5, false, false, null),
+            new ExportedTheme("Custom", "no-es-un-hex", true),
+            [],
+            []);
+
+        Result result = await CreateService().ImportAsync(export, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await _playlistStore.Received(1).ReplaceAllAsync(
+            Arg.Is<IReadOnlyList<SavedPlaylist>>(playlists =>
+                playlists.Count == 1
+                && playlists[0].TimeoutSeconds == 30
+                && playlists[0].EpgMode == EpgSourceMode.Default),
+            "id-1",
+            Arg.Any<CancellationToken>());
+        await _themeStore.DidNotReceive()
+            .SaveAsync(Arg.Any<ThemeChoice>(), Arg.Any<CancellationToken>());
     }
 }

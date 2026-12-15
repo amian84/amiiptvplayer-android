@@ -23,6 +23,11 @@ namespace AmiIptvPlayer.Application.Configuration;
 // (o cuya URL haya cambiado) para dejar la app consistente.
 public sealed class ConfigurationTransferService
 {
+    // Tope del fichero importado: una configuración real (listas,
+    // favoritos e historial) pesa muy por debajo; sin tope, elegir
+    // por error un fichero enorme lo cargaría entero en memoria.
+    public const int MaxImportJsonLength = 10_000_000;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -110,6 +115,11 @@ public sealed class ConfigurationTransferService
     public static Result<AppConfigurationExport> Parse(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
+        if (json.Length > MaxImportJsonLength)
+        {
+            return Result.Failure<AppConfigurationExport>(ConfigurationErrors.InvalidFile);
+        }
+
         AppConfigurationExport? export;
         try
         {
@@ -125,23 +135,10 @@ public sealed class ConfigurationTransferService
             return Result.Failure<AppConfigurationExport>(ConfigurationErrors.InvalidFile);
         }
 
-        if (export.Version > AppConfigurationExport.CurrentVersion)
-        {
-            return Result.Failure<AppConfigurationExport>(
-                ConfigurationErrors.UnsupportedVersion);
-        }
-
-        if (export.Version < 1
-            || export.Playlists is null
-            || export.Settings is null
-            || export.Favourites is null
-            || export.History is null
-            || export.Playlists.Any(playlist => !IsValid(playlist)))
-        {
-            return Result.Failure<AppConfigurationExport>(ConfigurationErrors.InvalidFile);
-        }
-
-        return Result.Success(export);
+        DomainError? error = Validate(export);
+        return error is null
+            ? Result.Success(export)
+            : Result.Failure<AppConfigurationExport>(error);
     }
 
     // Aplica una configuración ya validada sustituyendo la actual:
@@ -153,9 +150,13 @@ public sealed class ConfigurationTransferService
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(export);
-        if (export.Version > AppConfigurationExport.CurrentVersion)
+
+        // Validar antes de tocar ningún almacén: un fichero inválido
+        // no debe dejar la configuración a medias (listas nuevas con
+        // ajustes viejos) ni reventar a mitad de la sustitución.
+        if (Validate(export) is { } error)
         {
-            return Result.Failure(ConfigurationErrors.UnsupportedVersion);
+            return Result.Failure(error);
         }
 
         IReadOnlyList<SavedPlaylist> previous =
@@ -255,11 +256,38 @@ public sealed class ConfigurationTransferService
         }
     }
 
+    private static DomainError? Validate(AppConfigurationExport export)
+    {
+        if (export.Version > AppConfigurationExport.CurrentVersion)
+        {
+            return ConfigurationErrors.UnsupportedVersion;
+        }
+
+        // Ids duplicados: la exportación nunca los produce y con
+        // ellos la lista activa y las cachés por id serían ambiguas.
+        bool valid = export.Version >= 1
+            && export.Playlists is not null
+            && export.Settings is not null
+            && export.Favourites is not null
+            && export.History is not null
+            && export.Playlists.All(IsValid)
+            && export.Playlists
+                .Select(playlist => playlist.Id)
+                .Distinct(StringComparer.Ordinal)
+                .Count() == export.Playlists.Count;
+        return valid ? null : ConfigurationErrors.InvalidFile;
+    }
+
     private static bool IsValid(ExportedPlaylist? playlist) =>
         playlist is not null
         && !string.IsNullOrWhiteSpace(playlist.Id)
         && !string.IsNullOrWhiteSpace(playlist.Name)
-        && Uri.TryCreate(playlist.Url, UriKind.Absolute, out Uri? url)
+        && IsHttpUrl(playlist.Url)
+        && (string.IsNullOrWhiteSpace(playlist.EpgCustomUrl)
+            || IsHttpUrl(playlist.EpgCustomUrl.Trim()));
+
+    private static bool IsHttpUrl(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out Uri? url)
         && (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps);
 
     private static ExportedPlaylist ToExported(SavedPlaylist playlist) =>
@@ -278,21 +306,40 @@ public sealed class ConfigurationTransferService
             playlist.Name,
             new Uri(playlist.Url, UriKind.Absolute),
             playlist.UserAgent ?? string.Empty,
-            playlist.TimeoutSeconds > 0 ? playlist.TimeoutSeconds : 30,
+            // Mismo rango que valida el formulario de Mis listas.
+            playlist.TimeoutSeconds is >= 5 and <= 300 ? playlist.TimeoutSeconds : 30,
             null,
             Enum.TryParse(playlist.EpgMode, ignoreCase: true, out EpgSourceMode mode)
+            && Enum.IsDefined(mode)
                 ? mode
                 : EpgSourceMode.Default,
             string.IsNullOrWhiteSpace(playlist.EpgCustomUrl)
                 ? null
                 : playlist.EpgCustomUrl.Trim());
 
-    private static ThemeChoice? ToTheme(ExportedTheme? theme) =>
-        theme is not null
-        && Enum.TryParse(theme.Preset, ignoreCase: true, out ThemePreset preset)
-        && Enum.IsDefined(preset)
-            ? new ThemeChoice(preset, theme.CustomHex, theme.IsDark)
-            : null;
+    // Mismas reglas que ThemeService.Validate: un tema inválido del
+    // fichero (preset desconocido, Custom sin hex válido) no se
+    // guarda tal cual; se conserva el tema actual.
+    private static ThemeChoice? ToTheme(ExportedTheme? theme)
+    {
+        if (theme is null
+            || !Enum.TryParse(theme.Preset, ignoreCase: true, out ThemePreset preset)
+            || !Enum.IsDefined(preset))
+        {
+            return null;
+        }
+
+        return preset is ThemePreset.Custom
+            ? IsValidHex(theme.CustomHex)
+                ? new ThemeChoice(preset, theme.CustomHex!.ToUpperInvariant(), theme.IsDark)
+                : null
+            : new ThemeChoice(preset, null, theme.IsDark);
+    }
+
+    private static bool IsValidHex(string? value) =>
+        value is { Length: 7 }
+        && value[0] == '#'
+        && value[1..].All(Uri.IsHexDigit);
 
     private static List<Uri> ParseUris(IReadOnlyList<string> values) =>
         values

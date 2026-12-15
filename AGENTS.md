@@ -718,9 +718,11 @@
   `ExoPlayerView.IsPlaybackActive` (la página lo activa en
   `OnAppearing` y lo desactiva en `OnDisappearing`, Inicio y
   pantalla completa) es la puerta: el manejador de una vista no
-  activa nunca reproduce, nunca reclama y nunca sincroniza su
-  playWhenReady con el coordinador; y una pausa nativa sin reclamo
-  tampoco llega al coordinador.
+  activa nunca reproduce, nunca reclama, no carga la fuente ni
+  levanta MediaOpened/MediaFailed y nunca sincroniza su
+  playWhenReady con el coordinador; al activarse re-aplica la
+  fuente (mapper de `IsPlaybackActive`); y una pausa nativa sin
+  reclamo tampoco llega al coordinador.
 - Exportar/importar configuración (decisión de David del
   2026-12-15): facilidad gratuita manual frente a la futura
   sincronización cloud de pago. En Ajustes, sección
@@ -735,8 +737,10 @@
   tema, favoritos, historial y la clave API de TMDB (David: quien
   la puso debe poder exportarla e importarla). No viajan cachés
   (copia de lista, guía EPG, matching), logs ni notificaciones;
-  al importar se borran las cachés de las listas que ya no
-  existan o cambien de URL. El fichero contiene datos sensibles
+  al importar se borra la copia local de las listas que ya no
+  existan o cambien de URL, y la guía/matching de las que
+  desaparezcan (si el id sigue con otra URL, la guía y el
+  matching se invalidan solos por el hash de la fuente EPG). El fichero contiene datos sensibles
   (URLs de lista con posibles credenciales y la clave de TMDB):
   la UI avisa de guardarlo en sitio seguro y nunca se registra su
   contenido en logs (ToString redactados en los records).
