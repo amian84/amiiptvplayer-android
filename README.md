@@ -15,6 +15,37 @@ reproducen con un reproductor propio `ExoPlayerView` sobre ExoPlayer
 audio AC-3/E-AC-3 por software. Un solo reproductor suena a la vez en
 toda la app; a pantalla completa va en horizontal.
 
+## Capturas
+
+<p align="center">
+  <img src="docs/screenshots/startup.jpg" alt="Pantalla de arranque cargando la lista y la EPG" width="240" />
+  <img src="docs/screenshots/home.jpg" alt="Inicio con reproductor en línea y carruseles Ahora TV y Películas" width="240" />
+  <img src="docs/screenshots/menu.jpg" alt="Menú lateral de navegación" width="240" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/channel-info.jpg" alt="Canales con la ficha del programa EPG en emisión" width="240" />
+  <img src="docs/screenshots/channel-variants.jpg" alt="Selector de variantes de un canal repetido" width="240" />
+  <img src="docs/screenshots/guide.jpg" alt="Guía EPG por horas desde el programa en emisión" width="240" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/movies.jpg" alt="Cine con secciones de películas" width="240" />
+  <img src="docs/screenshots/all-movies.jpg" alt="Todas las películas con grupos y búsqueda" width="240" />
+  <img src="docs/screenshots/series.jpg" alt="Series agrupadas con grupos y búsqueda" width="240" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/series-seasons.jpg" alt="Detalle de serie con sus temporadas" width="240" />
+  <img src="docs/screenshots/series-episodes.jpg" alt="Episodios de una temporada" width="240" />
+  <img src="docs/screenshots/notifications.jpg" alt="Notificaciones internas de cargas y errores" width="240" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/settings.jpg" alt="Ajustes con contadores y refresco de la lista" width="240" />
+  <img src="docs/screenshots/settings-epg.jpg" alt="Ajustes de la guía de TV (EPG)" width="240" />
+  <img src="docs/screenshots/settings-tmdb.jpg" alt="Ajustes de TMDB y registros de depuración" width="240" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/themes.jpg" alt="Temas: modo y colores de acento" width="240" />
+</p>
+
 ## Requisitos
 
 - .NET 10 SDK (ver `global.json`)
