@@ -525,7 +525,17 @@
   un segundo toque mientras se navega al reproductor (`_navigatingToPlayer`,
   se libera en `finally`); sin él, dos `GoToAsync("PlayerPage")` seguidos
   apilan dos `PlayerPage` (transient, cada una con su `ExoPlayerView`) y
-  suenan las dos a la vez.
+  suenan las dos a la vez. Las cuatro entradas a pantalla completa
+  (Canales/Inicio, Guía y fichas de película y episodio) reproducen
+  y navegan por el camino único
+  `PlayerViewModel.PlayChannelAndNavigateAsync`: si la navegación a
+  `PlayerPage` falla después de ordenar reproducir, la reproducción
+  se para (`StopFullscreen`) y el coordinador queda en estado
+  limpio, sin quedar «sonando» a pantalla completa sin página ni
+  volver a sonar en línea; el canal se conserva para reanudar y el
+  fallo se relanza para que cada entrada enseñe su error
+  (decisión de David del 2026-12-16, OQ-3 de la revisión de la
+  PR #5).
 - Ajustes: sin botón «Cuenta Xtream» (eliminado); campo «Clave API de TMDB
   (opcional)» con guardado por botón (`IAppSettingsStore`, clave
   `TmdbApiKey`, vacía por defecto). Refrescar la EPG y la lista va por

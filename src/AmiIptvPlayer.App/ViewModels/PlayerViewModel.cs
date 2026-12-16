@@ -186,6 +186,35 @@ public sealed partial class PlayerViewModel : ObservableObject
         return Task.CompletedTask;
     }
 
+    // Reproduce a pantalla completa y navega a PlayerPage: es el
+    // camino único de las cuatro entradas (Canales/Inicio, Guía y
+    // fichas de película y episodio). Si la navegación falla después
+    // de ordenar reproducir, se para la reproducción y el
+    // coordinador queda en estado limpio, en vez de quedar
+    // «sonando» a pantalla completa sin PlayerPage ni volver a
+    // sonar en línea (decisión de David del 2026-12-16, OQ-3 de la
+    // revisión de la PR #5). El fallo se relanza para que cada
+    // entrada enseñe su error como hasta ahora.
+    public async Task PlayChannelAndNavigateAsync(
+        ChannelItemViewModel channel,
+        Func<Task> navigateAsync,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        ArgumentNullException.ThrowIfNull(navigateAsync);
+        await PlayChannelAsync(channel, cancellationToken);
+        try
+        {
+            await navigateAsync();
+        }
+        catch (Exception ex)
+        {
+            StopFullscreen();
+            LogNavigateToPlayerFailed(ex);
+            throw;
+        }
+    }
+
     // Fallo de reproducción del ExoPlayerView (MediaFailed): ExoPlayer no
     // pudo cargar o decodificar el stream. Sin este puente el reproductor
     // se quedaba en negro sin decir nada: el fallo nunca llegaba a la UI.
@@ -379,4 +408,7 @@ public sealed partial class PlayerViewModel : ObservableObject
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "Playback failed.")]
     private partial void LogPlaybackFailed();
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "Navigation to the player page failed; playback was stopped.")]
+    private partial void LogNavigateToPlayerFailed(Exception exception);
 }

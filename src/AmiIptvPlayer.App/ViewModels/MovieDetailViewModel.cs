@@ -223,8 +223,10 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         _navigatingToPlayer = true;
         try
         {
-            await _playerViewModel.PlayChannelAsync(_movie, cancellationToken);
-            await Shell.Current.GoToAsync(PlayerViewModel.PlayerRoute("MovieDetailPage"));
+            await _playerViewModel.PlayChannelAndNavigateAsync(
+                _movie,
+                () => Shell.Current.GoToAsync(PlayerViewModel.PlayerRoute("MovieDetailPage")),
+                cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

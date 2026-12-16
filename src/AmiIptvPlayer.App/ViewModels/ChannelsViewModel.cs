@@ -2345,11 +2345,20 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 return;
             }
 
-            await _playerViewModel.PlayChannelAsync(toPlay, cancellationToken);
-            await _historyStore.AddAsync(toPlay.Channel.StreamUrl, cancellationToken);
-            Shell shell = Shell.Current
-                ?? throw new InvalidOperationException("The player needs an active Shell.");
-            await shell.GoToAsync(PlayerViewModel.PlayerRoute(originPage));
+            // Si la navegación a PlayerPage falla tras ordenar
+            // reproducir, la reproducción se para (OQ-3): el historial
+            // va dentro del paso de navegación para que un fallo suyo
+            // tampoco deje el coordinador «sonando» sin página.
+            await _playerViewModel.PlayChannelAndNavigateAsync(
+                toPlay,
+                async () =>
+                {
+                    await _historyStore.AddAsync(toPlay.Channel.StreamUrl, cancellationToken);
+                    Shell shell = Shell.Current
+                        ?? throw new InvalidOperationException("The player needs an active Shell.");
+                    await shell.GoToAsync(PlayerViewModel.PlayerRoute(originPage));
+                },
+                cancellationToken);
             ErrorMessage = null;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)

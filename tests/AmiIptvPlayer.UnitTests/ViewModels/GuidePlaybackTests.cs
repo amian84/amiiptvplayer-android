@@ -175,7 +175,7 @@ public sealed class GuidePlaybackTests
     }
 
     [Fact]
-    public async Task Should_PlayChosenVariant_When_GroupedChannelHasMultipleVariants()
+    public async Task Should_ChooseVariantAndStopPlayback_When_NavigationToPlayerFails()
     {
         Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
         ChannelItemViewModel chosenVariant = setup.Guide.Rows[0].Channel.Variants![1];
@@ -184,16 +184,19 @@ public sealed class GuidePlaybackTests
             .Returns(1);
         setup.Guide.SelectedProgramme = setup.Guide.Rows[0].Programmes[0];
 
-        // La navegación a PlayerPage falla en tests (sin Shell) y queda
-        // recogida en el ViewModel; la reproducción ya ha cambiado antes.
+        // La navegación a PlayerPage falla en tests (sin Shell): la
+        // variante elegida queda como canal actual, pero la
+        // reproducción se para y el coordinador queda limpio, sin
+        // «sonar» a pantalla completa sin página (OQ-3).
         await setup.Guide.PlaySelectedCommand.ExecuteAsync(null);
 
         await setup.VariantPicker.Received(1).PickVariantAsync(
             Arg.Is<IReadOnlyList<string>>(labels => labels.Count == 2),
             Arg.Any<CancellationToken>());
         setup.Player.CurrentChannel.Should().Be(chosenVariant);
-        setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
-        setup.Coordinator.IsPlaying.Should().BeTrue();
+        setup.Player.CurrentSource.Should().BeNull();
+        setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+        setup.Coordinator.IsPlaying.Should().BeFalse();
     }
 
     [Fact]
@@ -213,26 +216,21 @@ public sealed class GuidePlaybackTests
     }
 
     [Fact]
-    public async Task Should_StopFullscreenAndResumeInlineWithSingleSound_When_LeavingGuidePlayerForHome()
+    public async Task Should_ResumeInlineWithSingleSound_When_GuidePlayerNavigationFails()
     {
         Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
         ChannelItemViewModel played = setup.Guide.Rows[2].Channel;
         setup.Guide.SelectedProgramme = setup.Guide.Rows[2].Programmes[0];
 
+        // La navegación a PlayerPage falla en tests (sin Shell): la
+        // reproducción se para sola y el coordinador queda limpio,
+        // con el canal conservado para reanudar (OQ-3).
         await setup.Guide.PlaySelectedCommand.ExecuteAsync(null);
 
         setup.Player.CurrentChannel.Should().Be(played);
-        setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
-        setup.Coordinator.IsPlaying.Should().BeTrue();
-
-        // Salir del reproductor (PlayerPage.OnDisappearing): se para y
-        // se vacía la fuente, pero el canal se conserva para reanudar.
-        setup.Player.StopFullscreen();
-
         setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
         setup.Coordinator.IsPlaying.Should().BeFalse();
         setup.Player.CurrentSource.Should().BeNull();
-        setup.Player.CurrentChannel.Should().Be(played);
 
         // Ir a Inicio: una sola reproducción, en línea, sin que quede
         // nada sonando a pantalla completa.

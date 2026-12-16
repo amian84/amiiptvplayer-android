@@ -147,19 +147,64 @@ public sealed class PlayerPlaybackTests
     }
 
     [Fact]
-    public async Task Should_StopInlineFromFullscreen_When_PlayInlineFullscreenIsInvoked()
+    public async Task Should_StopInlineAndFullscreen_When_PlayerNavigationFails()
     {
-        (ChannelsViewModel viewModel, PlayerViewModel player, _) =
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
             await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
         ChannelItemViewModel channel = viewModel.VisibleChannels[0];
         viewModel.PlayInlineCommand.Execute(channel);
 
-        // La navegación a PlayerPage falla en tests (sin Shell) y queda
-        // recogida en el ViewModel; la reproducción ya ha cambiado antes.
+        // La navegación a PlayerPage falla en tests (sin Shell): ni el
+        // reproductor en línea ni el de pantalla completa quedan
+        // sonando y el coordinador queda limpio (OQ-3), sin volver a
+        // sonar en línea.
         await viewModel.PlayInlineFullscreenCommand.ExecuteAsync(null);
 
         viewModel.InlineSource.Should().BeNull();
+        viewModel.InlineIsPlaying.Should().BeFalse();
+        player.CurrentSource.Should().BeNull();
+        player.FullscreenIsPlaying.Should().BeFalse();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+        coordinator.IsPlaying.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_KeepPlayingFullscreen_When_PlayerNavigationSucceeds()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+
+        await player.PlayChannelAndNavigateAsync(
+            channel,
+            () => Task.CompletedTask,
+            TestContext.Current.CancellationToken);
+
+        player.CurrentChannel.Should().Be(channel);
         player.CurrentSource.Should().Be(NewsUri.AbsoluteUri);
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
+        coordinator.IsPlaying.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_StopPlaybackAndRethrow_When_PlayerNavigationThrows()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        var navigationFailure = new InvalidOperationException("No Shell.");
+
+        Func<Task> playAndNavigate = () => player.PlayChannelAndNavigateAsync(
+            channel,
+            () => Task.FromException(navigationFailure),
+            TestContext.Current.CancellationToken);
+
+        await playAndNavigate.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("No Shell.");
+        player.CurrentChannel.Should().Be(channel);
+        player.CurrentSource.Should().BeNull();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+        coordinator.IsPlaying.Should().BeFalse();
     }
 
     [Fact]
