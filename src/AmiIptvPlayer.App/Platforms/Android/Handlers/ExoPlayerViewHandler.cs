@@ -35,6 +35,7 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         [nameof(ExoPlayerView.IsPlaying)] = MapIsPlaying,
         [nameof(ExoPlayerView.ShouldShowPlaybackControls)] = MapShouldShowPlaybackControls,
         [nameof(ExoPlayerView.Aspect)] = MapAspect,
+        [nameof(ExoPlayerView.IsPlaybackActive)] = MapIsPlaybackActive,
     };
 
     // Reproductor que está sonando (pauta 55): solo puede haber un
@@ -65,6 +66,13 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
 
     public void Play()
     {
+        // Vista de una página ya no visible (instancia vieja ligada
+        // al ViewModel singleton): nunca reproduce ni reclama.
+        if (!VirtualView.IsPlaybackActive)
+        {
+            return;
+        }
+
         try
         {
             ClaimPlayback();
@@ -193,6 +201,24 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     private static void MapSource(ExoPlayerViewHandler handler, ExoPlayerView view) =>
         handler.ApplySource(view.Source);
 
+    // Al activarse la vista (su página aparece) se re-aplica la
+    // fuente: mientras estaba inactiva no se cargó nada (instancia
+    // vieja ligada al ViewModel singleton), así que sin esto la
+    // vista visible quedaría muda si la fuente cambió estando
+    // fuera. Al desactivarse se pausa en el acto, sin esperar a
+    // que la página llame a Pause/Stop.
+    private static void MapIsPlaybackActive(ExoPlayerViewHandler handler, ExoPlayerView view)
+    {
+        if (view.IsPlaybackActive)
+        {
+            handler.ApplySource(view.Source);
+        }
+        else
+        {
+            handler.PauseFromClaim();
+        }
+    }
+
     // IsPlaying es el estado que manda el coordinador (pauta 55):
     // false pausa el reproductor nativo de verdad y true lo reproduce,
     // así la pausa del coordinador para el sonido aunque la página no
@@ -263,6 +289,19 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
                 return;
             }
 
+            if (!VirtualView.IsPlaybackActive)
+            {
+                // Vista no visible: no se carga ni bufferiza el
+                // stream (cada instancia vieja descargaba el suyo
+                // en cada cambio de fuente) y sus eventos no deben
+                // ensuciar la UI de la visible. _currentUrl no se
+                // toca: al activarse, MapIsPlaybackActive re-aplica
+                // la fuente y se carga entonces.
+                ReleasePlaybackClaim();
+                player.Pause();
+                return;
+            }
+
             if (string.Equals(_currentUrl, url, StringComparison.Ordinal))
             {
                 // Misma fuente: no se reinicia el stream, pero el estado
@@ -270,7 +309,7 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
                 // fuente nueva: solo suena si ShouldAutoPlay e IsPlaying
                 // lo piden; en caso contrario el nativo se pausa aunque
                 // la fuente no cambie.
-                if (VirtualView.ShouldAutoPlay && VirtualView.IsPlaying)
+                if (VirtualView.IsPlaybackActive && VirtualView.ShouldAutoPlay && VirtualView.IsPlaying)
                 {
                     ClaimPlayback();
                     player.Play();
@@ -288,7 +327,7 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
             _audioTracksLogged = false;
             player.SetMediaItem(MediaItem.FromUri(global::Android.Net.Uri.Parse(url)));
             player.Prepare();
-            if (VirtualView.ShouldAutoPlay && VirtualView.IsPlaying)
+            if (VirtualView.IsPlaybackActive && VirtualView.ShouldAutoPlay && VirtualView.IsPlaying)
             {
                 ClaimPlayback();
                 player.Play();
@@ -303,7 +342,10 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         {
             _currentUrl = null;
             LogError("No se pudo cargar el stream.", ex);
-            VirtualView.RaiseMediaFailed(ex.Message);
+            if (VirtualView.IsPlaybackActive)
+            {
+                VirtualView.RaiseMediaFailed(ex.Message);
+            }
         }
     }
 
@@ -392,6 +434,13 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     // intenta como respaldo, y solo si ya hay pistas que mirar.
     private void OnStreamOpened()
     {
+        // Una instancia vieja que abre no debe limpiar el error ni
+        // apagar el spinner de la vista visible.
+        if (!VirtualView.IsPlaybackActive)
+        {
+            return;
+        }
+
         LogAudioTrackMimeTypes();
         VirtualView.RaiseMediaOpened();
     }
@@ -411,6 +460,20 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     // acto sin tocar el estado único.
     private void OnPlayWhenReadyChanged(bool playWhenReady)
     {
+        // Vista no visible: su play/pause nativo no sincroniza con
+        // el coordinador (era la mitad del bucle pausa/reanudar de
+        // las instancias viejas de Inicio); si intentaba sonar, se
+        // para en el acto.
+        if (!VirtualView.IsPlaybackActive)
+        {
+            if (playWhenReady)
+            {
+                PauseFromClaim();
+            }
+
+            return;
+        }
+
         bool isClaimHolder = IsClaimHolder();
         bool anotherIsClaimHolder = !isClaimHolder && HasClaimHolder();
         if (anotherIsClaimHolder)
@@ -426,6 +489,13 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         if (playWhenReady)
         {
             ClaimPlayback();
+        }
+        else if (!isClaimHolder)
+        {
+            // Pausa sin reclamo: no es el usuario pausando el que
+            // suena, es un reproductor duplicado al que se le impuso
+            // la pausa; no debe llegar al coordinador.
+            return;
         }
         else
         {
@@ -455,8 +525,15 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         }
     }
 
-    private void OnStreamFailed(string? errorMessage) =>
-        VirtualView.RaiseMediaFailed(errorMessage);
+    private void OnStreamFailed(string? errorMessage)
+    {
+        // Una instancia vieja que falla no debe poner error ni
+        // crear notificación si la visible reproduce bien.
+        if (VirtualView.IsPlaybackActive)
+        {
+            VirtualView.RaiseMediaFailed(errorMessage);
+        }
+    }
 
     private void LogAudioTrackMimeTypes()
     {

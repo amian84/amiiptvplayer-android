@@ -1,8 +1,11 @@
 using System.ComponentModel;
+using System.Text;
 using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
+using AmiIptvPlayer.Application.Configuration;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Application.Themes;
 using AmiIptvPlayer.Domain.Epg;
 using AmiIptvPlayer.Domain.Errors;
 using AmiIptvPlayer.Domain.Models;
@@ -29,6 +32,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly ChannelsViewModel? _channelsViewModel;
     private readonly IPlaylistCacheStore _playlistCacheStore;
     private readonly INotificationService _notificationService;
+    private readonly ConfigurationTransferService? _configurationTransfer;
+    private readonly ThemeService? _themeService;
     private bool _loadingSettings;
 
     // Refrescos manuales en segundo plano (pauta 73): sin spinner ni
@@ -76,6 +81,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         _channelsViewModel = dependencies.ChannelsViewModel;
         _playlistCacheStore = dependencies.PlaylistCacheStore ?? NullPlaylistCacheStore.Instance;
         _notificationService = dependencies.NotificationService ?? NullNotificationService.Instance;
+        _configurationTransfer = dependencies.ConfigurationTransfer;
+        _themeService = dependencies.ThemeService;
         EnsureChannelsSubscription();
     }
 
@@ -85,6 +92,14 @@ public sealed partial class SettingsViewModel : ObservableObject
         static async (title, message) =>
             Shell.Current is null
             || await Shell.Current.DisplayAlertAsync(title, message, "Borrar", "Cancelar");
+
+    // Confirmación antes de importar configuración: importar
+    // sustituye listas, ajustes, favoritos e historial actuales.
+    // Sustituible en tests.
+    public Func<string, string, Task<bool>> ConfirmImportAsync { get; set; } =
+        static async (title, message) =>
+            Shell.Current is null
+            || await Shell.Current.DisplayAlertAsync(title, message, "Importar", "Cancelar");
 
     private void BeginBusy()
     {
@@ -234,6 +249,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private string? _debugLogStatusMessage;
+
+    [ObservableProperty]
+    private string? _configurationStatusMessage;
 
     [ObservableProperty]
     private string? _statusMessage;
@@ -579,6 +597,178 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    // Exporta la configuración a un fichero JSON y lo comparte con
+    // el Share del sistema, igual que los registros. El fichero
+    // contiene las listas (con posibles credenciales) y la clave
+    // de TMDB: la sección avisa de guardarlo en sitio seguro y
+    // nunca se registra su contenido.
+    [RelayCommand]
+    private async Task ExportConfigurationAsync(CancellationToken cancellationToken)
+    {
+        if (_configurationTransfer is null)
+        {
+            ConfigurationStatusMessage = "Exportar no está disponible.";
+            return;
+        }
+
+        BeginBusy();
+        try
+        {
+            await Task.Yield();
+            string json = await _configurationTransfer.ExportJsonAsync(cancellationToken);
+            string path = Path.Combine(
+                FileSystem.CacheDirectory,
+                "amiptvplayer-configuracion.json");
+            await File.WriteAllTextAsync(path, json, cancellationToken);
+            ConfigurationStatusMessage =
+                "Configuración exportada. Guarda el archivo en un sitio seguro: "
+                + "contiene tus listas y tu clave de TMDB.";
+            await Share.Default.RequestAsync(new ShareFileRequest
+            {
+                Title = "Configuración de AmiIptvPlayer",
+                File = new ShareFile(path),
+            });
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            ConfigurationStatusMessage = "No se pudo exportar la configuración.";
+            LogExportConfigurationFailed(ex);
+        }
+        finally
+        {
+            EndBusy();
+        }
+    }
+
+    // Importa una configuración exportada: selector de fichero,
+    // validación y confirmación antes de sustituir la actual. Al
+    // terminar se recargan los ajustes, el tema importado se
+    // aplica y la lista activa se recarga.
+    [RelayCommand]
+    private async Task ImportConfigurationAsync(CancellationToken cancellationToken)
+    {
+        if (_configurationTransfer is null)
+        {
+            ConfigurationStatusMessage = "Importar no está disponible.";
+            return;
+        }
+
+        FileResult? picked;
+        try
+        {
+            picked = await FilePicker.Default.PickAsync(new PickOptions
+            {
+                PickerTitle = "Elige tu configuración exportada",
+            });
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            ConfigurationStatusMessage = "No se pudo abrir el selector de archivos.";
+            LogImportConfigurationFailed(ex);
+            return;
+        }
+
+        if (picked is null)
+        {
+            return;
+        }
+
+        BeginBusy();
+        try
+        {
+            await Task.Yield();
+            string? json;
+            await using (Stream stream = await picked.OpenReadAsync())
+            using (var reader = new StreamReader(stream))
+            {
+                json = await ReadBoundedAsync(reader, cancellationToken);
+            }
+
+            if (json is null)
+            {
+                ConfigurationStatusMessage =
+                    "El archivo no es una configuración válida de AmiIptvPlayer.";
+                return;
+            }
+
+            Result<AppConfigurationExport> parsed =
+                ConfigurationTransferService.Parse(json);
+            if (parsed is not { IsSuccess: true, Value: not null })
+            {
+                ConfigurationStatusMessage = parsed.DomainError?.Message
+                    ?? "El archivo no es una configuración válida de AmiIptvPlayer.";
+                return;
+            }
+
+            bool confirmed = await ConfirmImportAsync(
+                "Importar configuración",
+                "Se sustituirán tus listas, ajustes, favoritos e historial "
+                + "actuales por los del archivo. ¿Seguro que quieres importar?");
+            if (!confirmed)
+            {
+                return;
+            }
+
+            Result imported = await _configurationTransfer.ImportAsync(
+                parsed.Value,
+                cancellationToken);
+            if (imported.IsFailure)
+            {
+                ConfigurationStatusMessage = imported.DomainError?.Message
+                    ?? "No se pudo importar la configuración.";
+                return;
+            }
+
+            if (_themeService is not null
+                && parsed.Value.Theme is { } exportedTheme
+                && Enum.TryParse(exportedTheme.Preset, ignoreCase: true, out ThemePreset preset))
+            {
+                await _themeService.ApplyAsync(
+                    new ThemeChoice(preset, exportedTheme.CustomHex, exportedTheme.IsDark),
+                    cancellationToken);
+            }
+
+            _logService.SetEnabled(parsed.Value.Settings.DebugLoggingEnabled);
+            ConfigurationStatusMessage = "Configuración importada.";
+            await LoadAsync(cancellationToken);
+            if (_channelsViewModel is not null)
+            {
+                await _channelsViewModel.ReloadAsync(cancellationToken);
+            }
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            ConfigurationStatusMessage = "No se pudo importar la configuración.";
+            LogImportConfigurationFailed(ex);
+        }
+        finally
+        {
+            EndBusy();
+        }
+    }
+
+    // Lee el fichero elegido con tope: sin él, elegir por error un
+    // fichero enorme lo cargaría entero en memoria antes de que
+    // Parse pudiera rechazarlo. Null si supera el tope.
+    private static async Task<string?> ReadBoundedAsync(
+        StreamReader reader,
+        CancellationToken cancellationToken)
+    {
+        var builder = new StringBuilder();
+        char[] buffer = new char[8192];
+        int read;
+        while ((read = await reader.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            builder.Append(buffer, 0, read);
+            if (builder.Length > ConfigurationTransferService.MaxImportJsonLength)
+            {
+                return null;
+            }
+        }
+
+        return builder.ToString();
+    }
+
     [RelayCommand]
     private async Task ClearHistoryAsync(CancellationToken cancellationToken)
     {
@@ -867,5 +1057,11 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [LoggerMessage(EventId = 11, Level = LogLevel.Error, Message = "Failed to refresh the playlist.")]
     private partial void LogRefreshPlaylistFailed(Exception exception);
+
+    [LoggerMessage(EventId = 12, Level = LogLevel.Error, Message = "Failed to export the configuration.")]
+    private partial void LogExportConfigurationFailed(Exception exception);
+
+    [LoggerMessage(EventId = 13, Level = LogLevel.Error, Message = "Failed to import the configuration.")]
+    private partial void LogImportConfigurationFailed(Exception exception);
 
 }

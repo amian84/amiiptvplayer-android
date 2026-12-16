@@ -7,4 +7,8 @@ public interface IFavouriteStore
     Task AddAsync(Uri streamUrl, CancellationToken cancellationToken);
 
     Task RemoveAsync(Uri streamUrl, CancellationToken cancellationToken);
+
+    // Sustituye todos los favoritos de una vez (importar
+    // configuración).
+    Task ReplaceAllAsync(IReadOnlyList<Uri> streamUrls, CancellationToken cancellationToken);
 }

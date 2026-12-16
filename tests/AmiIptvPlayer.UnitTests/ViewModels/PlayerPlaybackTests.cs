@@ -487,6 +487,25 @@ public sealed class PlayerPlaybackTests
         PlayerViewModel.OriginRouteFromPageTypeNames(["MoviesPage", originPage, "PlayerPage"])
             .Should().Be("..");
 
+    // Arreglo de David del 2026-12-15: atrás desde pantalla completa
+    // abierta en Inicio iba a Canales, porque la pila de Shell no
+    // incluye la raíz de la sección y el origen caía al defecto. La
+    // ruta al reproductor lleva ahora el origen explícito.
+    [Fact]
+    public void Should_CarryHomeOrigin_When_BuildingPlayerRouteFromHome() =>
+        PlayerViewModel.PlayerRoute("HomePage").Should().Be("PlayerPage?origin=HomePage");
+
+    [Fact]
+    public void Should_CarryGuideOrigin_When_BuildingPlayerRouteFromGuide() =>
+        PlayerViewModel.PlayerRoute("GuidePage").Should().Be("PlayerPage?origin=GuidePage");
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("UnknownPage")]
+    public void Should_OmitOrigin_When_OriginPageIsUnknown(string? originPage) =>
+        PlayerViewModel.PlayerRoute(originPage).Should().Be("PlayerPage");
+
     [Fact]
     public void Should_ReturnMoviesRoute_When_OriginRouteStackPenultimateIsMovies() =>
         PlayerViewModel.OriginRouteFromPageTypeNames(["MoviesPage", "PlayerPage"]).Should().Be("//MoviesPage");

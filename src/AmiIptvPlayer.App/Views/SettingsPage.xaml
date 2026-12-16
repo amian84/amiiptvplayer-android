@@ -111,31 +111,36 @@
             <Label Text="{Binding DebugLogStatusMessage}" />
           </VerticalStackLayout>
         </Border>
+        <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">
+          <VerticalStackLayout Spacing="8">
+            <Label Text="Configuración" FontAttributes="Bold" />
+            <Label Text="Exporta tus listas, ajustes, favoritos, historial y clave de TMDB a un archivo para no perderlos si desinstalas la app, e impórtalos cuando quieras. El archivo contiene datos sensibles (tus listas y tu clave): guárdalo en un sitio seguro y no lo compartas."
+                   FontSize="12"
+                   TextColor="{DynamicResource SecondaryTextColor}" />
+            <Button Text="Exportar configuración" Command="{Binding ExportConfigurationCommand}" />
+            <Button Text="Importar configuración" Command="{Binding ImportConfigurationCommand}" />
+            <Label Text="{Binding ConfigurationStatusMessage}" />
+          </VerticalStackLayout>
+        </Border>
         <Button Text="Mis listas" Command="{Binding GoToPlaylistsCommand}" />
         <Button Text="Temas" Command="{Binding GoToThemesCommand}" />
         <Button Text="Favoritos" Command="{Binding GoToFavouritesCommand}" />
         <Button Text="Descargas" Command="{Binding ShowDownloadsInfoCommand}" />
         <Button Text="Borrar historial" Command="{Binding ClearHistoryCommand}" />
-        <!-- Acerca de con la marca oficial AmiIptvPlayer: tarjeta limpia
-             con logo sobre el fondo oscuro de marca, nombre y versión
-             (decisión de David del 2026-12-15, OQ-4 de la PR #4). -->
-        <Border Padding="16" BackgroundColor="#0C141F" StrokeShape="RoundRectangle 12,12,12,12">
-          <VerticalStackLayout Spacing="8">
-            <Image Source="amiptv_logo.png"
-                   SemanticProperties.Description="AmiIptvPlayer"
-                   HeightRequest="180"
-                   Aspect="AspectFit"
-                   HorizontalOptions="Center" />
-            <Label Text="AmiIptvPlayer"
-                   FontAttributes="Bold"
-                   FontSize="20"
-                   TextColor="White"
-                   HorizontalOptions="Center" />
-            <Label Text="{Binding AppVersion, StringFormat='Versión {0}'}"
-                   TextColor="#B0BEC5"
-                   HorizontalOptions="Center" />
-          </VerticalStackLayout>
-        </Border>
+        <!-- Acerca de con la marca oficial AmiIptvPlayer: solo el logo
+             (ya dice el nombre) y la versión, sin recuadro
+             diferenciado, sobre el fondo de Ajustes (decisión de
+             David del 2026-12-15). -->
+        <VerticalStackLayout Padding="16" Spacing="8">
+          <Image Source="amiptv_logo.png"
+                 SemanticProperties.Description="AmiIptvPlayer"
+                 HeightRequest="180"
+                 Aspect="AspectFit"
+                 HorizontalOptions="Center" />
+          <Label Text="{Binding AppVersion, StringFormat='Versión {0}'}"
+                 TextColor="{DynamicResource SecondaryTextColor}"
+                 HorizontalOptions="Center" />
+        </VerticalStackLayout>
         <Label Text="{Binding StatusMessage}" />
       </VerticalStackLayout>
     </ScrollView>

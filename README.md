@@ -15,6 +15,37 @@ reproducen con un reproductor propio `ExoPlayerView` sobre ExoPlayer
 audio AC-3/E-AC-3 por software. Un solo reproductor suena a la vez en
 toda la app; a pantalla completa va en horizontal.
 
+## Capturas
+
+<p align="center">
+  <img src="docs/screenshots/startup.jpg" alt="Pantalla de arranque cargando la lista y la EPG" width="240" />
+  <img src="docs/screenshots/home.jpg" alt="Inicio con reproductor en línea y carruseles Ahora TV y Películas" width="240" />
+  <img src="docs/screenshots/menu.jpg" alt="Menú lateral de navegación" width="240" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/channel-info.jpg" alt="Canales con la ficha del programa EPG en emisión" width="240" />
+  <img src="docs/screenshots/channel-variants.jpg" alt="Selector de variantes de un canal repetido" width="240" />
+  <img src="docs/screenshots/guide.jpg" alt="Guía EPG por horas desde el programa en emisión" width="240" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/movies.jpg" alt="Cine con secciones de películas" width="240" />
+  <img src="docs/screenshots/all-movies.jpg" alt="Todas las películas con grupos y búsqueda" width="240" />
+  <img src="docs/screenshots/series.jpg" alt="Series agrupadas con grupos y búsqueda" width="240" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/series-seasons.jpg" alt="Detalle de serie con sus temporadas" width="240" />
+  <img src="docs/screenshots/series-episodes.jpg" alt="Episodios de una temporada" width="240" />
+  <img src="docs/screenshots/notifications.jpg" alt="Notificaciones internas de cargas y errores" width="240" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/settings.jpg" alt="Ajustes con contadores y refresco de la lista" width="240" />
+  <img src="docs/screenshots/settings-epg.jpg" alt="Ajustes de la guía de TV (EPG)" width="240" />
+  <img src="docs/screenshots/settings-tmdb.jpg" alt="Ajustes de TMDB y registros de depuración" width="240" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/themes.jpg" alt="Temas: modo y colores de acento" width="240" />
+</p>
+
 ## Requisitos
 
 - .NET 10 SDK (ver `global.json`)
@@ -93,7 +124,10 @@ Navegación por menú lateral, en vertical y horizontal:
   para arrancar sin descargar y actualización en segundo plano.
 - **Ajustes:** contadores, visualización (separadores, agrupación,
   adultos), refresco de lista y EPG, clave de TMDB, registros de
-  depuración opcionales y acerca de.
+  depuración opcionales, exportar/importar la configuración
+  (listas, ajustes, favoritos, historial y clave de TMDB en un
+  JSON portable, con aviso de que contiene datos sensibles) y
+  acerca de.
 - **Temas:** modo oscuro/claro, 6 colores de acento predefinidos
   (verde azulado, azul, morado, rojo, naranja, verde) y color
   personalizado con paleta y código hex. La elección se guarda en
@@ -102,26 +136,20 @@ Navegación por menú lateral, en vertical y horizontal:
 La guía EPG (XMLTV, también `.xml.gz`) se descarga y se cachea por
 lista, con su matching canal ↔ EPG persistido; los errores se
 muestran en español y las URLs con credenciales nunca van a los
-registros ni a la interfaz.
-
-## Reglas de código
-
-El proyecto sigue las reglas Bundleport para .NET 10: `Nullable`
-activado, avisos como errores, gestión central de paquetes,
-namespaces de ámbito de archivo, clases `sealed`, records para DTOs,
-async con `CancellationToken`, sin `new HttpClient()` (se usa
-`IHttpClientFactory`), DI por constructor y patrón `Result` para los
-errores esperados. Antes de entregar, se pasa el self-grep
-DN-01…DN-19 (`scripts/bundleport-dotnet-self-grep.sh`, en el
-repositorio de trabajo) sobre los archivos tocados.
+registros ni a las notificaciones.
 
 ## Pendiente
 
 - Descargas para ver sin conexión.
 - Matching con TMDB (hoy la ficha muestra la información de la lista
   y el hueco para TMDB; la llamada aún no está implementada).
-- El timeout por lista guardada se almacena y se valida, pero la
-  descarga usa el timeout global de las opciones.
+
+## Comunidad
+
+Tenemos un [grupo de Telegram](https://t.me/+VMKjSb5ncssaZ64G) para
+resolver dudas, aceptar sugerencias de funcionalidades y dar
+feedback. Pásate y cuéntanos qué te parece la app o qué te gustaría
+que hiciera.
 
 ## Licencia
 

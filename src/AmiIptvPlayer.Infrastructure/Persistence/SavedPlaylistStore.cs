@@ -99,6 +99,19 @@ public sealed class SavedPlaylistStore : IPlaylistStore, IDisposable
         await _store.WriteAsync(new SavedPlaylistsFile(playlists, activeId), cancellationToken);
     }
 
+    public async Task ReplaceAllAsync(
+        IReadOnlyList<SavedPlaylist> playlists,
+        string? activeId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(playlists);
+        string? validActiveId = playlists.Any(p => p.Id == activeId) ? activeId : null;
+        await _store.WriteAsync(
+            new SavedPlaylistsFile(playlists.ToList(), validActiveId),
+            cancellationToken);
+        _epgConfigMigrated = true;
+    }
+
     // Lee las listas y, la primera vez, migra la configuración EPG
     // global anterior a la pauta 69: pasa a ser la de la lista activa
     // (o la de la primera si no hay activa), sin perderla, y el resto

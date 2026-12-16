@@ -55,6 +55,7 @@ public sealed partial class HomePage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        InlinePlayer.IsPlaybackActive = true;
         // Al volver a Inicio se reanuda el canal que estaba sonando (si lo
         // había); la pausa al salir está en OnDisappearing.
         // ResumeInline reanuda si estaba en pausa; si el coordinador ya
@@ -78,6 +79,7 @@ public sealed partial class HomePage : ContentPage
     protected override void OnDisappearing()
     {
         base.OnDisappearing();
+        InlinePlayer.IsPlaybackActive = false;
         InlinePlayer.Pause();
         _viewModel.PauseInline();
     }

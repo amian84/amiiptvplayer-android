@@ -30,9 +30,10 @@
   audio (AC-3/E-AC-3). La app distribuida es GPL-3.0 por ese AAR
   (decisión de David del 2026-12-10; la licencia y el código fuente
   van en el `LICENSE` GPL-3.0 y el README del repo: la tarjeta de
-  «Acerca de» en Ajustes queda limpia, solo logo, nombre y versión,
-  sin texto de licencia, decisión de David del 2026-12-15 tras ser
-  avisado de que ahí iba el aviso GPL). El `MediaElement` del toolkit se eliminó del todo
+  «Acerca de» en Ajustes queda limpia, solo logo y versión, sin
+  nombre repetido ni recuadro diferenciado sobre el fondo de
+  Ajustes, y sin texto de licencia, decisión de David del
+  2026-12-15 tras ser avisado de que ahí iba el aviso GPL). El `MediaElement` del toolkit se eliminó del todo
   (tampoco hay servicio en primer plano ni notificación).
 
 ## Reglas (Bundleport .NET)
@@ -427,8 +428,13 @@
   reanuda sola si vuelve a aparecer (`ExitFullscreen`, solo un play
   nuevo lo levanta). El botón atrás de Android, el gesto atrás y el
   botón de salir de pantalla completa de los controles cierran el
-  reproductor igual. La ruta de origen se calcula desde la pila de
-  navegación con `PlayerViewModel.OriginRouteFromPageTypeNames` (nombres
+  reproductor igual. La página de origen viaja explícita en la
+  ruta (`PlayerViewModel.PlayerRoute`: `PlayerPage?origin=HomePage`,
+  recibida en `PlayerPage.ApplyQueryAttributes`), porque la pila
+  de Shell no siempre incluye la raíz de la sección y deducirla
+  mandaba atrás a Canales aunque se hubiera abierto desde Inicio
+  (arreglo de David del 2026-12-15); la pila queda como respaldo y
+  se calcula con `PlayerViewModel.OriginRouteFromPageTypeNames` (nombres
   de página, nunca tipos: los ViewModels se compilan enlazados en tests
   sin el ensamblado de vistas; null si la pila tiene menos de 2 páginas,
   la penúltima es null/vacía o no es una sección conocida) y
@@ -701,6 +707,43 @@
   de negro; antes el binding directo de string dejaba el rectángulo
   negro mientras cargaba o si la URL fallaba. Los pósters de Series
   siguen con fondo negro.
+- Solo la vista visible reproduce (registro de David del
+  2026-12-15, la app se cerró sola probando la 1.0.1): las
+  páginas son transient y los ViewModels singleton, así que las
+  instancias viejas de Inicio quedaban ligadas a la misma fuente
+  e `InlineIsPlaying` y todas reaccionaban a cada cambio
+  reclamando la reproducción y pausándose entre sí; el bucle
+  pausa/reanudar del coordinador inundó el log (2.135 reclamos en
+  segundos) hasta que el proceso murió sin excepción .NET.
+  `ExoPlayerView.IsPlaybackActive` (la página lo activa en
+  `OnAppearing` y lo desactiva en `OnDisappearing`, Inicio y
+  pantalla completa) es la puerta: el manejador de una vista no
+  activa nunca reproduce, nunca reclama, no carga la fuente ni
+  levanta MediaOpened/MediaFailed y nunca sincroniza su
+  playWhenReady con el coordinador; al activarse re-aplica la
+  fuente (mapper de `IsPlaybackActive`); y una pausa nativa sin
+  reclamo tampoco llega al coordinador.
+- Exportar/importar configuración (decisión de David del
+  2026-12-15): facilidad gratuita manual frente a la futura
+  sincronización cloud de pago. En Ajustes, sección
+  «Configuración» con «Exportar configuración» (JSON versionado
+  compartido con el Share del sistema) e «Importar configuración»
+  (selector de fichero, validación, confirmación antes de
+  sustituir y recarga de la lista activa). El formato
+  (`AppConfigurationExport`, versión 1, en
+  Application/Configuration) es portable, sin nada específico de
+  Android, para importarlo mañana en otra app de AmiIptv: listas
+  guardadas con su EPG por lista, lista activa, ajustes generales,
+  tema, favoritos, historial y la clave API de TMDB (David: quien
+  la puso debe poder exportarla e importarla). No viajan cachés
+  (copia de lista, guía EPG, matching), logs ni notificaciones;
+  al importar se borra la copia local de las listas que ya no
+  existan o cambien de URL, y la guía/matching de las que
+  desaparezcan (si el id sigue con otra URL, la guía y el
+  matching se invalidan solos por el hash de la fuente EPG). El fichero contiene datos sensibles
+  (URLs de lista con posibles credenciales y la clave de TMDB):
+  la UI avisa de guardarlo en sitio seguro y nunca se registra su
+  contenido en logs (ToString redactados en los records).
 - Antes de entregar: self-grep DN-01…DN-19, `dotnet build`,
   `dotnet format --verify-no-changes` y `dotnet test`.
 

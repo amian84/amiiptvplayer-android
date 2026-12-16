@@ -2333,6 +2333,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
 
         _navigatingToPlayer = true;
+        // Origen capturado al entrar, antes de cualquier await: si
+        // durante el selector o la carga el usuario cambia de
+        // sección, atrás debe volver a donde tocó el canal.
+        string? originPage = Shell.Current?.CurrentPage?.GetType().Name;
         try
         {
             ChannelItemViewModel? toPlay = await ResolveVariantAsync(channel, cancellationToken);
@@ -2343,7 +2347,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
             await _playerViewModel.PlayChannelAsync(toPlay, cancellationToken);
             await _historyStore.AddAsync(toPlay.Channel.StreamUrl, cancellationToken);
-            await Shell.Current.GoToAsync("PlayerPage");
+            Shell shell = Shell.Current
+                ?? throw new InvalidOperationException("The player needs an active Shell.");
+            await shell.GoToAsync(PlayerViewModel.PlayerRoute(originPage));
             ErrorMessage = null;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
