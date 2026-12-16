@@ -1,11 +1,12 @@
 name: Android APK
 
 # Cada commit en main genera el APK con versión
-# X.X.X-build_{hash corto del commit} (pauta de David, 2026-12-14;
-# guión bajo entre build y hash, 2026-12-15) y lo deja como artefacto
+# X.X.X-build.{hash corto del commit} (pauta de David, 2026-12-14;
+# punto entre build y hash, 2026-12-16, porque el guión bajo rompía
+# el restore de NuGet en el publish) y lo deja como artefacto
 # de Actions. Al empujar una etiqueta vX.Y.Z (p. ej. v1.0.0) se
 # compila ese commit con la versión de la etiqueta sin la v y sin
-# -build_{hash} (1.0.0) y se crea la release de GitHub con el APK
+# -build.{hash} (1.0.0) y se crea la release de GitHub con el APK
 # adjunto y notas generadas. Esa versión es el
 # ApplicationDisplayVersion del APK, así que la app la muestra tal
 # cual en el menú, el arranque y Ajustes (AppInfo.VersionString). El
@@ -51,7 +52,7 @@ jobs:
             version="${GITHUB_REF_NAME#v}"
           else
             base="$(grep -oPm1 '(?<=<ApplicationDisplayVersion>)[^<]+' src/AmiIptvPlayer.App/AmiIptvPlayer.App.csproj)"
-            version="${base}-build_${GITHUB_SHA::7}"
+            version="${base}-build.${GITHUB_SHA::7}"
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "Versión del APK: ${version} (versionCode ${{ github.run_number }})"
