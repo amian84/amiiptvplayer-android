@@ -34,6 +34,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly INotificationService _notificationService;
     private readonly ConfigurationTransferService? _configurationTransfer;
     private readonly ThemeService? _themeService;
+    private readonly IExportedConfigurationFileStore _exportedConfigurationFile;
+
+    // El fichero exportado en esta visita a Ajustes no se borra al
+    // recargar la página (p. ej. al volver del Share del sistema,
+    // la app destino puede no haberlo leído aún): el borrado es al
+    // entrar en Ajustes, no tras exportar. Al salir de la página
+    // (DetachFromChannels) la marca se limpia y la próxima entrada
+    // sí lo borra (decisión de David del 2026-12-16, OQ-2).
+    private bool _configurationExportedInVisit;
     private bool _loadingSettings;
 
     // Refrescos manuales en segundo plano (pauta 73): sin spinner ni
@@ -83,6 +92,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         _notificationService = dependencies.NotificationService ?? NullNotificationService.Instance;
         _configurationTransfer = dependencies.ConfigurationTransfer;
         _themeService = dependencies.ThemeService;
+        _exportedConfigurationFile = dependencies.ExportedConfigurationFile
+            ?? NullExportedConfigurationFileStore.Instance;
         EnsureChannelsSubscription();
     }
 
@@ -130,6 +141,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     // viva. Al volver a aparecer, LoadAsync vuelve a suscribir.
     public void DetachFromChannels()
     {
+        // Al salir de Ajustes termina la visita: la próxima entrada
+        // borra el fichero exportado que quede en caché (OQ-2).
+        _configurationExportedInVisit = false;
         if (_channelsViewModel is null || !_subscribedToChannels)
         {
             return;
@@ -313,6 +327,25 @@ public sealed partial class SettingsViewModel : ObservableObject
         // Al aparecer, Ajustes vuelve a escuchar los cambios de la
         // lista cargada (pauta 66; al desaparecer se desuscribe).
         EnsureChannelsSubscription();
+
+        // El JSON exportado contiene credenciales y no debe quedarse
+        // en la caché privada: al abrir Ajustes se borra el de una
+        // exportación anterior (decisión de David del 2026-12-16,
+        // OQ-2; también se borra al arrancar, en App). Best-effort:
+        // un fallo no rompe Ajustes ni enseña error. Si se exportó
+        // en esta misma visita no se toca, porque la app destino
+        // del Share puede no haberlo leído aún.
+        if (!_configurationExportedInVisit)
+        {
+            try
+            {
+                await _exportedConfigurationFile.DeleteAsync(cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                LogDeleteExportedConfigurationFailed(ex);
+            }
+        }
 
         // Ajustes es una vista ligera, pero el spinner se ve igualmente
         // al aparecer: se activa y se cede una vez antes de cargar.
@@ -616,10 +649,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             await Task.Yield();
             string json = await _configurationTransfer.ExportJsonAsync(cancellationToken);
-            string path = Path.Combine(
-                FileSystem.CacheDirectory,
-                "amiptvplayer-configuracion.json");
-            await File.WriteAllTextAsync(path, json, cancellationToken);
+            await _exportedConfigurationFile.SaveAsync(json, cancellationToken);
+            _configurationExportedInVisit = true;
+            string path = _exportedConfigurationFile.FilePath;
             ConfigurationStatusMessage =
                 "Configuración exportada. Guarda el archivo en un sitio seguro: "
                 + "contiene tus listas y tu clave de TMDB.";
@@ -1063,5 +1095,8 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [LoggerMessage(EventId = 13, Level = LogLevel.Error, Message = "Failed to import the configuration.")]
     private partial void LogImportConfigurationFailed(Exception exception);
+
+    [LoggerMessage(EventId = 14, Level = LogLevel.Warning, Message = "Failed to delete the exported configuration file from the cache.")]
+    private partial void LogDeleteExportedConfigurationFailed(Exception exception);
 
 }

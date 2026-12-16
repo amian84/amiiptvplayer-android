@@ -45,7 +45,25 @@ public sealed partial class App : Microsoft.Maui.Controls.Application
         startupPage.StartupCompleted += OnStartupCompleted;
         _window = new Window(startupPage);
         SyncDebugLogging(services);
+        DeleteExportedConfiguration(services);
         return _window;
+    }
+
+    // El JSON de configuración exportado contiene credenciales y no
+    // debe quedarse en la caché privada tras compartirlo: al
+    // arrancar se borra el que quede de una exportación anterior
+    // (decisión de David del 2026-12-16, OQ-2 de la revisión de la
+    // PR #5; también se borra al abrir Ajustes). Best-effort: un
+    // fallo no impide arrancar ni enseña error.
+    private static void DeleteExportedConfiguration(IServiceProvider services)
+    {
+        if (services.GetService<IExportedConfigurationFileStore>() is { } exportedConfiguration
+            && services.GetService<ILogger<App>>() is { } logger)
+        {
+            _ = SafeFireAndForget.RunAsync(
+                exportedConfiguration.DeleteAsync(CancellationToken.None),
+                logger);
+        }
     }
 
     // Registros de depuración (pauta 47): el interruptor de Ajustes se

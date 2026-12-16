@@ -40,6 +40,7 @@ public sealed class SettingsViewModelTests
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
     private readonly ILogService _logService = Substitute.For<ILogService>();
     private readonly INotificationService _notificationService = Substitute.For<INotificationService>();
+    private readonly IExportedConfigurationFileStore _exportedConfigurationFile = Substitute.For<IExportedConfigurationFileStore>();
 
     private SettingsViewModel CreateViewModel(ChannelsViewModel? channelsViewModel = null, IPlaylistCacheStore? cacheStore = null)
     {
@@ -73,7 +74,10 @@ public sealed class SettingsViewModelTests
             _logService,
             channelsViewModel,
             cacheStore,
-            _notificationService));
+            _notificationService,
+            null,
+            null,
+            _exportedConfigurationFile));
     }
 
     private ChannelsViewModel CreateChannelsViewModel(IPlaylistLoader? playlistLoader = null)
@@ -133,6 +137,33 @@ public sealed class SettingsViewModelTests
         settingsTcs.SetResult(false);
         await loading;
         viewModel.IsBusy.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_DeleteExportedConfigurationFile_When_SettingsAreLoaded()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        // El JSON exportado lleva credenciales: al abrir Ajustes se
+        // borra el que quede en caché de una exportación anterior
+        // (decisión de David del 2026-12-16, OQ-2).
+        await _exportedConfigurationFile.Received(1).DeleteAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_LoadSettingsWithoutError_When_DeletingExportedConfigurationFileFails()
+    {
+        _exportedConfigurationFile
+            .DeleteAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new IOException("Cache file is locked.")));
+        SettingsViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.StatusMessage.Should().BeNull();
+        viewModel.SavedPlaylistCount.Should().Be(1);
     }
 
     [Fact]

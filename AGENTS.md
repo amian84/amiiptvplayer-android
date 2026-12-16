@@ -743,7 +743,19 @@
   matching se invalidan solos por el hash de la fuente EPG). El fichero contiene datos sensibles
   (URLs de lista con posibles credenciales y la clave de TMDB):
   la UI avisa de guardarlo en sitio seguro y nunca se registra su
-  contenido en logs (ToString redactados en los records).
+  contenido en logs (ToString redactados en los records). El
+  fichero temporal de la exportación vive en la caché privada
+  (`IExportedConfigurationFileStore` /
+  `ExportedConfigurationFileStore`, nombre fijo
+  `amiptvplayer-configuracion.json` como única fuente de verdad)
+  solo para compartirlo: se borra best-effort al arrancar la app
+  (`App.CreateWindow`) y al abrir Ajustes
+  (`SettingsViewModel.LoadAsync`), sin enseñar error si el
+  borrado falla; el exportado en la visita actual a Ajustes no
+  se borra al recargar la página (la app destino del Share puede
+  no haberlo leído aún) y sí en la siguiente entrada
+  (decisión de David del 2026-12-16, OQ-2 de la revisión de la
+  PR #5).
 - Antes de entregar: self-grep DN-01…DN-19, `dotnet build`,
   `dotnet format --verify-no-changes` y `dotnet test`.
 
