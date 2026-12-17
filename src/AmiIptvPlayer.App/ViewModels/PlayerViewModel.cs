@@ -48,6 +48,13 @@ public sealed partial class PlayerViewModel : ObservableObject
     // reabría). Solo un play nuevo levanta la supresión.
     private bool _resumeSuppressed;
 
+    // Guarda de reentrada del camino único a pantalla completa: las
+    // guardas por entrada no impiden que dos entradas distintas (p.
+    // ej. Guía y Canales vía menú) naveguen a la vez y apilen dos
+    // PlayerPage, ni que el fallo de la primera pare lo que la
+    // segunda ya está reproduciendo.
+    private bool _navigatingToPlayer;
+
     public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null, ILogService? logService = null, INotificationService? notificationService = null)
     {
         ArgumentNullException.ThrowIfNull(playbackCoordinator);
@@ -197,21 +204,45 @@ public sealed partial class PlayerViewModel : ObservableObject
     // entrada enseñe su error como hasta ahora.
     public async Task PlayChannelAndNavigateAsync(
         ChannelItemViewModel channel,
-        Func<Task> navigateAsync,
+        Func<CancellationToken, Task> navigateAsync,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channel);
         ArgumentNullException.ThrowIfNull(navigateAsync);
-        await PlayChannelAsync(channel, cancellationToken);
+        if (_navigatingToPlayer)
+        {
+            return;
+        }
+
+        _navigatingToPlayer = true;
         try
         {
-            await navigateAsync();
+            await PlayChannelAsync(channel, cancellationToken);
+            try
+            {
+                await navigateAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _ = ex; // La loguea y la enseña cada entrada.
+                // Solo se para si lo que suena sigue siendo este canal
+                // a pantalla completa: si mientras se navegaba el
+                // usuario ya puso otra cosa (p. ej. un canal en
+                // línea), esa reproducción válida no se toca. La
+                // excepción la loguea y la enseña cada entrada; aquí
+                // no se duplica en un sink que no redacta URLs.
+                if (_playbackCoordinator.ActiveTarget == PlaybackTarget.Fullscreen
+                    && _playbackCoordinator.CurrentChannel == channel)
+                {
+                    StopFullscreen();
+                }
+
+                throw;
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            StopFullscreen();
-            LogNavigateToPlayerFailed(ex);
-            throw;
+            _navigatingToPlayer = false;
         }
     }
 
@@ -409,6 +440,4 @@ public sealed partial class PlayerViewModel : ObservableObject
     [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "Playback failed.")]
     private partial void LogPlaybackFailed();
 
-    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "Navigation to the player page failed; playback was stopped.")]
-    private partial void LogNavigateToPlayerFailed(Exception exception);
 }

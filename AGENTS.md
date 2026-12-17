@@ -81,6 +81,13 @@
   en línea (`InlineSource`, vacío con "Canal no seleccionado"), grupos en
   fila horizontal con `SelectedGroupName` y carruseles Ahora TV / Películas / Series.
   Sin tira de solo logos de canal: el «Ahora TV» es quien reproduce arriba.
+  Tocar una película o una serie en los carruseles de Inicio también
+  reproduce arriba (`PlayHomeInlineCommand` del item; una serie, el
+  primer episodio de la primera temporada), sin abrir la ficha ni ir
+  a pantalla completa (decisión de David del 2026-12-17): la ficha es
+  solo desde Cine/Series, y Favoritos no cambia. El historial no se
+  guarda en línea; se guarda al pasar a pantalla completa con el
+  botón de Inicio, como con un canal.
   En horizontal el reproductor va a la izquierda y el contenido a la
   derecha (`OnSizeAllocated` en `HomePage.xaml.cs`). El reproductor, el
   título de lo que suena (`InlineNowPlaying`) y el botón «Pantalla
@@ -535,7 +542,12 @@
   volver a sonar en línea; el canal se conserva para reanudar y el
   fallo se relanza para que cada entrada enseñe su error
   (decisión de David del 2026-12-16, OQ-3 de la revisión de la
-  PR #5).
+  PR #5). El historial, que solo guarda la entrada de
+  Canales/Inicio antes de navegar, es best-effort: si guardarlo
+  falla se loguea sin la URL y el canal se reproduce igual, sin
+  error en pantalla (decisión de David del 2026-12-17, OQ-1 de
+  la revisión de la PR #6); Guía y las fichas no guardan
+  historial al reproducir.
 - Ajustes: sin botón «Cuenta Xtream» (eliminado); campo «Clave API de TMDB
   (opcional)» con guardado por botón (`IAppSettingsStore`, clave
   `TmdbApiKey`, vacía por defecto). Refrescar la EPG y la lista va por
@@ -771,6 +783,12 @@
 
 ## Git
 
+- CI (`android-apk.yml`): cada commit en main genera el APK firmado
+  como artefacto de Actions con versión `X.X.X-build.{hash corto}` y
+  una etiqueta `vX.Y.Z` crea la release con la versión limpia. El
+  separador es un punto, nunca guión bajo: `build_{hash}` no es
+  SemVer válido y rompía el restore de NuGet en el publish
+  (2026-12-16).
 - Commits como David (amian84), sin mencionar al asistente.
 - Cada feature en una rama desde `main`: `feature/texto_descriptivo`.
 - Se abre PR por feature; cada PR se revisa en un chat aparte con la skill

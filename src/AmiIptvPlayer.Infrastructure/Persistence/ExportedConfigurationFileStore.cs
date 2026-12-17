@@ -1,4 +1,6 @@
 using AmiIptvPlayer.Application.Ports;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AmiIptvPlayer.Infrastructure.Persistence;
 
@@ -8,16 +10,20 @@ namespace AmiIptvPlayer.Infrastructure.Persistence;
 // borrado al arrancar y al abrir Ajustes (decisión de David del
 // 2026-12-16, OQ-2 de la revisión de la PR #5). El contenido es
 // sensible y nunca se registra.
-public sealed class ExportedConfigurationFileStore : IExportedConfigurationFileStore
+public sealed partial class ExportedConfigurationFileStore : IExportedConfigurationFileStore
 {
     public const string FileName = "amiptvplayer-configuracion.json";
 
     private readonly string _filePath;
+    private readonly ILogger<ExportedConfigurationFileStore> _logger;
 
-    public ExportedConfigurationFileStore(string filePath)
+    public ExportedConfigurationFileStore(
+        string filePath,
+        ILogger<ExportedConfigurationFileStore>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         _filePath = filePath;
+        _logger = logger ?? NullLogger<ExportedConfigurationFileStore>.Instance;
     }
 
     public string FilePath => _filePath;
@@ -46,17 +52,22 @@ public sealed class ExportedConfigurationFileStore : IExportedConfigurationFileS
         {
             File.Delete(_filePath);
         }
-        catch (IOException)
+        catch (IOException ex)
         {
             // Best-effort: se reintentará al próximo arranque o al
-            // volver a abrir Ajustes.
+            // volver a abrir Ajustes. Queda aviso en el log (sin
+            // contenido ni ruta) para que un fallo permanente no
+            // deje las credenciales en caché sin rastro.
+            LogDeleteFailed(ex);
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException ex)
         {
-            // Best-effort: se reintentará al próximo arranque o al
-            // volver a abrir Ajustes.
+            LogDeleteFailed(ex);
         }
 
         return Task.CompletedTask;
     }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Failed to delete the exported configuration file from the cache; it will be retried on the next startup or Settings visit.")]
+    private partial void LogDeleteFailed(Exception exception);
 }

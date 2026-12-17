@@ -193,6 +193,7 @@ public sealed class GuidePlaybackTests
         await setup.VariantPicker.Received(1).PickVariantAsync(
             Arg.Is<IReadOnlyList<string>>(labels => labels.Count == 2),
             Arg.Any<CancellationToken>());
+        setup.Guide.StatusMessage.Should().Be(PlayerViewModel.PlaybackErrorMessage);
         setup.Player.CurrentChannel.Should().Be(chosenVariant);
         setup.Player.CurrentSource.Should().BeNull();
         setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.None);

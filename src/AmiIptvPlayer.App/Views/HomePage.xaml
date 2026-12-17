@@ -114,6 +114,9 @@
           <Label Grid.Column="0" Text="Películas" FontAttributes="Bold" FontSize="18" />
           <Button Grid.Column="1" Text="Ver todo" BackgroundColor="Transparent" TextColor="{DynamicResource AccentColor}" Command="{Binding GoToMoviesCommand}" />
         </Grid>
+        <!-- Películas y Series de Inicio reproducen arriba al tocar
+             (PlayHomeInlineCommand; una serie, su S01E01), sin abrir
+             la ficha: la ficha es solo desde Cine/Series. -->
         <CollectionView x:Name="MovieCarousel"
                         ItemsSource="{Binding TopMovies}"
                         HeightRequest="210">
@@ -124,7 +127,7 @@
             <DataTemplate x:DataType="viewmodels:ChannelItemViewModel">
               <VerticalStackLayout WidthRequest="120" Spacing="4">
                 <VerticalStackLayout.GestureRecognizers>
-                  <TapGestureRecognizer Command="{Binding ShowInfoCommand}"
+                  <TapGestureRecognizer Command="{Binding PlayHomeInlineCommand}"
                                         CommandParameter="{Binding .}" />
                 </VerticalStackLayout.GestureRecognizers>
                 <Border BackgroundColor="Black" StrokeShape="RoundRectangle 8,8,8,8" HeightRequest="170">
@@ -149,7 +152,7 @@
             <DataTemplate x:DataType="viewmodels:ChannelItemViewModel">
               <VerticalStackLayout WidthRequest="120" Spacing="4">
                 <VerticalStackLayout.GestureRecognizers>
-                  <TapGestureRecognizer Command="{Binding ShowInfoCommand}"
+                  <TapGestureRecognizer Command="{Binding PlayHomeInlineCommand}"
                                         CommandParameter="{Binding .}" />
                 </VerticalStackLayout.GestureRecognizers>
                 <Border BackgroundColor="Black" StrokeShape="RoundRectangle 8,8,8,8" HeightRequest="170">

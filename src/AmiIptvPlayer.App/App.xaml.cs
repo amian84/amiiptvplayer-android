@@ -4,6 +4,7 @@ using AmiIptvPlayer.App.Views;
 using AmiIptvPlayer.Application.Ports;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Maui.Storage;
 
 namespace AmiIptvPlayer.App;
@@ -57,14 +58,28 @@ public sealed partial class App : Microsoft.Maui.Controls.Application
     // fallo no impide arrancar ni enseña error.
     private static void DeleteExportedConfiguration(IServiceProvider services)
     {
-        if (services.GetService<IExportedConfigurationFileStore>() is { } exportedConfiguration
-            && services.GetService<ILogger<App>>() is { } logger)
+        ILogger<App> logger = services.GetService<ILogger<App>>()
+            ?? NullLogger<App>.Instance;
+        try
         {
-            _ = SafeFireAndForget.RunAsync(
-                exportedConfiguration.DeleteAsync(CancellationToken.None),
-                logger);
+            if (services.GetService<IExportedConfigurationFileStore>() is { } exportedConfiguration)
+            {
+                _ = SafeFireAndForget.RunAsync(
+                    exportedConfiguration.DeleteAsync(CancellationToken.None),
+                    logger);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Best-effort de verdad: ni resolver el almacén ni una
+            // excepción síncrona del borrado pueden cerrar la app al
+            // arrancar; se reintentará al abrir Ajustes.
+            LogDeleteExportedConfigurationFailed(logger, ex);
         }
     }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Failed to delete the exported configuration file from the cache at startup.")]
+    private static partial void LogDeleteExportedConfigurationFailed(ILogger logger, Exception exception);
 
     // Registros de depuración (pauta 47): el interruptor de Ajustes se
     // lee aquí, al arrancar, para que el servicio escriba desde el

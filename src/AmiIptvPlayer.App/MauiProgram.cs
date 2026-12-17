@@ -51,10 +51,12 @@ public static class MauiProgram
         // se registra aquí y no en Infrastructure) solo para compartirlo;
         // se borra al arrancar y al abrir Ajustes (decisión de David
         // del 2026-12-16, OQ-2).
-        builder.Services.AddSingleton<IExportedConfigurationFileStore>(_ =>
-            new ExportedConfigurationFileStore(Path.Combine(
-                FileSystem.CacheDirectory,
-                ExportedConfigurationFileStore.FileName)));
+        builder.Services.AddSingleton<IExportedConfigurationFileStore>(sp =>
+            new ExportedConfigurationFileStore(
+                Path.Combine(
+                    FileSystem.CacheDirectory,
+                    ExportedConfigurationFileStore.FileName),
+                sp.GetService<ILogger<ExportedConfigurationFileStore>>()));
         builder.Services.AddSingleton<IThemeApplier, MauiThemeApplier>();
         builder.Services.AddSingleton<IChannelVariantPicker, ShellChannelVariantPicker>();
         builder.Services.AddSingleton<IPlaybackCoordinator, PlaybackCoordinator>();

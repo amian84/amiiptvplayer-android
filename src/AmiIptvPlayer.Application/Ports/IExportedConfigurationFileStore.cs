@@ -6,8 +6,9 @@ namespace AmiIptvPlayer.Application.Ports;
 // credenciales y la clave de TMDB), así que no debe quedarse en la
 // caché: se borra al arrancar la app y al abrir Ajustes (decisión
 // de David del 2026-12-16, OQ-2 de la revisión de la PR #5). El
-// borrado es best-effort: nunca lanza ni enseña error, y nunca se
-// registra el contenido del fichero.
+// borrado es best-effort: nunca lanza ni enseña error, ignora el
+// token a propósito (una limpieza cancelada dejaría las
+// credenciales en caché) y nunca se registra el contenido.
 public interface IExportedConfigurationFileStore
 {
     string FilePath { get; }

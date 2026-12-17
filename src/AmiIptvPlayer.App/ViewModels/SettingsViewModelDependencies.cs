@@ -38,7 +38,7 @@ public sealed record SettingsViewModelDependencies(
     ConfigurationTransferService? ConfigurationTransfer = null,
     ThemeService? ThemeService = null,
     // Fichero temporal de la configuración exportada en la caché
-    // privada: opcional, sin él la exportación no escribe fichero
-    // y la limpieza al abrir Ajustes no hace nada (decisión de
+    // privada: opcional, sin él exportar no está disponible y la
+    // limpieza al abrir Ajustes no hace nada (decisión de
     // David del 2026-12-16, OQ-2).
     IExportedConfigurationFileStore? ExportedConfigurationFile = null);

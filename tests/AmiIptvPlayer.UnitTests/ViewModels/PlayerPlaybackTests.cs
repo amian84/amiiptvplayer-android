@@ -160,6 +160,7 @@ public sealed class PlayerPlaybackTests
         // sonar en línea.
         await viewModel.PlayInlineFullscreenCommand.ExecuteAsync(null);
 
+        viewModel.ErrorMessage.Should().Be(PlayerViewModel.PlaybackErrorMessage);
         viewModel.InlineSource.Should().BeNull();
         viewModel.InlineIsPlaying.Should().BeFalse();
         player.CurrentSource.Should().BeNull();
@@ -177,7 +178,7 @@ public sealed class PlayerPlaybackTests
 
         await player.PlayChannelAndNavigateAsync(
             channel,
-            () => Task.CompletedTask,
+            _ => Task.CompletedTask,
             TestContext.Current.CancellationToken);
 
         player.CurrentChannel.Should().Be(channel);
@@ -196,7 +197,7 @@ public sealed class PlayerPlaybackTests
 
         Func<Task> playAndNavigate = () => player.PlayChannelAndNavigateAsync(
             channel,
-            () => Task.FromException(navigationFailure),
+            _ => Task.FromException(navigationFailure),
             TestContext.Current.CancellationToken);
 
         await playAndNavigate.Should().ThrowAsync<InvalidOperationException>()
@@ -205,6 +206,89 @@ public sealed class PlayerPlaybackTests
         player.CurrentSource.Should().BeNull();
         coordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
         coordinator.IsPlaying.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_KeepOtherChannelPlaying_When_NavigationFailsAfterInlineSwitch()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        ChannelItemViewModel other = viewModel.VisibleChannels[1];
+
+        // Mientras se navega a pantalla completa el usuario pone otro
+        // canal en línea: si la navegación falla, ese canal válido
+        // no se para por el fallo ajeno.
+        Func<Task> playAndNavigate = () => player.PlayChannelAndNavigateAsync(
+            channel,
+            _ =>
+            {
+                viewModel.PlayInlineCommand.Execute(other);
+                return Task.FromException(new InvalidOperationException("No Shell."));
+            },
+            TestContext.Current.CancellationToken);
+
+        await playAndNavigate.Should().ThrowAsync<InvalidOperationException>();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+        coordinator.IsPlaying.Should().BeTrue();
+        coordinator.CurrentChannel.Should().Be(other);
+        viewModel.InlineSource.Should().Be(SportUri.AbsoluteUri);
+    }
+
+    [Fact]
+    public async Task Should_IgnoreSecondNavigation_When_FirstIsStillNavigating()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        ChannelItemViewModel other = viewModel.VisibleChannels[1];
+        var navigationGate = new TaskCompletionSource();
+        bool secondNavigated = false;
+
+        Task first = player.PlayChannelAndNavigateAsync(
+            channel,
+            _ => navigationGate.Task,
+            TestContext.Current.CancellationToken);
+        await player.PlayChannelAndNavigateAsync(
+            other,
+            _ =>
+            {
+                secondNavigated = true;
+                return Task.CompletedTask;
+            },
+            TestContext.Current.CancellationToken);
+        navigationGate.SetResult();
+        await first;
+
+        secondNavigated.Should().BeFalse();
+        coordinator.CurrentChannel.Should().Be(channel);
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
+        coordinator.IsPlaying.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Should_StopPlayback_When_PlayerNavigationIsCancelled()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        using var cancellation = new CancellationTokenSource();
+
+        Func<Task> playAndNavigate = () => player.PlayChannelAndNavigateAsync(
+            channel,
+            token =>
+            {
+                cancellation.Cancel();
+                token.ThrowIfCancellationRequested();
+                return Task.CompletedTask;
+            },
+            cancellation.Token);
+
+        await playAndNavigate.Should().ThrowAsync<OperationCanceledException>();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+        coordinator.IsPlaying.Should().BeFalse();
+        player.CurrentSource.Should().BeNull();
+        player.ErrorMessage.Should().BeNull();
     }
 
     [Fact]

@@ -112,6 +112,15 @@ public sealed partial class SettingsViewModel : ObservableObject
             Shell.Current is null
             || await Shell.Current.DisplayAlertAsync(title, message, "Importar", "Cancelar");
 
+    // Compartir el fichero de configuración exportado con el Share
+    // del sistema; sustituible en tests (Share.Default es estático).
+    public Func<string, Task> ShareConfigurationFileAsync { get; set; } =
+        static path => Share.Default.RequestAsync(new ShareFileRequest
+        {
+            Title = "Configuración de AmiIptvPlayer",
+            File = new ShareFile(path),
+        });
+
     private void BeginBusy()
     {
         _busyCount++;
@@ -328,30 +337,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         // lista cargada (pauta 66; al desaparecer se desuscribe).
         EnsureChannelsSubscription();
 
-        // El JSON exportado contiene credenciales y no debe quedarse
-        // en la caché privada: al abrir Ajustes se borra el de una
-        // exportación anterior (decisión de David del 2026-12-16,
-        // OQ-2; también se borra al arrancar, en App). Best-effort:
-        // un fallo no rompe Ajustes ni enseña error. Si se exportó
-        // en esta misma visita no se toca, porque la app destino
-        // del Share puede no haberlo leído aún.
-        if (!_configurationExportedInVisit)
-        {
-            try
-            {
-                await _exportedConfigurationFile.DeleteAsync(cancellationToken);
-            }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-            {
-                LogDeleteExportedConfigurationFailed(ex);
-            }
-        }
-
         // Ajustes es una vista ligera, pero el spinner se ve igualmente
-        // al aparecer: se activa y se cede una vez antes de cargar.
+        // al aparecer: se activa antes de cargar (también cubre el
+        // borrado del JSON exportado) y se cede una vez.
         BeginBusy();
         try
         {
+            await DeleteExportedConfigurationIfNeededAsync(cancellationToken);
             await Task.Yield();
             bool resetFilters = await _appSettingsStore.GetResetFiltersOnTabChangeAsync(cancellationToken);
             bool hideSeparators = await _appSettingsStore.GetHideSeparatorsAsync(cancellationToken);
@@ -407,6 +399,30 @@ public sealed partial class SettingsViewModel : ObservableObject
         finally
         {
             EndBusy();
+        }
+    }
+
+    // El JSON exportado contiene credenciales y no debe quedarse en
+    // la caché privada: al abrir Ajustes se borra el de una
+    // exportación anterior (decisión de David del 2026-12-16, OQ-2;
+    // también se borra al arrancar, en App). Best-effort: un fallo
+    // no rompe Ajustes ni enseña error. Si se exportó en esta misma
+    // visita no se toca, porque la app destino del Share puede no
+    // haberlo leído aún.
+    private async Task DeleteExportedConfigurationIfNeededAsync(CancellationToken cancellationToken)
+    {
+        if (_configurationExportedInVisit)
+        {
+            return;
+        }
+
+        try
+        {
+            await _exportedConfigurationFile.DeleteAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogDeleteExportedConfigurationFailed(ex);
         }
     }
 
@@ -638,7 +654,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task ExportConfigurationAsync(CancellationToken cancellationToken)
     {
-        if (_configurationTransfer is null)
+        if (_configurationTransfer is null
+            || string.IsNullOrEmpty(_exportedConfigurationFile.FilePath))
         {
             ConfigurationStatusMessage = "Exportar no está disponible.";
             return;
@@ -655,11 +672,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             ConfigurationStatusMessage =
                 "Configuración exportada. Guarda el archivo en un sitio seguro: "
                 + "contiene tus listas y tu clave de TMDB.";
-            await Share.Default.RequestAsync(new ShareFileRequest
-            {
-                Title = "Configuración de AmiIptvPlayer",
-                File = new ShareFile(path),
-            });
+            await ShareConfigurationFileAsync(path);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
