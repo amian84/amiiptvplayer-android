@@ -10,8 +10,10 @@ name: Android APK
 # adjunto y notas generadas. Esa versión es el
 # ApplicationDisplayVersion del APK, así que la app la muestra tal
 # cual en el menú, el arranque y Ajustes (AppInfo.VersionString). El
-# versionCode es el número de ejecución, siempre creciente, para
-# poder instalar encima del APK anterior.
+# versionCode es el número de ejecución (creciente entre ejecuciones
+# nuevas; relanzar una vieja repite su número), para poder instalar
+# encima del APK anterior. Si llegan commits muy seguidos, la cola
+# de concurrencia conserva un solo pendiente por rama.
 on:
   push:
     branches: [main]
@@ -44,14 +46,21 @@ jobs:
         id: version
         shell: bash
         run: |
+          # Sin ceros a la izquierda: v01.02.03 no es SemVer válido y
+          # rompería el restore de NuGet igual que el guión bajo.
+          semver='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            if [[ ! "${GITHUB_REF_NAME}" =~ ^v${semver}$ ]]; then
               echo "::error::Etiqueta no válida: ${GITHUB_REF_NAME}. Usa vX.Y.Z (p. ej. v1.0.0)."
               exit 1
             fi
             version="${GITHUB_REF_NAME#v}"
           else
             base="$(grep -oPm1 '(?<=<ApplicationDisplayVersion>)[^<]+' src/AmiIptvPlayer.App/AmiIptvPlayer.App.csproj)"
+            if [[ ! "${base}" =~ ^${semver}$ ]]; then
+              echo "::error::ApplicationDisplayVersion no válida: '${base}'. Usa X.Y.Z en el csproj."
+              exit 1
+            fi
             version="${base}-build.${GITHUB_SHA::7}"
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
@@ -71,8 +80,21 @@ jobs:
       - name: Install MAUI Android workload
         run: dotnet workload install maui-android
 
+      # El .trx deja el nombre del test que falle (p. ej. un flake):
+      # sin él, el log solo dice cuántos fallaron.
       - name: Run tests
-        run: dotnet test tests/AmiIptvPlayer.UnitTests/AmiIptvPlayer.UnitTests.csproj -c Release
+        run: >-
+          dotnet test tests/AmiIptvPlayer.UnitTests/AmiIptvPlayer.UnitTests.csproj
+          -c Release -- --report-xunit-trx
+          --report-xunit-trx-filename test-results.trx
+
+      - name: Upload test results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ github.run_number }}
+          path: tests/AmiIptvPlayer.UnitTests/bin/Release/net10.0/TestResults/test-results.trx
+          if-no-files-found: ignore
 
       # Firma estable: sin esto cada runner firma con una clave debug
       # distinta y Android no deja instalar el APK encima del anterior
@@ -92,6 +114,7 @@ jobs:
               exit 1
             fi
           done
+          umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
 
       - name: Publish APK
@@ -120,8 +143,12 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          apk="$(find src/AmiIptvPlayer.App/bin/Release/net10.0-android -name '*-Signed.apk' | head -n 1)"
-          test -n "$apk"
+          mapfile -t apks < <(find src/AmiIptvPlayer.App/bin/Release/net10.0-android -name '*-Signed.apk')
+          if [[ "${#apks[@]}" -ne 1 ]]; then
+            echo "::error::Se esperaba un único APK firmado y hay ${#apks[@]}."
+            exit 1
+          fi
+          apk="${apks[0]}"
           cp "$apk" "AmiIptvPlayer-${VERSION}.apk"
 
       - name: Upload APK
