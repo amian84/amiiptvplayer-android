@@ -143,12 +143,18 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          mapfile -t apks < <(find src/AmiIptvPlayer.App/bin/Release/net10.0-android -name '*-Signed.apk')
-          if [[ "${#apks[@]}" -ne 1 ]]; then
-            echo "::error::Se esperaba un único APK firmado y hay ${#apks[@]}."
+          # El publish genera también un segundo *-Signed.apk con el
+          # id por defecto de plantilla en el nombre
+          # (com.companyname.amiiptvplayer.app-Signed.apk): no es un
+          # error ni hay que elegir por orden de find. Se elige por
+          # nombre exacto el del AssemblyName del csproj
+          # (AmiIptvPlayer.App), que es el que entregaba el CI verde.
+          apk="src/AmiIptvPlayer.App/bin/Release/net10.0-android/AmiIptvPlayer.App-Signed.apk"
+          if [[ ! -f "$apk" ]]; then
+            echo "::error::No se encontró el APK firmado esperado: ${apk}"
+            find src/AmiIptvPlayer.App/bin/Release/net10.0-android -name '*-Signed.apk' || true
             exit 1
           fi
-          apk="${apks[0]}"
           cp "$apk" "AmiIptvPlayer-${VERSION}.apk"
 
       - name: Upload APK
