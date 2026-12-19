@@ -308,7 +308,7 @@ public sealed class PlayerPlaybackTests
     }
 
     [Fact]
-    public async Task Should_ResumeSameChannel_When_ResumeInlineIsCalledAfterPause()
+    public async Task Should_KeepSameChannelPaused_When_ReturningHomeAfterPause()
     {
         (ChannelsViewModel viewModel, _, _) =
             await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
@@ -316,9 +316,12 @@ public sealed class PlayerPlaybackTests
         viewModel.PlayInlineCommand.Execute(channel);
         viewModel.PauseInline();
 
+        // Pauta 51: volver a Inicio no autorreproduce; se queda
+        // en pausa por donde iba.
         bool resumed = viewModel.ResumeInline();
 
-        resumed.Should().BeTrue();
+        resumed.Should().BeFalse();
+        viewModel.InlineIsPlaying.Should().BeFalse();
         viewModel.InlineChannel.Should().Be(channel);
         viewModel.InlineSource.Should().Be(NewsUri.AbsoluteUri);
     }
@@ -386,7 +389,7 @@ public sealed class PlayerPlaybackTests
     }
 
     [Fact]
-    public async Task Should_ResumeSameChannel_When_ResumeInlineIsCalledAfterStopAll()
+    public async Task Should_KeepSameChannelPaused_When_ReturningHomeAfterStopAll()
     {
         (ChannelsViewModel viewModel, _, PlaybackCoordinator coordinator) =
             await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
@@ -396,7 +399,8 @@ public sealed class PlayerPlaybackTests
 
         bool resumed = viewModel.ResumeInline();
 
-        resumed.Should().BeTrue();
+        resumed.Should().BeFalse();
+        viewModel.InlineIsPlaying.Should().BeFalse();
         viewModel.InlineChannel.Should().Be(channel);
         viewModel.InlineSource.Should().Be(NewsUri.AbsoluteUri);
     }
@@ -450,7 +454,7 @@ public sealed class PlayerPlaybackTests
     // la reproducción: un cambio por cada paso (Play, Pause, Resume) y
     // una sola fuente en línea, sin fuente a pantalla completa.
     [Fact]
-    public async Task Should_NotDuplicatePlayback_When_ResumeInlineIsCalledAfterPause()
+    public async Task Should_NotDuplicatePlayback_When_ReturningHomeAfterPause()
     {
         (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
             await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
@@ -462,8 +466,10 @@ public sealed class PlayerPlaybackTests
 
         bool resumed = viewModel.ResumeInline();
 
-        resumed.Should().BeTrue();
-        raised.Should().Be(3);
+        // Pauta 51: en pausa al volver, sin evento nuevo ni
+        // duplicar la reproducción.
+        resumed.Should().BeFalse();
+        raised.Should().Be(2);
         coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
         coordinator.CurrentChannel.Should().Be(channel);
         player.CurrentSource.Should().BeNull();

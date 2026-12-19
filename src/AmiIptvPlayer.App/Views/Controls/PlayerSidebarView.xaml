@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
+             x:Class="AmiIptvPlayer.App.Views.Controls.PlayerSidebarView"
+             x:DataType="viewmodels:PlayerSidebarViewModel">
+  <!-- Panel lateral del reproductor a pantalla completa (pauta
+       51): se abre deslizándose desde la izquierda con su
+       flechita (la página lo anima). Arriba, flechas para cambiar
+       de grupo en canales y películas (defecto «Todos») o el
+       título de la serie; debajo, la lista por ventana con scroll
+       (solo objetos visibles) y spinner mientras carga. -->
+  <Grid RowDefinitions="Auto,*" BackgroundColor="#E6121212">
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Padding="8" ColumnSpacing="4">
+      <Button Grid.Column="0"
+              Text="◀"
+              Command="{Binding PreviousGroupCommand}"
+              IsVisible="{Binding HasGroups}"
+              BackgroundColor="Transparent"
+              TextColor="White"
+              FontSize="18"
+              WidthRequest="48" />
+      <Label Grid.Column="1"
+             Text="{Binding GroupName}"
+             IsVisible="{Binding HasGroups}"
+             TextColor="White"
+             FontAttributes="Bold"
+             FontSize="16"
+             HorizontalOptions="Center"
+             VerticalOptions="Center"
+             LineBreakMode="TailTruncation"
+             MaxLines="1" />
+      <Label Grid.Column="1"
+             Text="{Binding HeaderTitle}"
+             IsVisible="{Binding HasNoGroups}"
+             TextColor="White"
+             FontAttributes="Bold"
+             FontSize="16"
+             HorizontalOptions="Center"
+             VerticalOptions="Center"
+             LineBreakMode="TailTruncation"
+             MaxLines="1" />
+      <Button Grid.Column="2"
+              Text="▶"
+              Command="{Binding NextGroupCommand}"
+              IsVisible="{Binding HasGroups}"
+              BackgroundColor="Transparent"
+              TextColor="White"
+              FontSize="18"
+              WidthRequest="48" />
+    </Grid>
+    <CollectionView Grid.Row="1"
+                    ItemsSource="{Binding Rows}"
+                    RemainingItemsThreshold="5"
+                    RemainingItemsThresholdReachedCommand="{Binding LoadMoreCommand}">
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="viewmodels:PlayerSidebarRowViewModel">
+          <Grid ColumnDefinitions="Auto,*" Padding="10,8" ColumnSpacing="10">
+            <Grid.GestureRecognizers>
+              <TapGestureRecognizer Command="{Binding PlayCommand}"
+                                    CommandParameter="{Binding .}" />
+            </Grid.GestureRecognizers>
+            <Grid.Triggers>
+              <DataTrigger TargetType="Grid"
+                           Binding="{Binding IsCurrent}"
+                           Value="True">
+                <Setter Property="BackgroundColor" Value="#33FFFFFF" />
+              </DataTrigger>
+            </Grid.Triggers>
+            <Image Grid.Column="0"
+                   Source="{Binding LogoUrl}"
+                   WidthRequest="56"
+                   HeightRequest="36"
+                   Aspect="AspectFit"
+                   VerticalOptions="Center" />
+            <Label Grid.Column="1"
+                   Text="{Binding Label}"
+                   TextColor="White"
+                   VerticalOptions="Center"
+                   LineBreakMode="TailTruncation"
+                   MaxLines="2">
+              <Label.Triggers>
+                <DataTrigger TargetType="Label"
+                             Binding="{Binding IsHeader}"
+                             Value="True">
+                  <Setter Property="FontAttributes" Value="Bold" />
+                  <Setter Property="FontSize" Value="16" />
+                </DataTrigger>
+              </Label.Triggers>
+            </Label>
+          </Grid>
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
+    <Grid Grid.Row="0"
+          Grid.RowSpan="2"
+          BackgroundColor="#80000000"
+          IsVisible="{Binding IsBusy}">
+      <ActivityIndicator IsRunning="{Binding IsBusy}"
+                         Color="White"
+                         HorizontalOptions="Center"
+                         VerticalOptions="Center" />
+    </Grid>
+  </Grid>
+</ContentView>

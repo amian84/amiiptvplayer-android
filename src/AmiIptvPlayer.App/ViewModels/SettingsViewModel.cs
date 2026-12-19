@@ -270,6 +270,31 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool _debugLoggingEnabled = IAppSettingsStore.DefaultDebugLoggingEnabled;
 
+    // Reproductor (pauta 51): idioma de audio preferido (español
+    // por defecto), subtítulos preferidos (desactivados por
+    // defecto), autorreproducir al volver a Inicio (desactivado:
+    // se queda en pausa) y siguiente capítulo automático (sí).
+    // Opciones ligadas desde XAML como propiedades de instancia.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Bound from XAML as an instance property.")]
+    public IReadOnlyList<TrackLanguageOption> AudioLanguageOptions => TrackLanguages.AudioOptions;
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Bound from XAML as an instance property.")]
+    public IReadOnlyList<TrackLanguageOption> SubtitleLanguageOptions => TrackLanguages.SubtitleOptions;
+
+    [ObservableProperty]
+    private TrackLanguageOption _preferredAudioLanguage =
+        TrackLanguages.AudioOptionFor(IAppSettingsStore.DefaultPreferredAudioLanguage);
+
+    [ObservableProperty]
+    private TrackLanguageOption _preferredSubtitleLanguage =
+        TrackLanguages.SubtitleOptionFor(IAppSettingsStore.DefaultPreferredSubtitleLanguage);
+
+    [ObservableProperty]
+    private bool _autoPlayOnReturnHome = IAppSettingsStore.DefaultAutoPlayOnReturnHome;
+
+    [ObservableProperty]
+    private bool _autoPlayNextEpisode = IAppSettingsStore.DefaultAutoPlayNextEpisode;
+
     [ObservableProperty]
     private string? _debugLogStatusMessage;
 
@@ -353,6 +378,10 @@ public sealed partial class SettingsViewModel : ObservableObject
             int playlistRefreshIntervalHours = await _appSettingsStore.GetPlaylistRefreshIntervalHoursAsync(cancellationToken);
             bool refreshPlaylistOnStartup = await _appSettingsStore.GetRefreshPlaylistOnStartupAsync(cancellationToken);
             bool debugLoggingEnabled = await _appSettingsStore.GetDebugLoggingEnabledAsync(cancellationToken);
+            string preferredAudio = await _appSettingsStore.GetPreferredAudioLanguageAsync(cancellationToken);
+            string preferredSubtitle = await _appSettingsStore.GetPreferredSubtitleLanguageAsync(cancellationToken);
+            bool autoPlayOnReturnHome = await _appSettingsStore.GetAutoPlayOnReturnHomeAsync(cancellationToken);
+            bool autoPlayNextEpisode = await _appSettingsStore.GetAutoPlayNextEpisodeAsync(cancellationToken);
             _loadingSettings = true;
             try
             {
@@ -364,6 +393,10 @@ public sealed partial class SettingsViewModel : ObservableObject
                 PlaylistRefreshIntervalHours = playlistRefreshIntervalHours;
                 RefreshPlaylistOnStartup = refreshPlaylistOnStartup;
                 DebugLoggingEnabled = debugLoggingEnabled;
+                PreferredAudioLanguage = TrackLanguages.AudioOptionFor(preferredAudio);
+                PreferredSubtitleLanguage = TrackLanguages.SubtitleOptionFor(preferredSubtitle);
+                AutoPlayOnReturnHome = autoPlayOnReturnHome;
+                AutoPlayNextEpisode = autoPlayNextEpisode;
             }
             finally
             {
@@ -1030,6 +1063,58 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         _ = SafeFireAndForget.RunAsync(
             _appSettingsStore.SaveDebugLoggingEnabledAsync(value, CancellationToken.None),
+            _logger,
+            _ => StatusMessage = "No se pudo guardar el ajuste.");
+    }
+
+    partial void OnPreferredAudioLanguageChanged(TrackLanguageOption value)
+    {
+        if (_loadingSettings || value is null)
+        {
+            return;
+        }
+
+        _ = SafeFireAndForget.RunAsync(
+            _appSettingsStore.SavePreferredAudioLanguageAsync(value.Code, CancellationToken.None),
+            _logger,
+            _ => StatusMessage = "No se pudo guardar el ajuste.");
+    }
+
+    partial void OnPreferredSubtitleLanguageChanged(TrackLanguageOption value)
+    {
+        if (_loadingSettings || value is null)
+        {
+            return;
+        }
+
+        _ = SafeFireAndForget.RunAsync(
+            _appSettingsStore.SavePreferredSubtitleLanguageAsync(value.Code, CancellationToken.None),
+            _logger,
+            _ => StatusMessage = "No se pudo guardar el ajuste.");
+    }
+
+    partial void OnAutoPlayOnReturnHomeChanged(bool value)
+    {
+        if (_loadingSettings)
+        {
+            return;
+        }
+
+        _ = SafeFireAndForget.RunAsync(
+            _appSettingsStore.SaveAutoPlayOnReturnHomeAsync(value, CancellationToken.None),
+            _logger,
+            _ => StatusMessage = "No se pudo guardar el ajuste.");
+    }
+
+    partial void OnAutoPlayNextEpisodeChanged(bool value)
+    {
+        if (_loadingSettings)
+        {
+            return;
+        }
+
+        _ = SafeFireAndForget.RunAsync(
+            _appSettingsStore.SaveAutoPlayNextEpisodeAsync(value, CancellationToken.None),
             _logger,
             _ => StatusMessage = "No se pudo guardar el ajuste.");
     }

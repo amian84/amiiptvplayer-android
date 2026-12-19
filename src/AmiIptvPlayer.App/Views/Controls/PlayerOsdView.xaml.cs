@@ -1,0 +1,44 @@
+using System.ComponentModel;
+using AmiIptvPlayer.App.ViewModels;
+
+namespace AmiIptvPlayer.App.Views.Controls;
+
+// OSD propio (pauta 51): la vista solo conecta el arrastre de la
+// barra de progreso con el ViewModel; el resto son bindings.
+public sealed partial class PlayerOsdView : ContentView
+{
+    public PlayerOsdView()
+    {
+        InitializeComponent();
+        SeekSlider.DragStarted += OnSeekDragStarted;
+        SeekSlider.DragCompleted += OnSeekDragCompleted;
+        BindingContextChanged += OnBindingContextChanged;
+        // Oculto, el OSD no debe robar el toque que lo enseña: la
+        // capa de toque del vídeo va debajo de esta vista.
+        InputTransparent = true;
+    }
+
+    private void OnBindingContextChanged(object? sender, EventArgs e)
+    {
+        if (ViewModel is { } viewModel)
+        {
+            viewModel.PropertyChanged += OnViewModelPropertyChanged;
+            InputTransparent = !viewModel.IsVisible;
+        }
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PlayerOsdViewModel.IsVisible) && ViewModel is { } viewModel)
+        {
+            InputTransparent = !viewModel.IsVisible;
+        }
+    }
+
+    private PlayerOsdViewModel? ViewModel => BindingContext as PlayerOsdViewModel;
+
+    private void OnSeekDragStarted(object? sender, EventArgs e) => ViewModel?.BeginSeek();
+
+    private void OnSeekDragCompleted(object? sender, EventArgs e) =>
+        ViewModel?.EndSeek(SeekSlider.Value);
+}

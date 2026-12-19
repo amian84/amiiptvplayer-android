@@ -1,59 +1,270 @@
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.App.Views.Controls;
+using AmiIptvPlayer.Domain.Models;
 using Microsoft.Extensions.Logging;
 
 #if ANDROID
 using AmiIptvPlayer.App.Platforms.Android;
-using AndroidX.Media3.UI;
 #endif
 
 namespace AmiIptvPlayer.App.Views;
 
+// Reproductor a pantalla completa con OSD propio (pauta 51): sin
+// controles de serie de ExoPlayer. Tocar el vídeo enseña el OSD
+// con su flechita en el borde izquierdo; la flechita abre el
+// panel lateral deslizándose hacia la derecha para cambiar de
+// canal/película/episodio sin salir. El botón de pantalla
+// completa del OSD sale a la vista de origen: si venía de Inicio
+// en línea, sin parar (sigue en línea sonando o en pausa); desde
+// otra vista, como el atrás (para y conserva el canal, que en
+// Inicio se verá en pausa). El stop del OSD limpia la selección
+// y sale. El atrás cierra primero el panel si está abierto.
 public sealed partial class PlayerPage : ContentPage, IQueryAttributable
 {
+    // Ancho del panel lateral: cerrado, el conjunto se desplaza
+    // esto a la izquierda y solo queda la flechita en el borde.
+    private const double SidebarWidth = 320;
+
     private readonly PlayerViewModel _viewModel;
+    private readonly ChannelsViewModel _channelsViewModel;
+    private readonly PlayerSidebarViewModel _sidebarViewModel;
     private readonly ILogger<PlayerPage> _logger;
     private string? _originRoute;
+    private string? _originPageName;
     private bool _exiting;
 
-#if ANDROID
-    // PlayerView de ExoPlayer del ExoPlayerView, para enganchar su
-    // botón de pantalla completa (ver HookFullscreenButton).
-    private PlayerView? _playerView;
-    private bool _fullscreenHooked;
-#endif
+    // Salida a Inicio sin parar: OnDisappearing no debe hacer el
+    // StopAll de siempre, que pararía lo traspasado a en línea.
+    private bool _transferringToInline;
 
-    public PlayerPage(PlayerViewModel viewModel, ILogger<PlayerPage> logger)
+    // Siguiente episodio ya resuelto para el que suena (botón
+    // «Siguiente capítulo» de los últimos 10 s).
+    private int _nextEpisodeResolvedForEntry = -1;
+
+    public PlayerPage(
+        PlayerViewModel viewModel,
+        ChannelsViewModel channelsViewModel,
+        PlayerSidebarViewModel sidebarViewModel,
+        ILogger<PlayerPage> logger)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
+        ArgumentNullException.ThrowIfNull(channelsViewModel);
+        ArgumentNullException.ThrowIfNull(sidebarViewModel);
         ArgumentNullException.ThrowIfNull(logger);
         InitializeComponent();
         _viewModel = viewModel;
+        _channelsViewModel = channelsViewModel;
+        _sidebarViewModel = sidebarViewModel;
         _logger = logger;
         BindingContext = viewModel;
+        SidebarView.BindingContext = sidebarViewModel;
+        SidebarContainer.TranslationX = -SidebarWidth;
         // Sin estas suscripciones el fallo de ExoPlayer nunca llegaba a
         // la UI y el reproductor se quedaba en negro sin decir nada
         // (pauta 26: canales M+ con códec sin decodificador).
         PlayerElement.MediaFailed += OnMediaFailed;
         PlayerElement.MediaOpened += OnMediaOpened;
-        // Pauta 55: los botones play/pausa de los controles nativos
-        // actúan sobre el ExoPlayer sin pasar por el coordinador; este
-        // evento sincroniza el estado único con el reproductor real.
+        // Pauta 55: el playWhenReady nativo se sincroniza con el
+        // coordinador para que nunca discrepen.
         PlayerElement.PlayWhenReadyChanged += OnPlayWhenReadyChanged;
+        // OSD propio (pauta 51): posición, pistas y fin del VOD.
+        PlayerElement.PositionChanged += OnPositionChanged;
+        PlayerElement.TracksChanged += OnTracksChanged;
+        PlayerElement.PlaybackEnded += OnPlaybackEnded;
+        _viewModel.Osd.SeekRequested += OnSeekRequested;
+        _viewModel.Osd.FullscreenRequested += OnFullscreenRequested;
+        _viewModel.Osd.NextEpisodeRequested += OnNextEpisodeRequested;
+        _viewModel.Osd.AudioTrackSelected += OnAudioTrackSelected;
+        _viewModel.Osd.SubtitleTrackSelected += OnSubtitleTrackSelected;
+        _viewModel.StopSelectionRequested += OnStopSelectionRequested;
     }
 
-    // El stream no se pudo cargar o decodificar: el ViewModel muestra el
-    // mensaje en la página y apaga el spinner.
     private void OnMediaFailed(object? sender, ExoPlayerMediaFailedEventArgs e) =>
         _viewModel.ReportPlaybackFailure(e.ErrorMessage);
 
-    // El stream abrió: se apaga el spinner y se limpia cualquier error
-    // anterior.
     private void OnMediaOpened(object? sender, EventArgs e) => _viewModel.ReportPlaybackOpened();
 
     private void OnPlayWhenReadyChanged(object? sender, ExoPlayerPlayWhenReadyChangedEventArgs e) =>
         _viewModel.ReportFullscreenNativePlaybackState(e.PlayWhenReady);
+
+    private void OnPositionChanged(object? sender, ExoPlayerPositionChangedEventArgs e)
+    {
+        _viewModel.ReportFullscreenPosition(e.Position, e.Duration);
+        if (_viewModel.CurrentChannel is { Channel.Kind: ContentKind.Episode } current
+            && _nextEpisodeResolvedForEntry != current.Channel.Number)
+        {
+            _nextEpisodeResolvedForEntry = current.Channel.Number;
+            _ = SafeFireAndForget.RunAsync(ResolveNextEpisodeAsync(current), _logger);
+        }
+    }
+
+    private async Task ResolveNextEpisodeAsync(ChannelItemViewModel current)
+    {
+        ChannelItemViewModel? next = await _channelsViewModel.ResolveNextEpisodeItemAsync(
+            current,
+            CancellationToken.None);
+        if (_nextEpisodeResolvedForEntry == current.Channel.Number)
+        {
+            _viewModel.Osd.SetHasNextEpisode(next is not null);
+        }
+    }
+
+    private void OnTracksChanged(object? sender, ExoPlayerTracksChangedEventArgs e) =>
+        _viewModel.ReportFullscreenTracks(e.AudioTracks, e.SubtitleTracks);
+
+    // El VOD terminó: siguiente capítulo automático si es un
+    // episodio y el ajuste está activado; si no, en pausa al final
+    // con el OSD visible.
+    private void OnPlaybackEnded(object? sender, EventArgs e) =>
+        _ = SafeFireAndForget.RunAsync(HandlePlaybackEndedAsync(), _logger);
+
+    private async Task HandlePlaybackEndedAsync()
+    {
+        if (_viewModel.CurrentChannel is not { } current)
+        {
+            return;
+        }
+
+        bool advanced = await _channelsViewModel.TryPlayNextEpisodeAsync(
+            current,
+            PlaybackTarget.Fullscreen,
+            onlyIfAutoPlayEnabled: true);
+        if (!advanced)
+        {
+            _viewModel.ToggleFullscreenPlayPause();
+            _viewModel.Osd.Show();
+        }
+    }
+
+    private void OnSeekRequested(object? sender, TimeSpan position) =>
+        PlayerElement.SeekTo(position);
+
+    private void OnAudioTrackSelected(object? sender, PlayerTrackOption track) =>
+        PlayerElement.SelectAudioTrack(track.Id);
+
+    private void OnSubtitleTrackSelected(object? sender, PlayerTrackOption track) =>
+        PlayerElement.SelectSubtitleTrack(track.Id);
+
+    private void OnNextEpisodeRequested(object? sender, EventArgs e) =>
+        _ = SafeFireAndForget.RunAsync(PlayNextEpisodeAsync(), _logger);
+
+    private async Task PlayNextEpisodeAsync()
+    {
+        if (_viewModel.CurrentChannel is { } current)
+        {
+            await _channelsViewModel.TryPlayNextEpisodeAsync(
+                current,
+                PlaybackTarget.Fullscreen,
+                onlyIfAutoPlayEnabled: false);
+        }
+    }
+
+    // Tocar cualquier parte del vídeo enseña el OSD (con su
+    // flechita lateral) o lo oculta; con el panel abierto, el
+    // toque lo cierra.
+    private void OnVideoTapped(object? sender, TappedEventArgs e)
+    {
+        if (_sidebarViewModel.IsOpen)
+        {
+            _ = SafeFireAndForget.RunAsync(SetSidebarOpenAsync(false), _logger);
+            return;
+        }
+
+        _viewModel.Osd.ToggleVisible();
+    }
+
+    // Flechita del borde izquierdo: abre/cierra el panel lateral
+    // deslizándolo hacia la derecha/izquierda con transición.
+    private void OnSidebarHandleClicked(object? sender, EventArgs e) =>
+        _ = SafeFireAndForget.RunAsync(
+            SetSidebarOpenAsync(!_sidebarViewModel.IsOpen),
+            _logger);
+
+    private async Task SetSidebarOpenAsync(bool open)
+    {
+        if (open)
+        {
+            if (_viewModel.CurrentChannel is not { } current)
+            {
+                return;
+            }
+
+            _viewModel.Osd.SuppressAutoHide = true;
+            _viewModel.Osd.Show();
+            SidebarHandle.Text = "❮";
+            Task slide = SidebarContainer.TranslateToAsync(
+                0,
+                0,
+                250,
+                Easing.CubicOut);
+            await _sidebarViewModel.OpenForAsync(current, CancellationToken.None);
+            await slide;
+        }
+        else
+        {
+            _sidebarViewModel.Close();
+            SidebarHandle.Text = "❯";
+            await SidebarContainer.TranslateToAsync(
+                -SidebarWidth,
+                0,
+                250,
+                Easing.CubicOut);
+            _viewModel.Osd.SuppressAutoHide = false;
+        }
+    }
+
+    // Botón de pantalla completa del OSD: sale a la vista de
+    // origen. Si venía de Inicio en línea, sin parar: sigue en
+    // línea sonando o en pausa por donde iba. Desde otra vista
+    // (Canales, Guía, ficha) sale como el atrás: para y conserva
+    // el canal, que en Inicio se verá en pausa.
+    private void OnFullscreenRequested(object? sender, EventArgs e)
+    {
+        if (_originPageName == "HomePage")
+        {
+            _ = SafeFireAndForget.RunAsync(ExitToInlineAsync(), _logger);
+        }
+        else
+        {
+            _ = SafeFireAndForget.RunAsync(ExitPlayerAsync(), _logger);
+        }
+    }
+
+    // Stop del OSD: ningún canal seleccionado y salida a la vista
+    // de origen.
+    private void OnStopSelectionRequested(object? sender, EventArgs e) =>
+        _ = SafeFireAndForget.RunAsync(StopAndExitAsync(), _logger);
+
+    private async Task StopAndExitAsync()
+    {
+        if (_exiting)
+        {
+            return;
+        }
+
+        _exiting = true;
+        FlushPosition();
+        PlayerElement.Stop();
+        _viewModel.StopAndClearSelection();
+        RestoreChromeAndOrientation();
+        await NavigateToOriginAsync();
+    }
+
+    private async Task ExitToInlineAsync()
+    {
+        if (_exiting)
+        {
+            return;
+        }
+
+        _exiting = true;
+        _transferringToInline = true;
+        FlushPosition();
+        _viewModel.ExitToInline();
+        RestoreChromeAndOrientation();
+        await NavigateToOriginAsync();
+    }
 
     // Página de origen explícita en la ruta (?origin=HomePage): la
     // pila de Shell no siempre incluye la raíz de la sección y
@@ -66,6 +277,7 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
             && PlayerViewModel.RouteForOriginPage(originPage) is { } route)
         {
             _originRoute = route;
+            _originPageName = originPage;
         }
     }
 
@@ -76,6 +288,7 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
         // quedó en la pila tras salir y reaparece, el atrás no debe
         // tragarse por el _exiting de la salida anterior.
         _exiting = false;
+        _transferringToInline = false;
         PlayerElement.IsPlaybackActive = true;
         // La sección desde la que se abrió el reproductor (la página
         // debajo de esta en la pila de navegación): la salida navega a
@@ -90,23 +303,33 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
         {
             activity.SetPlayerFullscreen(true);
         }
-
-        HookFullscreenButton();
 #endif
+        // Idiomas preferidos de Ajustes, por si cambiaron desde la
+        // última reproducción.
+        _ = SafeFireAndForget.RunAsync(
+            _viewModel.LoadPlaybackSettingsAsync(),
+            _logger);
         // Igual que en Inicio (pauta 55): si el coordinador ya decía
         // que sonaba pero el nativo estaba parado, Play() lo reafirma.
         if (_viewModel.ResumeFullscreen() || _viewModel.FullscreenIsPlaying)
         {
             PlayerElement.Play();
         }
+
+        _viewModel.Osd.Show();
     }
 
-    // Botón atrás de Android y gesto atrás: cierran el reproductor y
-    // vuelven a la sección desde la que se abrió (Canales, Inicio,
-    // Guía...). Al devolver true Shell no hace Pop: el Pop lo hace
-    // ExitPlayerAsync con la ruta de origen guardada.
+    // Botón atrás de Android y gesto atrás: con el panel lateral
+    // abierto lo cierran; si no, cierran el reproductor y vuelven
+    // a la sección desde la que se abrió.
     protected override bool OnBackButtonPressed()
     {
+        if (_sidebarViewModel.IsOpen)
+        {
+            _ = SafeFireAndForget.RunAsync(SetSidebarOpenAsync(false), _logger);
+            return true;
+        }
+
         _ = SafeFireAndForget.RunAsync(ExitPlayerAsync(), _logger);
         return true;
     }
@@ -114,19 +337,37 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
     protected override void OnDisappearing()
     {
         base.OnDisappearing();
+        FlushPosition();
         PlayerElement.IsPlaybackActive = false;
-        // Al salir del reproductor se para de verdad (pauta 45): Stop
-        // del elemento nativo y StopAll del coordinador, que además vacía
-        // la fuente del ViewModel. Solo pausar conservaba la fuente y un
-        // cambio posterior de fuente podía reactivar el reproductor de
-        // una página ya sacada de la pila, dejando el audio sonando al
-        // volver a Guía o al ir a Inicio. El canal se conserva en el
-        // coordinador para reanudarlo al volver a una vista con
-        // reproductor, y el error se limpia para no dejarlo pegado
-        // (pauta 37).
-        PlayerElement.Stop();
-        _viewModel.StopFullscreen();
+        _sidebarViewModel.Close();
+        SidebarContainer.TranslationX = -SidebarWidth;
+        SidebarHandle.Text = "❯";
+        _viewModel.Osd.SuppressAutoHide = false;
+        if (!_transferringToInline)
+        {
+            // Al salir del reproductor se para de verdad (pauta
+            // 45): Stop del elemento nativo y StopAll del
+            // coordinador, que además vacía la fuente del
+            // ViewModel. El canal se conserva para verlo en pausa
+            // al volver a Inicio (pauta 51) y el error se limpia
+            // (pauta 37). Si la salida es a Inicio sin parar, lo
+            // traspasado a en línea no se toca.
+            PlayerElement.Stop();
+            _viewModel.StopFullscreen();
+        }
+
         RestoreChromeAndOrientation();
+    }
+
+    // Guarda la posición inmediata antes de salir/traspasar, sin
+    // esperar al siguiente sondeo del OSD.
+    private void FlushPosition()
+    {
+        (TimeSpan position, TimeSpan duration) = PlayerElement.GetPosition();
+        if (duration > TimeSpan.Zero)
+        {
+            _viewModel.ReportFullscreenPosition(position, duration);
+        }
     }
 
     // Restaura barra de navegación, menú lateral y orientación
@@ -135,9 +376,6 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
     // al cambiar de sección.
     private void RestoreChromeAndOrientation()
     {
-#if ANDROID
-        UnhookFullscreenButton();
-#endif
         Shell.SetNavBarIsVisible(this, true);
         // Quita el override local: vuelve el Flyout del Shell.
         ClearValue(Shell.FlyoutBehaviorProperty);
@@ -149,68 +387,15 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
 #endif
     }
 
-#if ANDROID
-    // Botón de pantalla completa de los controles del propio reproductor:
-    // el PlayerView de ExoPlayer lo gestiona en privado y solo reparenta
-    // la vista dentro de la ventana; en esta app, que ya es a pantalla
-    // completa, salir con ese botón no cambiaba nada visible y el usuario
-    // seguía en el reproductor (pauta 27). Se engancha el evento público
-    // del PlayerView (PlayerView.FullscreenButtonClick, con isFullscreen
-    // en P0): al salir (false) se cierra la página como con el botón
-    // atrás; al entrar (true) no se hace nada, la página ya es a pantalla
-    // completa. Con el ExoPlayerView propio, el PlayerView es
-    // directamente la vista de plataforma del manejador: ya no hay que
-    // buscarlo en la jerarquía como con el MediaElement del toolkit.
-    // Si no se encuentra, se registra y la salida sigue siendo el atrás
-    // del sistema.
-    private void HookFullscreenButton()
-    {
-        if (_fullscreenHooked)
-        {
-            return;
-        }
-
-        if (PlayerElement.Handler?.PlatformView is not PlayerView playerView)
-        {
-            LogFullscreenHookFailed();
-            return;
-        }
-
-        _playerView = playerView;
-        _playerView.FullscreenButtonClick += OnPlayerFullscreenButtonClick;
-        _fullscreenHooked = true;
-    }
-
-    private void UnhookFullscreenButton()
-    {
-        if (_playerView is not null)
-        {
-            _playerView.FullscreenButtonClick -= OnPlayerFullscreenButtonClick;
-            _playerView = null;
-        }
-
-        _fullscreenHooked = false;
-    }
-
-    private void OnPlayerFullscreenButtonClick(object? sender, PlayerView.FullscreenButtonClickEventArgs e)
-    {
-        if (!e.P0)
-        {
-            _ = SafeFireAndForget.RunAsync(ExitPlayerAsync(), _logger);
-        }
-    }
-#endif
-
     // Salida del reproductor (pautas 27 y 76): primero se para la
     // reproducción y se restaura la orientación normal aquí mismo,
-    // sin depender de que OnDisappearing se dispare al navegar (al
-    // salir de una película quedaba en horizontal y sonando en
-    // segundo plano), y después se navega a donde estaba el usuario:
-    // Pop a la ficha si se abrió desde una, ruta absoluta de la
-    // sección en caso contrario (Canales por defecto). El canal se
-    // conserva en el coordinador (pauta 14) para reanudarlo en una
-    // vista con reproductor, pero esta página ya no reanuda sola si
-    // vuelve a aparecer (ExitFullscreen).
+    // sin depender de que OnDisappearing se dispare al navegar, y
+    // después se navega a donde estaba el usuario: Pop a la ficha
+    // si se abrió desde una, ruta absoluta de la sección en caso
+    // contrario (Canales por defecto). El canal se conserva en el
+    // coordinador para verlo en pausa en Inicio (pauta 51), pero
+    // esta página ya no reanuda sola si vuelve a aparecer
+    // (ExitFullscreen).
     private async Task ExitPlayerAsync()
     {
         if (_exiting)
@@ -219,13 +404,20 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
         }
 
         _exiting = true;
+        FlushPosition();
         PlayerElement.Stop();
         _viewModel.ExitFullscreen();
         RestoreChromeAndOrientation();
+        await NavigateToOriginAsync();
+    }
+
+    private async Task NavigateToOriginAsync()
+    {
         Shell? shell = Shell.Current;
         if (shell is null)
         {
             _exiting = false;
+            _transferringToInline = false;
             return;
         }
 
@@ -237,6 +429,7 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
         {
             LogExitPlayerFailed(ex);
             _exiting = false;
+            _transferringToInline = false;
         }
     }
 
@@ -269,9 +462,4 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
 
     [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "Could not read the origin route from the navigation stack; the player will exit to Channels.")]
     private partial void LogOriginRouteFailed(Exception exception);
-
-#if ANDROID
-    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Could not hook the player fullscreen button; the system back button remains the way out of the player.")]
-    private partial void LogFullscreenHookFailed();
-#endif
 }

@@ -12,4 +12,14 @@ internal interface IExoPlayerViewHandler
 
     void Stop();
 
+    // OSD propio (pauta 51): seek en VOD, elección de pista de
+    // audio/subtítulos por su id opaco («grupo:pista» u «off») y
+    // lectura inmediata de la posición para guardarla al salir.
+    void SeekTo(TimeSpan position);
+
+    void SelectAudioTrack(string trackId);
+
+    void SelectSubtitleTrack(string trackId);
+
+    (TimeSpan Position, TimeSpan Duration) GetPosition();
 }

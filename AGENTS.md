@@ -548,6 +548,75 @@
   error en pantalla (decisión de David del 2026-12-17, OQ-1 de
   la revisión de la PR #6); Guía y las fichas no guardan
   historial al reproducir.
+- OSD propio (pauta 51, 2026-12-19): los controles de serie de
+  ExoPlayer están desactivados siempre (`UseController=false` en
+  el handler, diga lo que diga `ShouldShowPlaybackControls`) y la
+  app superpone `PlayerOsdView` + `PlayerOsdViewModel` en Inicio
+  (en línea) y en `PlayerPage` (pantalla completa). Tocar el
+  vídeo enseña/oculta el OSD (se oculta solo a los 4 s sonando,
+  no en pausa ni con la rueda o el panel abiertos). Controles:
+  play/pausa (pausa mantiene lo seleccionado en pausa por donde
+  iba), STOP (ningún canal seleccionado: «Canal no seleccionado»
+  en Inicio; a pantalla completa además sale a la vista de
+  origen), directo con puntito rojo y «EN VIVO» sin barra, VOD
+  con barra de progreso con seek y tiempo transcurrido/restante,
+  rueda ⚙ con pista de audio si hay más de una y subtítulos si
+  hay alguna (con «Desactivados»), botón de pantalla completa y
+  «Siguiente capítulo» abajo a la derecha en los últimos 10 s de
+  un episodio con siguiente. Posición: el coordinador guarda la
+  del canal actual (`SavedPosition`, informada por sondeo de la
+  vista cada 500 ms y al salir/traspasar) y el VOD retoma por
+  donde iba al cambiar de reproductor o al volver a Inicio
+  (`ResumePosition` del `ExoPlayerView`, solo VOD). Idiomas:
+  Ajustes «Reproductor» con audio preferido (español por defecto)
+  y subtítulos preferidos (desactivados por defecto), aplicados
+  al reproducir con `TrackSelectionParameters`
+  (`preferredAudioLanguage`/`preferredTextLanguage` y tipo de
+  texto desactivado; la elección manual de la rueda es override
+  exacto de grupo+pista y se limpia al cargar otra fuente).
+  Panel lateral solo a pantalla completa: la flechita del borde
+  izquierdo (visible con el OSD) abre `PlayerSidebarView`
+  deslizándose hacia la derecha con transición; canal →
+  canales con flechas ◀ ▶ de grupo arriba (defecto «Todos»,
+  variantes como en Canales), película → grupos y películas
+  igual, episodio → solo temporadas y episodios de esa serie;
+  ventana de objetos visibles (40 y siguientes al scroll, pauta
+  70), spinner overlay si carga, tocar reproduce sin salir y
+  cierra el panel, atrás con el panel abierto lo cierra. Botón
+  de pantalla completa del OSD: en línea entra (sonando o en
+  pausa, como estaba; rotar a horizontal en Inicio con algo
+  seleccionado también entra, solo si Inicio se vio en vertical
+  en esa aparición, para no reabrir al volver aún en horizontal)
+  y a pantalla completa sale a la vista de origen: si venía de
+  Inicio en línea sin parar (sigue en línea sonando o en pausa;
+  `OnDisappearing` no hace StopAll en ese traspaso), desde otra
+  vista como el atrás (para y conserva el canal). Al entrar en
+  Inicio con algo seleccionado se queda en pausa por donde iba,
+  sin autorreproducir; solo suena con el play del OSD o eligiendo
+  algo desde Inicio (ajuste «Reproducir automáticamente al
+  volver a Inicio», defecto desactivado). Series: al terminar un
+  episodio pasa solo al siguiente (siguiente de la temporada y
+  si no, primero de la siguiente; ajuste defecto sí), también en
+  línea. `StopAll` (ciclo de vida) sigue conservando el canal;
+  el stop del OSD es `StopAndClearSelection`.
+- Registro de versiones: carpeta `changelog/` en la raíz del
+  repo con un `changelog/<versión>.md` por versión (cambios
+  respecto a la anterior, en español de usuario; cómo añadir y
+  recopilar al etiquetar, en `changelog/README.md`), embebidos
+  en la app (`EmbeddedResource` en el csproj, sin el README) y
+  sin red. Entrada «Novedades» abajo del todo del menú lateral:
+  enseña solo los cambios de la versión en ejecución (release
+  X.Y.Z, su archivo; build `1.0.0-build.{hash}`, el archivo más
+  reciente incluido, que es la próxima versión; sin archivo,
+  texto neutro). Título: en build «Novedades de la build X», en
+  release «Novedades de la versión X respecto a la versión
+  anterior Y». Puntito rojo 🔴 junto a «Novedades» en el menú
+  hasta abrirla por primera vez con esa versión de novedades:
+  la última leída se guarda en local
+  (`IAppSettingsStore.Get/SaveLastReadChangelogVersionAsync`) y
+  se compara con la versión de novedades del build (no con el
+  hash, para que cada build de la misma próxima versión no lo
+  reencienda; la siguiente versión sí).
 - Ajustes: sin botón «Cuenta Xtream» (eliminado); campo «Clave API de TMDB
   (opcional)» con guardado por botón (`IAppSettingsStore`, clave
   `TmdbApiKey`, vacía por defecto). Refrescar la EPG y la lista va por

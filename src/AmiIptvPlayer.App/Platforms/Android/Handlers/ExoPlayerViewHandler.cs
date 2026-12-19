@@ -1,5 +1,7 @@
+using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.App.Views.Controls;
 using AmiIptvPlayer.Application.Ports;
+using AmiIptvPlayer.Domain.Models;
 using Android.Content;
 using AndroidX.Media3.Common;
 using AndroidX.Media3.ExoPlayer;
@@ -36,6 +38,8 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         [nameof(ExoPlayerView.ShouldShowPlaybackControls)] = MapShouldShowPlaybackControls,
         [nameof(ExoPlayerView.Aspect)] = MapAspect,
         [nameof(ExoPlayerView.IsPlaybackActive)] = MapIsPlaybackActive,
+        [nameof(ExoPlayerView.PreferredAudioLanguage)] = MapTrackPreferences,
+        [nameof(ExoPlayerView.PreferredSubtitleLanguage)] = MapTrackPreferences,
     };
 
     // Reproductor que está sonando (pauta 55): solo puede haber un
@@ -110,6 +114,185 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         }
     }
 
+    // Seek de la barra del OSD (pauta 51), solo VOD: la página no
+    // lo pide en directo (no hay barra).
+    public void SeekTo(TimeSpan position)
+    {
+        if (!VirtualView.IsPlaybackActive)
+        {
+            return;
+        }
+
+        try
+        {
+            _player?.SeekTo(Math.Max(0, (long)position.TotalMilliseconds));
+        }
+        catch (Exception ex)
+        {
+            LogError("No se pudo buscar la posición en el vídeo.", ex);
+        }
+    }
+
+    // Pista de audio elegida en la rueda del OSD: override exacto
+    // de grupo+pista, así vale aunque haya dos pistas en el mismo
+    // idioma.
+    public void SelectAudioTrack(string trackId) => SelectTrack(trackId, C.TrackTypeAudio);
+
+    // Subtítulos elegidos en la rueda: «off» desactiva el tipo de
+    // texto entero; otra opción pone su override y lo reactiva.
+    public void SelectSubtitleTrack(string trackId)
+    {
+        if (trackId == PlayerTrackOption.SubtitlesOffId)
+        {
+            try
+            {
+                IExoPlayer? player = _player;
+                if (player is null || !VirtualView.IsPlaybackActive)
+                {
+                    return;
+                }
+
+                if (player.TrackSelectionParameters?.BuildUpon() is not { } builder)
+                {
+                    return;
+                }
+
+                builder.SetTrackTypeDisabled(C.TrackTypeText, true);
+                player.TrackSelectionParameters = builder.Build();
+                RaiseTracks();
+            }
+            catch (Exception ex)
+            {
+                LogError("No se pudieron desactivar los subtítulos.", ex);
+            }
+
+            return;
+        }
+
+        SelectTrack(trackId, C.TrackTypeText);
+    }
+
+    public (TimeSpan Position, TimeSpan Duration) GetPosition()
+    {
+        try
+        {
+            IExoPlayer? player = _player;
+            if (player is null || _currentUrl is null)
+            {
+                return (TimeSpan.Zero, TimeSpan.Zero);
+            }
+
+            long positionMs = Math.Max(0, player.CurrentPosition);
+            long durationMs = player.Duration;
+            // En directo (o aún sin duración) Media3 devuelve
+            // C.TIME_UNSET: el OSD enseña «EN VIVO», sin barra.
+            TimeSpan duration = durationMs > 0 && !player.IsCurrentMediaItemLive
+                ? TimeSpan.FromMilliseconds(durationMs)
+                : TimeSpan.Zero;
+            return (TimeSpan.FromMilliseconds(positionMs), duration);
+        }
+        catch (Exception ex)
+        {
+            LogError("No se pudo leer la posición del vídeo.", ex);
+            return (TimeSpan.Zero, TimeSpan.Zero);
+        }
+    }
+
+    private void SelectTrack(string trackId, int trackType)
+    {
+        try
+        {
+            IExoPlayer? player = _player;
+            if (player is null || !VirtualView.IsPlaybackActive)
+            {
+                return;
+            }
+
+            string[] parts = trackId.Split(':');
+            if (parts.Length != 2
+                || !int.TryParse(parts[0], out int groupIndex)
+                || !int.TryParse(parts[1], out int trackIndex)
+                || player.CurrentTracks?.Groups is not { } groups
+                || groupIndex < 0
+                || groupIndex >= groups.Size()
+                || !groups.Get(groupIndex).TryJavaCast<Tracks.Group>(out Tracks.Group? group)
+                || group is null
+                || trackIndex < 0
+                || trackIndex >= group.Length)
+            {
+                return;
+            }
+
+            if (player.TrackSelectionParameters?.BuildUpon() is not { } builder)
+            {
+                return;
+            }
+
+            builder.SetTrackTypeDisabled(trackType, false);
+            builder.SetOverrideForType(new TrackSelectionOverride(group.MediaTrackGroup, trackIndex));
+            player.TrackSelectionParameters = builder.Build();
+            RaiseTracks();
+        }
+        catch (Exception ex)
+        {
+            LogError("No se pudo cambiar la pista.", ex);
+        }
+    }
+
+    // Idiomas preferidos de Ajustes (pauta 51) con
+    // TrackSelectionParameters: audio preferido y subtítulos
+    // preferidos o tipo de texto desactivado. Se aplica al cargar
+    // cada fuente (limpiando overrides manuales de la anterior) y
+    // cuando el ajuste cambia.
+    private void ApplyTrackPreferences(bool clearManualOverrides)
+    {
+        try
+        {
+            IExoPlayer? player = _player;
+            if (player is null)
+            {
+                return;
+            }
+
+            if (player.TrackSelectionParameters?.BuildUpon() is not { } builder)
+            {
+                return;
+            }
+
+            if (clearManualOverrides)
+            {
+                builder.ClearOverridesOfType(C.TrackTypeAudio);
+                builder.ClearOverridesOfType(C.TrackTypeText);
+            }
+
+            builder.SetPreferredAudioLanguage(
+                TrackLanguages.NormalizeAudioCode(VirtualView.PreferredAudioLanguage));
+            string subtitles = TrackLanguages.NormalizeSubtitleCode(
+                VirtualView.PreferredSubtitleLanguage);
+            if (subtitles == TrackLanguages.SubtitlesOffCode)
+            {
+                builder.SetTrackTypeDisabled(C.TrackTypeText, true);
+            }
+            else
+            {
+                builder.SetTrackTypeDisabled(C.TrackTypeText, false);
+                builder.SetPreferredTextLanguage(subtitles);
+            }
+
+            player.TrackSelectionParameters = builder.Build();
+        }
+        catch (Exception ex)
+        {
+            LogError("No se pudieron aplicar los idiomas preferidos.", ex);
+        }
+    }
+
+    private static void MapTrackPreferences(ExoPlayerViewHandler handler, ExoPlayerView view)
+    {
+        _ = view;
+        handler.ApplyTrackPreferences(clearManualOverrides: false);
+    }
+
     protected override PlayerView CreatePlatformView()
     {
         Context? context = MauiContext?.Context;
@@ -132,7 +315,10 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         var playerView = new PlayerView(context)
         {
             Player = player,
-            UseController = VirtualView.ShouldShowPlaybackControls,
+            // OSD propio (pauta 51): los controles de serie de
+            // ExoPlayer quedan desactivados siempre; los pone la
+            // app superpuestos sobre el vídeo.
+            UseController = false,
         };
         ApplyAspect(playerView, VirtualView.Aspect);
         return playerView;
@@ -242,7 +428,10 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     {
         try
         {
-            handler.PlatformView.UseController = view.ShouldShowPlaybackControls;
+            // OSD propio (pauta 51): nunca los controles de serie,
+            // diga lo que diga la propiedad heredada.
+            _ = view;
+            handler.PlatformView.UseController = false;
         }
         catch (Exception ex)
         {
@@ -325,8 +514,16 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
 
             _currentUrl = url;
             _audioTracksLogged = false;
+            ApplyTrackPreferences(clearManualOverrides: true);
             player.SetMediaItem(MediaItem.FromUri(global::Android.Net.Uri.Parse(url)));
             player.Prepare();
+            // Retomar por donde iba (pauta 51): solo si la vista
+            // trae posición guardada de un VOD; en directo el
+            // ViewModel no la pasa.
+            if (VirtualView.ResumePosition is { } resume && resume > TimeSpan.FromSeconds(2))
+            {
+                player.SeekTo((long)resume.TotalMilliseconds);
+            }
             if (VirtualView.IsPlaybackActive && VirtualView.ShouldAutoPlay && VirtualView.IsPlaying)
             {
                 ClaimPlayback();
@@ -449,7 +646,110 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     // registrar el códec de audio y de avisar si ninguna pista de audio
     // queda seleccionada (ExoPlayer la ha descartado por falta de
     // decodificador, el caso «vídeo sin sonido» de la pauta 44a).
-    private void OnTracksChanged() => LogAudioTrackMimeTypes();
+    private void OnTracksChanged()
+    {
+        LogAudioTrackMimeTypes();
+        RaiseTracks();
+    }
+
+    // Pistas para la rueda del OSD (pauta 51): audio y texto del
+    // stream con etiqueta en español y cuál está seleccionada.
+    // Groups es la ImmutableList sin genéricos de Guava: por
+    // índice con TryJavaCast, como el log de códec (pauta 54).
+    private void RaiseTracks()
+    {
+        IExoPlayer? player = _player;
+        if (player is null || !VirtualView.IsPlaybackActive)
+        {
+            return;
+        }
+
+        try
+        {
+            var audio = new List<PlayerTrackOption>();
+            var subtitles = new List<PlayerTrackOption>();
+            Tracks? tracks = player.CurrentTracks;
+            if (tracks?.Groups is { } groups)
+            {
+                for (int g = 0; g < groups.Size(); g++)
+                {
+                    if (!groups.Get(g).TryJavaCast<Tracks.Group>(out Tracks.Group? group) || group is null)
+                    {
+                        continue;
+                    }
+
+                    if (group.Type is not (C.TrackTypeAudio or C.TrackTypeText))
+                    {
+                        continue;
+                    }
+
+                    for (int i = 0; i < group.Length; i++)
+                    {
+                        Format? format = group.GetTrackFormat(i);
+                        string label = TrackLabel(format);
+                        var option = new PlayerTrackOption(
+                            $"{g}:{i}",
+                            label,
+                            group.IsTrackSelected(i));
+                        (group.Type == C.TrackTypeAudio ? audio : subtitles).Add(option);
+                    }
+                }
+            }
+
+            if (subtitles.Count > 0)
+            {
+                bool anySelected = subtitles.Any(track => track.IsSelected);
+                subtitles.Insert(
+                    0,
+                    new PlayerTrackOption(
+                        PlayerTrackOption.SubtitlesOffId,
+                        "Desactivados",
+                        !anySelected));
+            }
+
+            VirtualView.RaiseTracksChanged(
+                DeduplicateLabels(audio),
+                DeduplicateLabels(subtitles));
+        }
+        catch (Exception ex)
+        {
+            LogError("No se pudieron leer las pistas del stream.", ex);
+        }
+    }
+
+    private static string TrackLabel(Format? format)
+    {
+        string language = TrackLanguages.LabelForTrackLanguage(format?.Language);
+        string? label = format?.Label;
+        return !string.IsNullOrWhiteSpace(label)
+            && !string.Equals(label, language, StringComparison.OrdinalIgnoreCase)
+            ? $"{language} · {label}"
+            : language;
+    }
+
+    // Dos pistas con la misma etiqueta se numeran para poder
+    // distinguirlas en la rueda.
+    private static List<PlayerTrackOption> DeduplicateLabels(List<PlayerTrackOption> tracks)
+    {
+        var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<PlayerTrackOption>(tracks.Count);
+        foreach (PlayerTrackOption track in tracks)
+        {
+            seen.TryGetValue(track.Label, out int count);
+            seen[track.Label] = count + 1;
+            result.Add(count == 0 ? track : track with { Label = $"{track.Label} ({count + 1})" });
+        }
+
+        return result;
+    }
+
+    private void OnPlaybackEnded()
+    {
+        if (VirtualView.IsPlaybackActive)
+        {
+            VirtualView.RaisePlaybackEnded();
+        }
+    }
 
     // Los controles nativos han cambiado playWhenReady (pauta 55): se
     // avisa a la vista para que la página sincronice el coordinador.
@@ -633,6 +933,8 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         // literal documentado.
         private const int StateReady = 3;
 
+        private const int StateEnded = 4;
+
         private readonly ExoPlayerViewHandler _handler;
 
         public PlayerListener(ExoPlayerViewHandler handler)
@@ -645,6 +947,10 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
             if (playbackState == StateReady)
             {
                 _handler.OnStreamOpened();
+            }
+            else if (playbackState == StateEnded)
+            {
+                _handler.OnPlaybackEnded();
             }
         }
 

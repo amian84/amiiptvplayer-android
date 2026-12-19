@@ -14,6 +14,11 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     private const string GroupChannelsKey = "app_group_channels";
     private const string HideAdultContentKey = "app_hide_adult_content";
     private const string TmdbApiKeyKey = "TmdbApiKey";
+    private const string PreferredAudioLanguageKey = "app_preferred_audio_language";
+    private const string PreferredSubtitleLanguageKey = "app_preferred_subtitle_language";
+    private const string AutoPlayOnReturnHomeKey = "app_autoplay_on_return_home";
+    private const string AutoPlayNextEpisodeKey = "app_autoplay_next_episode";
+    private const string LastReadChangelogVersionKey = "app_last_read_changelog_version";
 
     // Clave del interruptor de registros de depuración (pauta 47):
     // pública para que App la lea al arrancar y sincronice el servicio
@@ -173,6 +178,82 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         Preferences.Set(TmdbApiKeyKey, string.IsNullOrWhiteSpace(apiKey) ? string.Empty : apiKey.Trim());
+        return Task.CompletedTask;
+    }
+
+    public Task<string> GetPreferredAudioLanguageAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string stored = Preferences.Get(
+            PreferredAudioLanguageKey,
+            IAppSettingsStore.DefaultPreferredAudioLanguage);
+        return Task.FromResult(TrackLanguages.NormalizeAudioCode(stored));
+    }
+
+    public Task SavePreferredAudioLanguageAsync(string languageCode, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Preferences.Set(PreferredAudioLanguageKey, TrackLanguages.NormalizeAudioCode(languageCode));
+        return Task.CompletedTask;
+    }
+
+    public Task<string> GetPreferredSubtitleLanguageAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string stored = Preferences.Get(
+            PreferredSubtitleLanguageKey,
+            IAppSettingsStore.DefaultPreferredSubtitleLanguage);
+        return Task.FromResult(TrackLanguages.NormalizeSubtitleCode(stored));
+    }
+
+    public Task SavePreferredSubtitleLanguageAsync(string languageCode, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Preferences.Set(PreferredSubtitleLanguageKey, TrackLanguages.NormalizeSubtitleCode(languageCode));
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> GetAutoPlayOnReturnHomeAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(Preferences.Get(
+            AutoPlayOnReturnHomeKey,
+            IAppSettingsStore.DefaultAutoPlayOnReturnHome));
+    }
+
+    public Task SaveAutoPlayOnReturnHomeAsync(bool value, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Preferences.Set(AutoPlayOnReturnHomeKey, value);
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> GetAutoPlayNextEpisodeAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(Preferences.Get(
+            AutoPlayNextEpisodeKey,
+            IAppSettingsStore.DefaultAutoPlayNextEpisode));
+    }
+
+    public Task SaveAutoPlayNextEpisodeAsync(bool value, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Preferences.Set(AutoPlayNextEpisodeKey, value);
+        return Task.CompletedTask;
+    }
+
+    public Task<string?> GetLastReadChangelogVersionAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string stored = Preferences.Get(LastReadChangelogVersionKey, string.Empty);
+        return Task.FromResult(string.IsNullOrWhiteSpace(stored) ? null : stored);
+    }
+
+    public Task SaveLastReadChangelogVersionAsync(string version, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Preferences.Set(LastReadChangelogVersionKey, version?.Trim() ?? string.Empty);
         return Task.CompletedTask;
     }
 }

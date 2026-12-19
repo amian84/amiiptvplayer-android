@@ -22,6 +22,8 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
 
     public bool IsPlaying { get; private set; }
 
+    public TimeSpan? SavedPosition { get; private set; }
+
     public event EventHandler? PlaybackChanged;
 
     public void Play(PlaybackTarget target, ChannelItemViewModel channel)
@@ -38,6 +40,12 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
         if (IsPlaying && ActiveTarget == target && CurrentChannel == channel)
         {
             return;
+        }
+
+        if (CurrentChannel != channel)
+        {
+            // Canal nuevo: la posición guardada era del anterior.
+            SavedPosition = null;
         }
 
         CurrentChannel = channel;
@@ -128,5 +136,83 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
         IsPlaying = false;
         _logService.LogInfo("Reproducción", "Stop: ningún canal sonando.");
         PlaybackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Stop del OSD (pauta 51): ningún canal seleccionado. Los
+    // ViewModels vacían su fuente y Inicio enseña «Canal no
+    // seleccionado»; la posición guardada también se va.
+    public void StopAndClearSelection()
+    {
+        if (CurrentChannel is null && ActiveTarget == PlaybackTarget.None && !IsPlaying)
+        {
+            return;
+        }
+
+        CurrentChannel = null;
+        ActiveTarget = PlaybackTarget.None;
+        IsPlaying = false;
+        SavedPosition = null;
+        _logService.LogInfo("Reproducción", "Stop: ningún canal seleccionado.");
+        PlaybackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Seleccionado en pausa en ese reproductor (pauta 51): entrar
+    // en Inicio no autorreproduce por defecto, se queda en pausa
+    // por donde iba hasta que el usuario dé al play o elija otra
+    // cosa desde Inicio.
+    public void PauseOnTarget(PlaybackTarget target)
+    {
+        if (target == PlaybackTarget.None)
+        {
+            throw new ArgumentOutOfRangeException(nameof(target), target, "Playback requires a target.");
+        }
+
+        if (CurrentChannel is null)
+        {
+            return;
+        }
+
+        if (ActiveTarget == target && !IsPlaying)
+        {
+            return;
+        }
+
+        ActiveTarget = target;
+        IsPlaying = false;
+        _logService.LogInfo("Reproducción", $"En pausa ({target}): {CurrentChannel.Title}.");
+        PlaybackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Traspaso entre reproductores conservando sonando/en pausa y
+    // la posición (pauta 51): salir de pantalla completa a Inicio
+    // no para lo que venía sonando en línea.
+    public void TransferTo(PlaybackTarget target)
+    {
+        if (target == PlaybackTarget.None)
+        {
+            throw new ArgumentOutOfRangeException(nameof(target), target, "Playback requires a target.");
+        }
+
+        if (CurrentChannel is null || ActiveTarget == target)
+        {
+            return;
+        }
+
+        ActiveTarget = target;
+        _logService.LogInfo(
+            "Reproducción",
+            $"Traspaso a {target} ({(IsPlaying ? "sonando" : "en pausa")}): {CurrentChannel.Title}.");
+        PlaybackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ReportPosition(ChannelItemViewModel channel, TimeSpan position)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        if (CurrentChannel != channel || position < TimeSpan.Zero)
+        {
+            return;
+        }
+
+        SavedPosition = position;
     }
 }

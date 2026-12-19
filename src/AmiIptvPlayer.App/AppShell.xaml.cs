@@ -1,4 +1,5 @@
 using AmiIptvPlayer.App.Services;
+using AmiIptvPlayer.App.ViewModels;
 using AmiIptvPlayer.App.Views;
 using AmiIptvPlayer.Application.Ports;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,6 +11,7 @@ namespace AmiIptvPlayer.App;
 public sealed partial class AppShell : Shell
 {
     private INotificationService? _notificationService;
+    private ChangelogViewModel? _changelogViewModel;
     private bool _exitPromptShown;
 
     public AppShell()
@@ -42,6 +44,19 @@ public sealed partial class AppShell : Shell
         if (_notificationService is null)
         {
             return;
+        }
+
+        // Puntito rojo de «Novedades» sin leer: se resuelve el
+        // ViewModel (singleton) y se escucha su cambio de estado
+        // para repintar el título del menú al leerlas.
+        _changelogViewModel = Handler?.MauiContext?.Services
+            .GetService<ChangelogViewModel>();
+        if (_changelogViewModel is not null)
+        {
+            _changelogViewModel.UnreadStateChanged += OnChangelogUnreadStateChanged;
+            _ = SafeFireAndForget.RunAsync(
+                _changelogViewModel.RefreshUnreadStateAsync(),
+                NullLogger<AppShell>.Instance);
         }
 
         _notificationService.Changed += OnNotificationsChanged;
@@ -108,6 +123,14 @@ public sealed partial class AppShell : Shell
             _exitPromptShown = false;
         }
     }
+
+    private void OnChangelogUnreadStateChanged(object? sender, EventArgs e) =>
+        MainThread.BeginInvokeOnMainThread(UpdateChangelogTitle);
+
+    private void UpdateChangelogTitle() =>
+        ChangelogFlyoutItem.Title = _changelogViewModel?.HasUnreadNews == true
+            ? "Novedades 🔴"
+            : "Novedades";
 
     private void OnNotificationsChanged(object? sender, EventArgs e) =>
         MainThread.BeginInvokeOnMainThread(UpdateNotificationsTitle);

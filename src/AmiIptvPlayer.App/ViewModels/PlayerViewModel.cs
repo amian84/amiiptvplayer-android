@@ -29,6 +29,7 @@ public sealed partial class PlayerViewModel : ObservableObject
     private readonly ILogger<PlayerViewModel> _logger;
     private readonly ILogService _logService;
     private readonly INotificationService _notificationService;
+    private readonly IAppSettingsStore? _appSettingsStore;
     private readonly TimeProvider _timeProvider;
 
     // Temporizador del borrado automático del error y secuencia del
@@ -48,6 +49,11 @@ public sealed partial class PlayerViewModel : ObservableObject
     // reabría). Solo un play nuevo levanta la supresión.
     private bool _resumeSuppressed;
 
+    // Entrada a pantalla completa en pausa desde Inicio (pauta
+    // 51: rotar a horizontal o botón del OSD con algo en pausa):
+    // OnAppearing no debe autorreproducir lo que estaba en pausa.
+    private bool _enteredPaused;
+
     // Guarda de reentrada del camino único a pantalla completa: las
     // guardas por entrada no impiden que dos entradas distintas (p.
     // ej. Guía y Canales vía menú) naveguen a la vez y apilen dos
@@ -55,7 +61,7 @@ public sealed partial class PlayerViewModel : ObservableObject
     // segunda ya está reproduciendo.
     private bool _navigatingToPlayer;
 
-    public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null, ILogService? logService = null, INotificationService? notificationService = null)
+    public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null, ILogService? logService = null, INotificationService? notificationService = null, IAppSettingsStore? appSettingsStore = null)
     {
         ArgumentNullException.ThrowIfNull(playbackCoordinator);
         ArgumentNullException.ThrowIfNull(logger);
@@ -63,9 +69,92 @@ public sealed partial class PlayerViewModel : ObservableObject
         _logger = logger;
         _logService = logService ?? NullLogService.Instance;
         _notificationService = notificationService ?? NullNotificationService.Instance;
+        _appSettingsStore = appSettingsStore;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        Osd = new PlayerOsdViewModel(_timeProvider);
+        Osd.PlayPauseRequested += (_, _) => ToggleFullscreenPlayPause();
+        Osd.StopRequested += (_, _) => StopSelectionRequested?.Invoke(this, EventArgs.Empty);
         _playbackCoordinator.PlaybackChanged += OnPlaybackChanged;
     }
+
+    // OSD propio de pantalla completa (pauta 51): play/pausa y
+    // stop los actúa este ViewModel; seek, pantalla completa,
+    // siguiente capítulo y pistas los actúa la página, que tiene
+    // el reproductor nativo y la navegación.
+    public PlayerOsdViewModel Osd { get; }
+
+    // Stop del OSD: la página para, limpia la selección y sale a
+    // la vista de origen (sin canal no hay nada que enseñar).
+    public event EventHandler? StopSelectionRequested;
+
+    // Idiomas preferidos de Ajustes (pauta 51), ligados al
+    // reproductor para aplicarlos al reproducir: audio español y
+    // subtítulos desactivados por defecto.
+    [ObservableProperty]
+    private string _preferredAudioLanguage = IAppSettingsStore.DefaultPreferredAudioLanguage;
+
+    [ObservableProperty]
+    private string _preferredSubtitleLanguage = IAppSettingsStore.DefaultPreferredSubtitleLanguage;
+
+    // Posición a retomar a pantalla completa (pauta 51): solo VOD.
+    public TimeSpan? FullscreenResumePosition =>
+        CurrentChannel is { Channel.Kind: not ContentKind.Live }
+            ? _playbackCoordinator.SavedPosition
+            : null;
+
+    // Relee los idiomas preferidos de Ajustes (al abrir el
+    // reproductor): un cambio en Ajustes se aplica en la
+    // siguiente reproducción sin reiniciar la app.
+    public async Task LoadPlaybackSettingsAsync(CancellationToken cancellationToken = default)
+    {
+        if (_appSettingsStore is null)
+        {
+            return;
+        }
+
+        PreferredAudioLanguage = TrackLanguages.NormalizeAudioCode(
+            await _appSettingsStore.GetPreferredAudioLanguageAsync(cancellationToken));
+        PreferredSubtitleLanguage = TrackLanguages.NormalizeSubtitleCode(
+            await _appSettingsStore.GetPreferredSubtitleLanguageAsync(cancellationToken));
+    }
+
+    // Play/pausa del OSD a pantalla completa (pauta 51): pausa
+    // mantiene lo seleccionado en pausa por donde iba.
+    public void ToggleFullscreenPlayPause()
+    {
+        if (_playbackCoordinator.CurrentChannel is null)
+        {
+            return;
+        }
+
+        if (_playbackCoordinator.IsPlaying
+            && _playbackCoordinator.ActiveTarget == PlaybackTarget.Fullscreen)
+        {
+            _playbackCoordinator.Pause(PlaybackTarget.Fullscreen);
+        }
+        else
+        {
+            _resumeSuppressed = false;
+            _enteredPaused = false;
+            _playbackCoordinator.ResumePlayback(PlaybackTarget.Fullscreen);
+        }
+    }
+
+    // Posición del reproductor nativo: OSD y posición guardada
+    // para retomar al salir a Inicio o volver.
+    public void ReportFullscreenPosition(TimeSpan position, TimeSpan duration)
+    {
+        Osd.UpdatePosition(position, duration);
+        if (CurrentChannel is { } channel)
+        {
+            _playbackCoordinator.ReportPosition(channel, position);
+        }
+    }
+
+    public void ReportFullscreenTracks(
+        IReadOnlyList<PlayerTrackOption> audioTracks,
+        IReadOnlyList<PlayerTrackOption> subtitleTracks) =>
+        Osd.SetTracks(audioTracks, subtitleTracks);
 
     [ObservableProperty]
     private ChannelItemViewModel? _currentChannel;
@@ -177,6 +266,7 @@ public sealed partial class PlayerViewModel : ObservableObject
         try
         {
             _resumeSuppressed = false;
+            _enteredPaused = false;
             // El coordinador para el reproductor en línea antes de
             // arrancar este; el manejador del evento aplica la fuente.
             _logService.LogInfo("Reproducción", $"Reproducir canal a pantalla completa: {channel.Title}.");
@@ -364,12 +454,37 @@ public sealed partial class PlayerViewModel : ObservableObject
         StopFullscreen();
     }
 
+    // Salida con el botón de pantalla completa del OSD viniendo de
+    // Inicio en línea (pauta 51): se vuelve a Inicio sin parar, lo
+    // que sonaba sigue sonando en línea y lo que estaba en pausa
+    // sigue en pausa, por donde iba. Esta página ya no reanuda
+    // sola si vuelve a aparecer.
+    public void ExitToInline()
+    {
+        _resumeSuppressed = true;
+        _playbackCoordinator.TransferTo(PlaybackTarget.Inline);
+        ClearError();
+    }
+
+    // Stop del OSD a pantalla completa (pauta 51): ningún canal
+    // seleccionado; la página sale después a la vista de origen.
+    public void StopAndClearSelection()
+    {
+        _resumeSuppressed = true;
+        _playbackCoordinator.StopAndClearSelection();
+        ClearError();
+    }
+
     // Reanudación del ciclo de vida (PlayerPage.OnAppearing): devuelve true
     // cuando hay un canal que reanudar, para que la página llame a Play()
     // sobre el ExoPlayerView.
+    // La próxima aparición es en pausa (desde Inicio en pausa):
+    // no autorreproducir al aparecer.
+    public void PreparePausedEntry() => _enteredPaused = true;
+
     public bool ResumeFullscreen()
     {
-        if (_resumeSuppressed || _playbackCoordinator.CurrentChannel is null)
+        if (_resumeSuppressed || _enteredPaused || _playbackCoordinator.CurrentChannel is null)
         {
             return false;
         }
@@ -401,24 +516,27 @@ public sealed partial class PlayerViewModel : ObservableObject
         FullscreenIsPlaying = _playbackCoordinator.IsPlaying
             && _playbackCoordinator.ActiveTarget == PlaybackTarget.Fullscreen;
 
-        if (_playbackCoordinator.ActiveTarget != PlaybackTarget.Fullscreen)
-        {
-            CurrentSource = null;
-            IsBusy = false;
-            return;
-        }
-
-        if (!_playbackCoordinator.IsPlaying)
-        {
-            // En pausa se conserva la fuente para reanudar desde la
-            // posición; el sonido ya lo ha parado
-            // FullscreenIsPlaying=false.
-            return;
-        }
-
         ChannelItemViewModel? channel = _playbackCoordinator.CurrentChannel;
         if (channel is null)
         {
+            // Stop del OSD: ningún canal seleccionado.
+            CurrentChannel = null;
+            CurrentSource = null;
+            NowPlaying = null;
+            IsBusy = false;
+            Osd.SetSelection(null, isLive: true, isPlaying: false);
+            return;
+        }
+
+        if (_playbackCoordinator.ActiveTarget != PlaybackTarget.Fullscreen)
+        {
+            // Otro reproductor tiene el relevo (o parado por ciclo
+            // de vida con el canal conservado): la fuente se vacía
+            // para que nada suene aquí, y el canal queda para
+            // reanudarlo.
+            CurrentSource = null;
+            IsBusy = false;
+            Osd.SetSelection(null, isLive: true, isPlaying: false);
             return;
         }
 
@@ -428,8 +546,14 @@ public sealed partial class PlayerViewModel : ObservableObject
             CurrentSource = channel.Channel.StreamUrl.AbsoluteUri;
             NowPlaying = channel.Title;
             ClearError();
-            IsBusy = true;
+            IsBusy = _playbackCoordinator.IsPlaying;
         }
+
+        OnPropertyChanged(nameof(FullscreenResumePosition));
+        Osd.SetSelection(
+            channel.Title,
+            channel.Channel.Kind is ContentKind.Live,
+            FullscreenIsPlaying);
     }
 
     partial void OnErrorMessageChanged(string? value) => HasError = !string.IsNullOrWhiteSpace(value);

@@ -1,0 +1,307 @@
+using System.Collections.ObjectModel;
+using AmiIptvParser;
+using AmiIptvPlayer.Domain.Models;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.Extensions.Logging;
+using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
+
+namespace AmiIptvPlayer.App.ViewModels;
+
+// Barra lateral del reproductor a pantalla completa (pauta 51):
+// tocar el vídeo enseña el OSD y en el borde izquierdo va una
+// flechita como tirador; al darle, el panel se abre deslizándose
+// hacia la derecha (la transición la hace la página) y permite
+// cambiar sin salir: si suena un canal, canales con flechas de
+// grupo arriba (defecto «Todos») y variantes como en Canales; si
+// suena una película, grupos y películas igual; si suena un
+// episodio, solo las temporadas y episodios de esa serie. Solo
+// se crean los objetos de la ventana visible y al hacer scroll
+// se piden los siguientes (pauta 70), nunca todo el catálogo.
+public sealed partial class PlayerSidebarViewModel : ObservableObject
+{
+    private readonly ChannelsViewModel _channelsViewModel;
+    private readonly ILogger<PlayerSidebarViewModel> _logger;
+
+    // Serie en curso cuando suena un episodio: temporadas ya
+    // ordenadas con sus episodios visibles, para crear solo las
+    // filas de la ventana pedida.
+    private IReadOnlyList<(string Label, IReadOnlyList<PlaylistEntry> Episodes)> _seriesSeasons = [];
+    private DomainContentKind _mode = DomainContentKind.Live;
+    private int _total;
+    private int _loadSequence;
+    private bool _loadingMore;
+
+    public PlayerSidebarViewModel(
+        ChannelsViewModel channelsViewModel,
+        ILogger<PlayerSidebarViewModel> logger)
+    {
+        ArgumentNullException.ThrowIfNull(channelsViewModel);
+        ArgumentNullException.ThrowIfNull(logger);
+        _channelsViewModel = channelsViewModel;
+        _logger = logger;
+    }
+
+    public ObservableCollection<PlayerSidebarRowViewModel> Rows { get; } = [];
+
+    [ObservableProperty]
+    private bool _isOpen;
+
+    [ObservableProperty]
+    private bool _isBusy;
+
+    // Grupo marcado arriba (canales y películas); «Todos» por
+    // defecto al abrir. En serie no hay grupos: el encabezado es
+    // el título de la serie.
+    [ObservableProperty]
+    private string _groupName = ChannelsViewModel.AllGroupsLabel;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNoGroups))]
+    private bool _hasGroups = true;
+
+    public bool HasNoGroups => !HasGroups;
+
+    [ObservableProperty]
+    private string _headerTitle = string.Empty;
+
+    // Flechita del borde izquierdo: abre o cierra el panel. Al
+    // abrir se prepara el contenido según lo que suena.
+    public async Task ToggleAsync(ChannelItemViewModel? current, CancellationToken cancellationToken)
+    {
+        if (IsOpen)
+        {
+            IsOpen = false;
+            return;
+        }
+
+        if (current is null)
+        {
+            return;
+        }
+
+        await OpenForAsync(current, cancellationToken);
+    }
+
+    public void Close() => IsOpen = false;
+
+    // Prepara y abre el panel para lo que suena: modo según el
+    // tipo, grupo a «Todos» y primera ventana con spinner.
+    public async Task OpenForAsync(ChannelItemViewModel current, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        _mode = current.Channel.Kind;
+        HasGroups = _mode is not DomainContentKind.Episode;
+        GroupName = ChannelsViewModel.AllGroupsLabel;
+        HeaderTitle = _mode switch
+        {
+            DomainContentKind.Movie => "Películas",
+            DomainContentKind.Episode => SeriesGrouping.BaseTitle(current.Title),
+            _ => "Canales",
+        };
+        IsOpen = true;
+        await ReloadWindowAsync(current, cancellationToken);
+    }
+
+    [RelayCommand]
+    private async Task PreviousGroupAsync(CancellationToken cancellationToken) =>
+        await CycleGroupAsync(-1, cancellationToken);
+
+    [RelayCommand]
+    private async Task NextGroupAsync(CancellationToken cancellationToken) =>
+        await CycleGroupAsync(1, cancellationToken);
+
+    // Siguiente ventana al hacer scroll (pauta 70): sin spinner de
+    // página, con guard de concurrencia y secuencia.
+    [RelayCommand]
+    private async Task LoadMoreAsync(CancellationToken cancellationToken)
+    {
+        if (_loadingMore || !SidebarWindow.HasMore(_total, Rows.Count))
+        {
+            return;
+        }
+
+        _loadingMore = true;
+        try
+        {
+            int sequence = _loadSequence;
+            int skip = SidebarWindow.NextSkip(_total, Rows.Count);
+            List<PlayerSidebarRowViewModel> rows = await Task.Run(
+                () => QueryRows(skip, ChannelsViewModel.WindowSize),
+                cancellationToken);
+            if (sequence != _loadSequence || !IsOpen)
+            {
+                return;
+            }
+
+            foreach (PlayerSidebarRowViewModel row in rows)
+            {
+                Rows.Add(row);
+            }
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogLoadFailed(ex);
+        }
+        finally
+        {
+            _loadingMore = false;
+        }
+    }
+
+    // Tocar una fila reproduce sin salir de pantalla completa
+    // (con selector de variantes si es un canal agrupado, como en
+    // Canales) y el panel se cierra para verlo.
+    [RelayCommand]
+    private async Task PlayRowAsync(PlayerSidebarRowViewModel row, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        if (row.Item is null)
+        {
+            return;
+        }
+
+        bool played = await _channelsViewModel.PlayFromPlayerSidebarAsync(row.Item, cancellationToken);
+        if (played)
+        {
+            IsOpen = false;
+        }
+    }
+
+    private async Task CycleGroupAsync(int delta, CancellationToken cancellationToken)
+    {
+        if (!HasGroups)
+        {
+            return;
+        }
+
+        IReadOnlyList<string> groups = await Task.Run(GroupNames, cancellationToken);
+        GroupName = SidebarWindow.CycleGroup(groups, GroupName, delta);
+        await ReloadWindowAsync(current: null, cancellationToken);
+    }
+
+    private IReadOnlyList<string> GroupNames()
+    {
+        IReadOnlyList<string> groups = _mode is DomainContentKind.Movie
+            ? _channelsViewModel.MovieGroupNames()
+            : _channelsViewModel.LiveGroupNames();
+        return [ChannelsViewModel.AllGroupsLabel, .. groups];
+    }
+
+    private async Task ReloadWindowAsync(
+        ChannelItemViewModel? current,
+        CancellationToken cancellationToken)
+    {
+        int sequence = ++_loadSequence;
+        IsBusy = true;
+        try
+        {
+            await Task.Yield();
+            (List<PlayerSidebarRowViewModel> rows, int total) = await Task.Run(
+                () => LoadFirstWindow(current),
+                cancellationToken);
+            if (sequence != _loadSequence)
+            {
+                return;
+            }
+
+            _total = total;
+            Rows.Clear();
+            foreach (PlayerSidebarRowViewModel row in rows)
+            {
+                Rows.Add(row);
+            }
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogLoadFailed(ex);
+        }
+        finally
+        {
+            if (sequence == _loadSequence)
+            {
+                IsBusy = false;
+            }
+        }
+    }
+
+    // Primera ventana: en serie se resuelven primero sus
+    // temporadas (índice de la librería, sin crear items) y las
+    // filas salen de ahí; en canal/película, consulta por ventana
+    // al catálogo.
+    private (List<PlayerSidebarRowViewModel> Rows, int Total) LoadFirstWindow(
+        ChannelItemViewModel? current)
+    {
+        if (_mode is DomainContentKind.Episode && current is not null)
+        {
+            _seriesSeasons = _channelsViewModel.SeriesSidebarSeasons(current);
+        }
+
+        _total = _mode is DomainContentKind.Episode
+            ? _seriesSeasons.Sum(season => season.Episodes.Count + 1)
+            : QueryTotal();
+        return (QueryRows(0, ChannelsViewModel.WindowSize), _total);
+    }
+
+    private int QueryTotal() => _mode is DomainContentKind.Movie
+        ? _channelsViewModel.QueryMoviesWindow(GroupName, null, 0, 0).Total
+        : _channelsViewModel.QueryLiveWindow(GroupName, 0, 0).Total;
+
+    private List<PlayerSidebarRowViewModel> QueryRows(int skip, int take)
+    {
+        if (_mode is DomainContentKind.Episode)
+        {
+            return SeriesRows(skip, take);
+        }
+
+        (IReadOnlyList<ChannelItemViewModel> items, _) = _mode is DomainContentKind.Movie
+            ? _channelsViewModel.QueryMoviesWindow(GroupName, null, skip, take)
+            : _channelsViewModel.QueryLiveWindow(GroupName, skip, take);
+        return items
+            .Select(item => new PlayerSidebarRowViewModel(item.Title, item, PlayRowCommand)
+            {
+                IsCurrent = item.Channel.Number == _channelsViewModel.CurrentPlaybackEntryNumber,
+            })
+            .ToList();
+    }
+
+    // Filas de la serie en ventana: encabezado de temporada y sus
+    // episodios, creando solo los items de la ventana pedida.
+    private List<PlayerSidebarRowViewModel> SeriesRows(int skip, int take)
+    {
+        var rows = new List<PlayerSidebarRowViewModel>();
+        int index = 0;
+        foreach ((string label, IReadOnlyList<PlaylistEntry> episodes) in _seriesSeasons)
+        {
+            if (index >= skip && rows.Count < take)
+            {
+                rows.Add(new PlayerSidebarRowViewModel(label, null, null));
+            }
+
+            index++;
+            foreach (PlaylistEntry episode in episodes)
+            {
+                if (index >= skip && rows.Count < take)
+                {
+                    ChannelItemViewModel item = _channelsViewModel.CreateItem(episode);
+                    rows.Add(new PlayerSidebarRowViewModel(item.Title, item, PlayRowCommand)
+                    {
+                        IsCurrent = item.Channel.Number
+                            == _channelsViewModel.CurrentPlaybackEntryNumber,
+                    });
+                }
+
+                index++;
+                if (rows.Count >= take && index > skip + take)
+                {
+                    return rows;
+                }
+            }
+        }
+
+        return rows;
+    }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the player sidebar.")]
+    private partial void LogLoadFailed(Exception exception);
+}

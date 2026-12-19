@@ -13,7 +13,16 @@ public sealed record ExportedSettings(
     int PlaylistRefreshIntervalHours,
     bool RefreshPlaylistOnStartup,
     bool DebugLoggingEnabled,
-    string? TmdbApiKey)
+    string? TmdbApiKey,
+    // Ajustes del OSD (pauta 51), anulables para que un fichero
+    // exportado por una versión anterior (sin estos campos) importe
+    // con los defectos (audio español, subtítulos desactivados, sin
+    // autorreproducir al volver a Inicio y siguiente episodio sí) en
+    // vez de con el false/null de deserializar un campo ausente.
+    string? PreferredAudioLanguage = null,
+    string? PreferredSubtitleLanguage = null,
+    bool? AutoPlayOnReturnHome = null,
+    bool? AutoPlayNextEpisode = null)
 {
     // ToString redactado: la clave de TMDB nunca debe salir en un
     // log o mensaje.

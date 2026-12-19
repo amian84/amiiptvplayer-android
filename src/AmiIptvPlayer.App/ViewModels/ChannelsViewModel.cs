@@ -95,6 +95,25 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private bool _groupChannels = true;
     private bool _hideAdultContent;
 
+    // Ajustes del OSD (pauta 51), releídos con los de
+    // visualización al entrar en cada sección: idiomas preferidos
+    // de audio/subtítulos y autorreproducir al volver a Inicio
+    // (desactivado por defecto: en Inicio se queda en pausa).
+    private string _preferredAudioLanguage = IAppSettingsStore.DefaultPreferredAudioLanguage;
+    private string _preferredSubtitleLanguage = IAppSettingsStore.DefaultPreferredSubtitleLanguage;
+    private bool _autoPlayOnReturnHome = IAppSettingsStore.DefaultAutoPlayOnReturnHome;
+
+    // Inicio está en pantalla: lo marca la página para que la
+    // autorreproducción al volver (si está activada en Ajustes) se
+    // aplique cuando los ajustes terminan de leerse, sin
+    // autorreproducir en una vista que ya no se ve.
+    private bool _homeVisible;
+
+    // Siguiente episodio ya resuelto para el que suena en línea
+    // (botón «Siguiente capítulo» y salto automático, pauta 51).
+    private ChannelItemViewModel? _nextInlineEpisode;
+    private int _nextInlineEpisodeForEntry = -1;
+
     // Ventana visible: cuántos elementos tiene el filtro completo y
     // desde dónde sigue la siguiente ventana al hacer scroll. Solo
     // existen los ChannelItemViewModel ya creados (pauta 70).
@@ -172,6 +191,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _playlistCacheStore = dependencies.PlaylistCacheStore ?? NullPlaylistCacheStore.Instance;
         _notificationService = dependencies.NotificationService ?? NullNotificationService.Instance;
         _timeProvider = dependencies.TimeProvider;
+        Osd = new PlayerOsdViewModel(_timeProvider);
+        Osd.PlayPauseRequested += (_, _) => ToggleInlinePlayPause();
+        Osd.StopRequested += (_, _) => StopInlineSelection();
+        Osd.NextEpisodeRequested += (_, _) =>
+            _ = SafeFireAndForget.RunAsync(PlayNextInlineEpisodeAsync(), _logger);
         _playbackCoordinator.PlaybackChanged += OnPlaybackChanged;
     }
 
@@ -293,6 +317,27 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     public bool HasNoInlineChannel => InlineChannel is null;
 
+    // OSD propio del reproductor en línea de Inicio (pauta 51).
+    public PlayerOsdViewModel Osd { get; }
+
+    // Idiomas preferidos de Ajustes, ligados al reproductor en
+    // línea para aplicarlos al reproducir (pauta 51).
+    public string PreferredAudioLanguage => _preferredAudioLanguage;
+
+    public string PreferredSubtitleLanguage => _preferredSubtitleLanguage;
+
+    // Número de entrada de lo que suena/seleccionado ahora, para
+    // marcarlo en la barra lateral; -1 si no hay nada.
+    public int CurrentPlaybackEntryNumber =>
+        _playbackCoordinator.CurrentChannel?.Channel.Number ?? -1;
+
+    // Posición a retomar en línea (pauta 51): solo VOD; en
+    // directo no se busca ninguna posición.
+    public TimeSpan? InlineResumePosition =>
+        InlineChannel is { Channel.Kind: not DomainContentKind.Live }
+            ? _playbackCoordinator.SavedPosition
+            : null;
+
     private PlaylistCatalogOptions CatalogOptions => new()
     {
         GroupRepeatedChannels = _groupChannels,
@@ -369,6 +414,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         EnterTabAsync("Inicio", async token =>
         {
             await EnsureDisplaySettingsAsync(token);
+            ApplyHomeReturnPlayback();
             if (await ShouldResetFiltersAsync(token))
             {
                 ResetFilter();
@@ -2072,39 +2118,18 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // crea items de UI.
     private PlaylistEntry? FindFirstEpisodeEntry(ChannelItemViewModel item)
     {
-        PlaylistCatalog? catalog = _catalog;
-        if (catalog is null)
-        {
-            return null;
-        }
-
-        SeriesPage page = catalog.QuerySeries(new SeriesQuery
-        {
-            Group = string.IsNullOrWhiteSpace(item.Group) ? null : item.Group,
-            SearchText = SeriesGrouping.BaseTitle(item.Title),
-            Skip = 0,
-            Take = int.MaxValue,
-        });
-        SeriesItem? series = page.Items.FirstOrDefault(candidate => ContainsEpisode(candidate, item))
-            ?? AllSeries(groupName: null, searchText: null)
-                .FirstOrDefault(candidate => ContainsEpisode(candidate, item));
+        SeriesItem? series = FindSeriesContaining(item);
         if (series is null)
         {
             return null;
         }
 
-        foreach (SeriesSeasonItem season in series.Seasons
-            .OrderBy(SeasonRank)
-            .ThenBy(season => season.Number ?? int.MaxValue))
-        {
-            PlaylistEntry? first = FirstVisibleEpisode(season);
-            if (first is not null)
-            {
-                return first;
-            }
-        }
-
-        return null;
+        List<List<PlaylistEntry>> seasons = OrderedVisibleSeasons(series);
+        int? firstNumber = EpisodeNavigator.FirstEntryNumber(
+            seasons.Select(season => (IReadOnlyList<int>)season.Select(episode => episode.Number).ToList()).ToList());
+        return firstNumber is { } number
+            ? seasons.SelectMany(season => season).FirstOrDefault(episode => episode.Number == number)
+            : null;
     }
 
     private static bool ContainsEpisode(SeriesItem series, ChannelItemViewModel item) =>
@@ -2119,17 +2144,6 @@ public sealed partial class ChannelsViewModel : ObservableObject
         0 => 1,
         _ => 2,
     };
-
-    private static PlaylistEntry? FirstVisibleEpisode(SeriesSeasonItem season)
-    {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        return season.Episodes
-            .Where(episode => EntryTitle.HasRealTitle(episode.Title)
-                && seen.Add(EpisodeIdentity(season, episode)))
-            .OrderBy(episode => SeriesGrouping.EpisodeNumber(episode.Title) ?? int.MaxValue)
-            .ThenBy(episode => episode.Number)
-            .FirstOrDefault();
-    }
 
     // Identidad de un episodio dentro de su temporada, como en
     // SeriesDetailViewModel: su número si el título lo trae, o el
@@ -2157,15 +2171,28 @@ public sealed partial class ChannelsViewModel : ObservableObject
     }
 
     // Pausa del ciclo de vida (HomePage.OnDisappearing): el canal se
-    // conserva para reanudarlo al volver a Inicio.
+    // conserva seleccionado para volver a Inicio en pausa por donde
+    // iba (pauta 51).
     public void PauseInline() => _playbackCoordinator.Pause(PlaybackTarget.Inline);
 
     // Los controles nativos del reproductor en línea han cambiado su
-    // playWhenReady (pauta 55): se sincroniza el coordinador.
+    // playWhenReady (pauta 55): se sincroniza el coordinador. Con el
+    // OSD propio ya no hay botones nativos, pero el evento sigue
+    // llegando del reproductor (p. ej. pausa impuesta por el claim).
     public void ReportInlineNativePlaybackState(bool playWhenReady) =>
         _playbackCoordinator.ReportNativePlaybackState(PlaybackTarget.Inline, playWhenReady);
 
-    // Reanudación del ciclo de vida (HomePage.OnAppearing).
+    // La página de Inicio marca si está en pantalla (pauta 51):
+    // solo visible puede autorreproducir al volver, si el ajuste
+    // está activado.
+    public void SetHomeVisible(bool visible) => _homeVisible = visible;
+
+    // Entrada en Inicio (HomePage.OnAppearing, pauta 51): con algo
+    // seleccionado se queda en pausa por donde iba, sin
+    // autorreproducir; solo suena con el play del OSD o eligiendo
+    // algo desde Inicio. Si el ajuste «Reproducir automáticamente
+    // al volver a Inicio» está activado, reanuda como antes.
+    // Devuelve true si debe sonar (la página reafirma con Play()).
     public bool ResumeInline()
     {
         if (_playbackCoordinator.CurrentChannel is null)
@@ -2173,18 +2200,349 @@ public sealed partial class ChannelsViewModel : ObservableObject
             return false;
         }
 
-        if (_playbackCoordinator.IsPlaying && _playbackCoordinator.ActiveTarget == PlaybackTarget.Inline)
+        if (_playbackCoordinator.ActiveTarget == PlaybackTarget.Fullscreen)
+        {
+            // Suena a pantalla completa: Inicio no le quita el
+            // relevo por aparecer debajo.
+            return false;
+        }
+
+        if (_autoPlayOnReturnHome)
+        {
+            if (_playbackCoordinator.IsPlaying
+                && _playbackCoordinator.ActiveTarget == PlaybackTarget.Inline)
+            {
+                return true;
+            }
+
+            _playbackCoordinator.ResumePlayback(PlaybackTarget.Inline);
+            return true;
+        }
+
+        _playbackCoordinator.PauseOnTarget(PlaybackTarget.Inline);
+        return false;
+    }
+
+    // Tras leer los ajustes al entrar en Inicio: si la
+    // autorreproducción está activada y Inicio sigue en pantalla,
+    // lo seleccionado en pausa empieza a sonar. En la primera
+    // entrada los ajustes aún no se habían leído cuando la página
+    // apareció; sin esto, el ajuste no se aplicaría hasta la
+    // siguiente vuelta a Inicio.
+    private void ApplyHomeReturnPlayback()
+    {
+        if (!_homeVisible || !_autoPlayOnReturnHome)
+        {
+            return;
+        }
+
+        if (_playbackCoordinator.CurrentChannel is not null
+            && !_playbackCoordinator.IsPlaying
+            && _playbackCoordinator.ActiveTarget is PlaybackTarget.Inline or PlaybackTarget.None)
+        {
+            _playbackCoordinator.ResumePlayback(PlaybackTarget.Inline);
+        }
+    }
+
+    // Play/pausa del OSD en línea (pauta 51): pausa mantiene lo
+    // seleccionado en pausa; play reanuda por donde iba.
+    public void ToggleInlinePlayPause()
+    {
+        if (_playbackCoordinator.CurrentChannel is null)
+        {
+            return;
+        }
+
+        if (_playbackCoordinator.IsPlaying
+            && _playbackCoordinator.ActiveTarget == PlaybackTarget.Inline)
+        {
+            _playbackCoordinator.Pause(PlaybackTarget.Inline);
+        }
+        else
+        {
+            _playbackCoordinator.ResumePlayback(PlaybackTarget.Inline);
+        }
+    }
+
+    // Stop del OSD en línea (pauta 51): ningún canal seleccionado,
+    // Inicio enseña «Canal no seleccionado».
+    public void StopInlineSelection() => _playbackCoordinator.StopAndClearSelection();
+
+    // Posición del reproductor en línea (sondeo de la vista): OSD,
+    // posición guardada para retomar y resolución del siguiente
+    // episodio cuando se acerca el final.
+    public void ReportInlinePosition(TimeSpan position, TimeSpan duration)
+    {
+        Osd.UpdatePosition(position, duration);
+        if (InlineChannel is { } channel)
+        {
+            _playbackCoordinator.ReportPosition(channel, position);
+            if (channel.Channel.Kind is DomainContentKind.Episode
+                && _nextInlineEpisodeForEntry != channel.Channel.Number)
+            {
+                _nextInlineEpisodeForEntry = channel.Channel.Number;
+                _ = SafeFireAndForget.RunAsync(
+                    ResolveNextInlineEpisodeAsync(channel),
+                    _logger);
+            }
+        }
+    }
+
+    public void ReportInlineTracks(
+        IReadOnlyList<PlayerTrackOption> audioTracks,
+        IReadOnlyList<PlayerTrackOption> subtitleTracks) =>
+        Osd.SetTracks(audioTracks, subtitleTracks);
+
+    // El VOD en línea terminó (pauta 51): si es un episodio y el
+    // ajuste de siguiente capítulo está activado, pasa solo al
+    // siguiente; si no, se queda en pausa al final.
+    public async Task HandleInlinePlaybackEndedAsync(CancellationToken cancellationToken = default)
+    {
+        ChannelItemViewModel? current = InlineChannel;
+        if (current is null)
+        {
+            return;
+        }
+
+        if (current.Channel.Kind is DomainContentKind.Episode
+            && await _appSettingsStore.GetAutoPlayNextEpisodeAsync(cancellationToken))
+        {
+            ChannelItemViewModel? next = await ResolveNextEpisodeItemAsync(current, cancellationToken);
+            if (next is not null)
+            {
+                _logService.LogInfo("Reproducción", $"Siguiente capítulo en Inicio: {next.Title}.");
+                _playbackCoordinator.Play(PlaybackTarget.Inline, next);
+                return;
+            }
+        }
+
+        _playbackCoordinator.PauseOnTarget(PlaybackTarget.Inline);
+        Osd.Show();
+    }
+
+    // Botón «Siguiente capítulo» del OSD en línea: salta ya al
+    // siguiente episodio, suene el ajuste automático o no.
+    public async Task PlayNextInlineEpisodeAsync(CancellationToken cancellationToken = default)
+    {
+        ChannelItemViewModel? current = InlineChannel;
+        if (current is null || current.Channel.Kind is not DomainContentKind.Episode)
+        {
+            return;
+        }
+
+        ChannelItemViewModel? next = _nextInlineEpisodeForEntry == current.Channel.Number
+            ? _nextInlineEpisode
+            : await ResolveNextEpisodeItemAsync(current, cancellationToken);
+        if (next is not null)
+        {
+            _logService.LogInfo("Reproducción", $"Siguiente capítulo en Inicio: {next.Title}.");
+            _playbackCoordinator.Play(PlaybackTarget.Inline, next);
+        }
+    }
+
+    // Siguiente capítulo en el reproductor indicado (pauta 51):
+    // automático al terminar si el ajuste está activado, o ya con
+    // el botón «Siguiente capítulo» de los últimos 10 s. Devuelve
+    // si empezó a sonar el siguiente.
+    public async Task<bool> TryPlayNextEpisodeAsync(
+        ChannelItemViewModel current,
+        PlaybackTarget target,
+        bool onlyIfAutoPlayEnabled,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        if (current.Channel.Kind is not DomainContentKind.Episode)
         {
             return false;
         }
 
-        _playbackCoordinator.ResumePlayback(PlaybackTarget.Inline);
+        if (onlyIfAutoPlayEnabled
+            && !await _appSettingsStore.GetAutoPlayNextEpisodeAsync(cancellationToken))
+        {
+            return false;
+        }
+
+        ChannelItemViewModel? next = await ResolveNextEpisodeItemAsync(current, cancellationToken);
+        if (next is null)
+        {
+            return false;
+        }
+
+        _logService.LogInfo("Reproducción", $"Siguiente capítulo ({target}): {next.Title}.");
+        _playbackCoordinator.Play(target, next);
         return true;
     }
 
+    private async Task ResolveNextInlineEpisodeAsync(ChannelItemViewModel current)
+    {
+        ChannelItemViewModel? next = await ResolveNextEpisodeItemAsync(current, CancellationToken.None);
+        if (_nextInlineEpisodeForEntry == current.Channel.Number)
+        {
+            _nextInlineEpisode = next;
+            Osd.SetHasNextEpisode(next is not null);
+        }
+    }
+
+    // Siguiente episodio del que suena (pauta 51): siguiente de su
+    // temporada y, si no hay, primero de la siguiente temporada.
+    // Solo se crea el item del episodio devuelto (pauta 70).
+    public async Task<ChannelItemViewModel?> ResolveNextEpisodeItemAsync(
+        ChannelItemViewModel current,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        if (_catalog is null || current.Channel.Kind is not DomainContentKind.Episode)
+        {
+            return null;
+        }
+
+        PlaylistEntry? next = await Task.Run(
+            () => FindNextEpisodeEntry(current),
+            cancellationToken);
+        return next is null ? null : CreateItem(next);
+    }
+
+    private PlaylistEntry? FindNextEpisodeEntry(ChannelItemViewModel current)
+    {
+        SeriesItem? series = FindSeriesContaining(current);
+        if (series is null)
+        {
+            return null;
+        }
+
+        List<List<PlaylistEntry>> seasons = OrderedVisibleSeasons(series);
+        int? nextNumber = EpisodeNavigator.NextEntryNumber(
+            seasons.Select(season => (IReadOnlyList<int>)season.Select(episode => episode.Number).ToList()).ToList(),
+            current.Channel.Number);
+        return nextNumber is { } number
+            ? seasons.SelectMany(season => season).FirstOrDefault(episode => episode.Number == number)
+            : null;
+    }
+
+    // Temporadas y episodios de la serie de un episodio, para la
+    // barra lateral (pauta 51): solo esa serie, temporadas
+    // ordenadas y episodios visibles sin variantes repetidas. No
+    // crea items de UI: la barra crea solo los de su ventana.
+    public IReadOnlyList<(string Label, IReadOnlyList<PlaylistEntry> Episodes)> SeriesSidebarSeasons(
+        ChannelItemViewModel current)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        SeriesItem? series = FindSeriesContaining(current);
+        if (series is null)
+        {
+            return [];
+        }
+
+        var result = new List<(string Label, IReadOnlyList<PlaylistEntry> Episodes)>();
+        foreach (SeriesSeasonItem season in series.Seasons
+            .OrderBy(SeasonRank)
+            .ThenBy(season => season.Number ?? int.MaxValue))
+        {
+            List<PlaylistEntry> episodes = VisibleEpisodes(season);
+            if (episodes.Count == 0)
+            {
+                continue;
+            }
+
+            string label = season.Number is { } number
+                ? $"Temporada {number}"
+                : "Sin temporada";
+            result.Add((label, episodes));
+        }
+
+        return result;
+    }
+
+    // Tocar una fila de la barra lateral (pauta 51): reproduce a
+    // pantalla completa sin salir, con selector de variantes si
+    // es un canal agrupado como en Canales. Devuelve si empezó a
+    // sonar (si el usuario cancela el selector, no).
+    public async Task<bool> PlayFromPlayerSidebarAsync(
+        ChannelItemViewModel item,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        try
+        {
+            ChannelItemViewModel? toPlay = await ResolveVariantAsync(item, cancellationToken);
+            if (toPlay is null)
+            {
+                return false;
+            }
+
+            _logService.LogInfo("Reproducción", $"Cambiar desde la barra lateral: {toPlay.Title}.");
+            _playbackCoordinator.Play(PlaybackTarget.Fullscreen, toPlay);
+            ErrorMessage = null;
+            return true;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
+            _notificationService.Notify(
+                NotificationLevel.Error,
+                $"No se pudo reproducir «{item.Title}».");
+            LogPlayChannelFailed(ex);
+            _logService.LogError(
+                "Reproducción",
+                $"No se pudo reproducir desde la barra lateral: {item.Title}.",
+                ex);
+            return false;
+        }
+    }
+
+    // Serie que contiene un episodio (por número de entrada, único
+    // en la lista): consulta acotada por grupo y título base y, si
+    // así no aparece, el índice entero de la librería, que no crea
+    // items de UI.
+    private SeriesItem? FindSeriesContaining(ChannelItemViewModel item)
+    {
+        PlaylistCatalog? catalog = _catalog;
+        if (catalog is null)
+        {
+            return null;
+        }
+
+        SeriesPage page = catalog.QuerySeries(new SeriesQuery
+        {
+            Group = string.IsNullOrWhiteSpace(item.Group) ? null : item.Group,
+            SearchText = SeriesGrouping.BaseTitle(item.Title),
+            Skip = 0,
+            Take = int.MaxValue,
+        });
+        return page.Items.FirstOrDefault(candidate => ContainsEpisode(candidate, item))
+            ?? AllSeries(groupName: null, searchText: null)
+                .FirstOrDefault(candidate => ContainsEpisode(candidate, item));
+    }
+
+    // Temporadas ordenadas (numeradas desde la 1, luego la 0 de
+    // especiales y al final «sin temporada») con sus episodios
+    // visibles ordenados y sin variantes repetidas (pautas 78-79).
+    private static List<List<PlaylistEntry>> OrderedVisibleSeasons(SeriesItem series) =>
+        series.Seasons
+            .OrderBy(SeasonRank)
+            .ThenBy(season => season.Number ?? int.MaxValue)
+            .Select(VisibleEpisodes)
+            .Where(episodes => episodes.Count > 0)
+            .ToList();
+
+    private static List<PlaylistEntry> VisibleEpisodes(SeriesSeasonItem season)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return season.Episodes
+            .Where(episode => EntryTitle.HasRealTitle(episode.Title)
+                && seen.Add(EpisodeIdentity(season, episode)))
+            .OrderBy(episode => SeriesGrouping.EpisodeNumber(episode.Title) ?? int.MaxValue)
+            .ThenBy(episode => episode.Number)
+            .ToList();
+    }
+
     // Aplica el estado del coordinador al reproductor en línea
-    // (pautas 52 y 55): un solo reproductor suena a la vez, la pausa
-    // para el audio de verdad y la fuente es la URL como string.
+    // (pautas 51, 52 y 55): un solo reproductor suena a la vez, la
+    // pausa para el audio de verdad y la fuente es la URL como
+    // string. En pausa en Inicio la fuente se conserva (frame y
+    // posición por donde iba); si el activo es pantalla completa,
+    // Inicio se vacía; sin canal seleccionado (stop del OSD),
+    // «Canal no seleccionado».
     private void OnPlaybackChanged(object? sender, EventArgs e)
     {
         if (_playbackCoordinator.IsPlaying && _playbackCoordinator.CurrentChannel is not null)
@@ -2195,22 +2553,26 @@ public sealed partial class ChannelsViewModel : ObservableObject
         InlineIsPlaying = _playbackCoordinator.IsPlaying
             && _playbackCoordinator.ActiveTarget == PlaybackTarget.Inline;
 
-        if (_playbackCoordinator.ActiveTarget != PlaybackTarget.Inline)
+        ChannelItemViewModel? channel = _playbackCoordinator.CurrentChannel;
+        if (channel is null || _playbackCoordinator.ActiveTarget == PlaybackTarget.Fullscreen)
         {
             InlineSource = null;
             InlineChannel = null;
             InlineNowPlaying = null;
+            Osd.SetSelection(null, isLive: true, isPlaying: false);
             return;
         }
 
-        if (!_playbackCoordinator.IsPlaying)
+        if (_playbackCoordinator.ActiveTarget != PlaybackTarget.Inline)
         {
-            return;
-        }
-
-        ChannelItemViewModel? channel = _playbackCoordinator.CurrentChannel;
-        if (channel is null)
-        {
+            // Parado por ciclo de vida con canal conservado: Inicio
+            // lo enseñará en pausa al entrar (ResumeInline); hasta
+            // entonces no se carga la fuente en una vista que no se
+            // ve.
+            InlineSource = null;
+            InlineChannel = null;
+            InlineNowPlaying = null;
+            Osd.SetSelection(null, isLive: true, isPlaying: false);
             return;
         }
 
@@ -2219,8 +2581,16 @@ public sealed partial class ChannelsViewModel : ObservableObject
             InlineChannel = channel;
             InlineSource = channel.Channel.StreamUrl.AbsoluteUri;
             InlineNowPlaying = channel.Title;
+            _nextInlineEpisode = null;
+            _nextInlineEpisodeForEntry = -1;
+            Osd.SetHasNextEpisode(false);
         }
 
+        OnPropertyChanged(nameof(InlineResumePosition));
+        Osd.SetSelection(
+            channel.Title,
+            channel.Channel.Kind is DomainContentKind.Live,
+            InlineIsPlaying);
         ErrorMessage = null;
     }
 
@@ -2458,6 +2828,25 @@ public sealed partial class ChannelsViewModel : ObservableObject
         bool hideSeparators = await _appSettingsStore.GetHideSeparatorsAsync(cancellationToken);
         bool groupChannels = await _appSettingsStore.GetGroupChannelsAsync(cancellationToken);
         bool hideAdultContent = await _appSettingsStore.GetHideAdultContentAsync(cancellationToken);
+        string preferredAudio = TrackLanguages.NormalizeAudioCode(
+            await _appSettingsStore.GetPreferredAudioLanguageAsync(cancellationToken));
+        string preferredSubtitle = TrackLanguages.NormalizeSubtitleCode(
+            await _appSettingsStore.GetPreferredSubtitleLanguageAsync(cancellationToken));
+        bool autoPlayOnReturnHome =
+            await _appSettingsStore.GetAutoPlayOnReturnHomeAsync(cancellationToken);
+        if (preferredAudio != _preferredAudioLanguage)
+        {
+            _preferredAudioLanguage = preferredAudio;
+            OnPropertyChanged(nameof(PreferredAudioLanguage));
+        }
+
+        if (preferredSubtitle != _preferredSubtitleLanguage)
+        {
+            _preferredSubtitleLanguage = preferredSubtitle;
+            OnPropertyChanged(nameof(PreferredSubtitleLanguage));
+        }
+
+        _autoPlayOnReturnHome = autoPlayOnReturnHome;
         bool changed = hideSeparators != _hideSeparators
             || groupChannels != _groupChannels
             || hideAdultContent != _hideAdultContent;
@@ -2628,6 +3017,60 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
 
         await SelectChannelAsync(InlineChannel, cancellationToken);
+    }
+
+    // Entrar a pantalla completa desde Inicio (botón del OSD,
+    // botón «Pantalla completa» o rotar a horizontal, pauta 51):
+    // si sonaba, sigue sonando; si estaba en pausa, entra en
+    // pausa por donde iba, sin autorreproducir.
+    [RelayCommand]
+    private async Task EnterInlineFullscreenAsync(CancellationToken cancellationToken)
+    {
+        if (InlineChannel is not { } channel || _navigatingToPlayer)
+        {
+            return;
+        }
+
+        if (InlineIsPlaying)
+        {
+            await SelectChannelAsync(channel, cancellationToken);
+            return;
+        }
+
+        _navigatingToPlayer = true;
+        try
+        {
+            _playerViewModel.PreparePausedEntry();
+            _playbackCoordinator.PauseOnTarget(PlaybackTarget.Fullscreen);
+            try
+            {
+                await _historyStore.AddAsync(channel.Channel.StreamUrl, cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                LogRecordHistoryFailed(ex);
+            }
+
+            await NavigateToPlayerAsync("HomePage", cancellationToken);
+            ErrorMessage = null;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Sin página de reproductor, lo seleccionado vuelve a
+            // Inicio en pausa, no queda a pantalla completa sin
+            // página.
+            _playbackCoordinator.PauseOnTarget(PlaybackTarget.Inline);
+            ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
+            LogPlayChannelFailed(ex);
+            _logService.LogError(
+                "Reproducción",
+                $"No se pudo abrir el reproductor a pantalla completa: {channel.Title}.",
+                ex);
+        }
+        finally
+        {
+            _navigatingToPlayer = false;
+        }
     }
 
     [RelayCommand]

@@ -96,7 +96,11 @@ public sealed class ConfigurationTransferService
                 await _appSettingsStore.GetPlaylistRefreshIntervalHoursAsync(cancellationToken),
                 await _appSettingsStore.GetRefreshPlaylistOnStartupAsync(cancellationToken),
                 await _appSettingsStore.GetDebugLoggingEnabledAsync(cancellationToken),
-                await _appSettingsStore.GetTmdbApiKeyAsync(cancellationToken)),
+                await _appSettingsStore.GetTmdbApiKeyAsync(cancellationToken),
+                await _appSettingsStore.GetPreferredAudioLanguageAsync(cancellationToken),
+                await _appSettingsStore.GetPreferredSubtitleLanguageAsync(cancellationToken),
+                await _appSettingsStore.GetAutoPlayOnReturnHomeAsync(cancellationToken),
+                await _appSettingsStore.GetAutoPlayNextEpisodeAsync(cancellationToken)),
             theme is null
                 ? null
                 : new ExportedTheme(theme.Preset.ToString(), theme.CustomHex, theme.IsDark),
@@ -215,6 +219,18 @@ public sealed class ConfigurationTransferService
             string.IsNullOrWhiteSpace(settings.TmdbApiKey)
                 ? null
                 : settings.TmdbApiKey.Trim(),
+            cancellationToken);
+        await _appSettingsStore.SavePreferredAudioLanguageAsync(
+            TrackLanguages.NormalizeAudioCode(settings.PreferredAudioLanguage),
+            cancellationToken);
+        await _appSettingsStore.SavePreferredSubtitleLanguageAsync(
+            TrackLanguages.NormalizeSubtitleCode(settings.PreferredSubtitleLanguage),
+            cancellationToken);
+        await _appSettingsStore.SaveAutoPlayOnReturnHomeAsync(
+            settings.AutoPlayOnReturnHome ?? IAppSettingsStore.DefaultAutoPlayOnReturnHome,
+            cancellationToken);
+        await _appSettingsStore.SaveAutoPlayNextEpisodeAsync(
+            settings.AutoPlayNextEpisode ?? IAppSettingsStore.DefaultAutoPlayNextEpisode,
             cancellationToken);
     }
 

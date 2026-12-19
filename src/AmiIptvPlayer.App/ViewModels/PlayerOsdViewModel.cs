@@ -1,0 +1,349 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace AmiIptvPlayer.App.ViewModels;
+
+// Estado del OSD propio del reproductor (pauta 51), sustituyendo
+// a los controles de serie de ExoPlayer (UseController
+// desactivado): play/pausa, stop, directo con «EN VIVO» o VOD con
+// barra de progreso y tiempos, rueda de configuración (audio y
+// subtítulos), botón de pantalla completa y «Siguiente capítulo»
+// en los últimos 10 s de un episodio. No reproduce nada por sí
+// mismo: avisa por eventos y el ViewModel dueño (Inicio o
+// pantalla completa) actúa sobre el coordinador único. El mismo
+// OSD sirve en línea y a pantalla completa; la barra lateral es
+// solo de pantalla completa y vive fuera (PlayerSidebarViewModel),
+// con su flechita en el borde izquierdo que la página superpone.
+public sealed partial class PlayerOsdViewModel : ObservableObject
+{
+    // El OSD se oculta solo tras unos segundos sonando, como
+    // cualquier reproductor; en pausa o con la rueda abierta se
+    // queda. Tocar el vídeo lo enseña de nuevo.
+    private static readonly TimeSpan AutoHideDelay = TimeSpan.FromSeconds(4);
+
+    // Ventana del botón «Siguiente capítulo» (pauta 51).
+    public static readonly TimeSpan NextEpisodeWindow = TimeSpan.FromSeconds(10);
+
+    private readonly TimeProvider _timeProvider;
+    private ITimer? _autoHideTimer;
+    private bool _seeking;
+    private bool _applyingTracks;
+
+    public PlayerOsdViewModel(TimeProvider? timeProvider = null)
+    {
+        _timeProvider = timeProvider ?? TimeProvider.System;
+    }
+
+    public event EventHandler? PlayPauseRequested;
+
+    public event EventHandler? StopRequested;
+
+    public event EventHandler? FullscreenRequested;
+
+    public event EventHandler? NextEpisodeRequested;
+
+    public event EventHandler<TimeSpan>? SeekRequested;
+
+    public event EventHandler<PlayerTrackOption>? AudioTrackSelected;
+
+    public event EventHandler<PlayerTrackOption>? SubtitleTrackSelected;
+
+    [ObservableProperty]
+    private bool _isVisible;
+
+    [ObservableProperty]
+    private bool _isSettingsVisible;
+
+    // Con la barra lateral abierta el OSD no se oculta solo: la
+    // flechita y el panel son parte del OSD (pauta 51).
+    [ObservableProperty]
+    private bool _suppressAutoHide;
+
+    // Pista elegida en las listas de la rueda (selección de la
+    // CollectionView): al cambiar se avisa a la página.
+    [ObservableProperty]
+    private PlayerTrackOption? _selectedAudioTrack;
+
+    [ObservableProperty]
+    private PlayerTrackOption? _selectedSubtitleTrack;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayPauseGlyph))]
+    private bool _isPlaying;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsVod))]
+    private bool _isLive = true;
+
+    [ObservableProperty]
+    private bool _hasSelection;
+
+    [ObservableProperty]
+    private string? _title;
+
+    [ObservableProperty]
+    private bool _hasNextEpisode;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PositionText))]
+    private double _positionSeconds;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemainingText))]
+    [NotifyPropertyChangedFor(nameof(IsSeekEnabled))]
+    private double _durationSeconds;
+
+    public ObservableCollection<PlayerTrackOption> AudioTracks { get; } = [];
+
+    public ObservableCollection<PlayerTrackOption> SubtitleTracks { get; } = [];
+
+    public bool IsVod => !IsLive;
+
+    public string PlayPauseGlyph => IsPlaying ? "❚❚" : "▶";
+
+    // Seek solo en VOD con duración conocida: en directo no hay
+    // barra, va el puntito rojo con «EN VIVO».
+    public bool IsSeekEnabled => IsVod && DurationSeconds > 0;
+
+    public string PositionText => FormatTime(TimeSpan.FromSeconds(PositionSeconds));
+
+    public string RemainingText => DurationSeconds > 0
+        ? $"-{FormatTime(TimeSpan.FromSeconds(Math.Max(0, DurationSeconds - PositionSeconds)))} / {FormatTime(TimeSpan.FromSeconds(DurationSeconds))}"
+        : "--:--";
+
+    // La rueda solo ofrece audio si hay más de una pista y
+    // subtítulos si hay alguna (con su opción «Desactivados»);
+    // sin nada que elegir, el botón no sale.
+    public bool HasAudioChoice => AudioTracks.Count > 1;
+
+    public bool HasSubtitleChoice => SubtitleTracks.Count > 1;
+
+    public bool HasTrackSettings => HasAudioChoice || HasSubtitleChoice;
+
+    // Botón «Siguiente capítulo» abajo a la derecha en los
+    // últimos 10 s de un episodio que tiene siguiente.
+    public bool ShowNextEpisode =>
+        HasNextEpisode
+        && IsVod
+        && DurationSeconds > 0
+        && DurationSeconds - PositionSeconds <= NextEpisodeWindow.TotalSeconds;
+
+    // Lo seleccionado ahora (canal en directo o VOD) y si suena:
+    // lo llama el ViewModel dueño en cada cambio del coordinador.
+    public void SetSelection(string? title, bool isLive, bool isPlaying)
+    {
+        Title = title;
+        IsLive = isLive;
+        IsPlaying = isPlaying;
+        HasSelection = title is not null;
+        if (!HasSelection)
+        {
+            IsVisible = false;
+            IsSettingsVisible = false;
+            HasNextEpisode = false;
+            PositionSeconds = 0;
+            DurationSeconds = 0;
+            AudioTracks.Clear();
+            SubtitleTracks.Clear();
+            NotifyTrackChoicesChanged();
+        }
+
+        OnPropertyChanged(nameof(IsSeekEnabled));
+        OnPropertyChanged(nameof(ShowNextEpisode));
+        RestartAutoHide();
+    }
+
+    // Posición y duración del reproductor nativo (sondeo de la
+    // vista): mientras el usuario arrastra la barra no se pisa su
+    // posición.
+    public void UpdatePosition(TimeSpan position, TimeSpan duration)
+    {
+        DurationSeconds = duration > TimeSpan.Zero ? duration.TotalSeconds : 0;
+        if (!_seeking)
+        {
+            PositionSeconds = Math.Max(0, position.TotalSeconds);
+        }
+
+        OnPropertyChanged(nameof(RemainingText));
+        OnPropertyChanged(nameof(ShowNextEpisode));
+    }
+
+    // Pistas del stream actual, ya etiquetadas en español por el
+    // manejador nativo. Los subtítulos traen «Desactivados» como
+    // primera opción si hay alguna pista de texto.
+    public void SetTracks(
+        IReadOnlyList<PlayerTrackOption> audioTracks,
+        IReadOnlyList<PlayerTrackOption> subtitleTracks)
+    {
+        ArgumentNullException.ThrowIfNull(audioTracks);
+        ArgumentNullException.ThrowIfNull(subtitleTracks);
+        AudioTracks.Clear();
+        foreach (PlayerTrackOption track in audioTracks)
+        {
+            AudioTracks.Add(track);
+        }
+
+        SubtitleTracks.Clear();
+        foreach (PlayerTrackOption track in subtitleTracks)
+        {
+            SubtitleTracks.Add(track);
+        }
+
+        _applyingTracks = true;
+        try
+        {
+            SelectedAudioTrack = AudioTracks.FirstOrDefault(track => track.IsSelected);
+            SelectedSubtitleTrack = SubtitleTracks.FirstOrDefault(track => track.IsSelected);
+        }
+        finally
+        {
+            _applyingTracks = false;
+        }
+
+        NotifyTrackChoicesChanged();
+    }
+
+    public void SetHasNextEpisode(bool hasNextEpisode)
+    {
+        HasNextEpisode = hasNextEpisode;
+        OnPropertyChanged(nameof(ShowNextEpisode));
+    }
+
+    // Tocar el vídeo enseña el OSD (con su flechita lateral en
+    // pantalla completa) o lo oculta si ya estaba.
+    public void ToggleVisible()
+    {
+        if (!HasSelection)
+        {
+            return;
+        }
+
+        IsVisible = !IsVisible;
+        if (!IsVisible)
+        {
+            IsSettingsVisible = false;
+        }
+
+        RestartAutoHide();
+    }
+
+    public void Show()
+    {
+        if (!HasSelection)
+        {
+            return;
+        }
+
+        IsVisible = true;
+        RestartAutoHide();
+    }
+
+    // Arrastre de la barra de progreso: al soltar se pide el seek
+    // a esa posición.
+    public void BeginSeek() => _seeking = true;
+
+    public void EndSeek(double positionSeconds)
+    {
+        _seeking = false;
+        PositionSeconds = Math.Max(0, positionSeconds);
+        SeekRequested?.Invoke(this, TimeSpan.FromSeconds(PositionSeconds));
+        RestartAutoHide();
+    }
+
+    public static string FormatTime(TimeSpan time)
+    {
+        if (time < TimeSpan.Zero)
+        {
+            time = TimeSpan.Zero;
+        }
+
+        return time.TotalHours >= 1
+            ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}"
+            : $"{time.Minutes}:{time.Seconds:00}";
+    }
+
+    [RelayCommand]
+    private void PlayPause()
+    {
+        PlayPauseRequested?.Invoke(this, EventArgs.Empty);
+        RestartAutoHide();
+    }
+
+    [RelayCommand]
+    private void Stop() => StopRequested?.Invoke(this, EventArgs.Empty);
+
+    [RelayCommand]
+    private void Fullscreen() => FullscreenRequested?.Invoke(this, EventArgs.Empty);
+
+    [RelayCommand]
+    private void NextEpisode() => NextEpisodeRequested?.Invoke(this, EventArgs.Empty);
+
+    [RelayCommand]
+    private void ToggleSettings()
+    {
+        IsSettingsVisible = !IsSettingsVisible;
+        RestartAutoHide();
+    }
+
+    [RelayCommand]
+    private void SelectAudioTrack(PlayerTrackOption track)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        AudioTrackSelected?.Invoke(this, track);
+        RestartAutoHide();
+    }
+
+    [RelayCommand]
+    private void SelectSubtitleTrack(PlayerTrackOption track)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        SubtitleTrackSelected?.Invoke(this, track);
+        RestartAutoHide();
+    }
+
+    private void NotifyTrackChoicesChanged()
+    {
+        OnPropertyChanged(nameof(HasAudioChoice));
+        OnPropertyChanged(nameof(HasSubtitleChoice));
+        OnPropertyChanged(nameof(HasTrackSettings));
+    }
+
+    private void RestartAutoHide()
+    {
+        _autoHideTimer?.Dispose();
+        _autoHideTimer = null;
+        if (IsVisible && IsPlaying && !IsSettingsVisible && !SuppressAutoHide)
+        {
+            _autoHideTimer = _timeProvider.CreateTimer(
+                static state => ((PlayerOsdViewModel)state!).IsVisible = false,
+                this,
+                AutoHideDelay,
+                Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    partial void OnIsPlayingChanged(bool value) => RestartAutoHide();
+
+    partial void OnIsSettingsVisibleChanged(bool value) => RestartAutoHide();
+
+    partial void OnSuppressAutoHideChanged(bool value) => RestartAutoHide();
+
+    partial void OnSelectedAudioTrackChanged(PlayerTrackOption? value)
+    {
+        if (value is not null && !_applyingTracks)
+        {
+            AudioTrackSelected?.Invoke(this, value);
+            RestartAutoHide();
+        }
+    }
+
+    partial void OnSelectedSubtitleTrackChanged(PlayerTrackOption? value)
+    {
+        if (value is not null && !_applyingTracks)
+        {
+            SubtitleTrackSelected?.Invoke(this, value);
+            RestartAutoHide();
+        }
+    }
+}

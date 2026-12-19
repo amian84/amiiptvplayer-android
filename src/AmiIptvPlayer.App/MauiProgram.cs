@@ -100,11 +100,19 @@ public static class MauiProgram
         builder.Services.AddTransient<MovieDetailPage>();
         builder.Services.AddTransient<EpisodeDetailPage>();
         builder.Services.AddTransient<GuidePage>();
+        builder.Services.AddTransient<PlayerSidebarViewModel>();
         builder.Services.AddTransient<PlayerPage>();
         builder.Services.AddTransient<AddPlaylistPage>();
         builder.Services.AddTransient<SettingsPage>();
         builder.Services.AddTransient<ThemesPage>();
         builder.Services.AddTransient<NotificationsPage>();
+        // «Novedades»: cambios de la versión en ejecución desde
+        // changelog/<versión>.md embebido, sin red.
+        builder.Services.AddSingleton(sp => new ChangelogViewModel(
+            AppInfo.VersionString,
+            EmbeddedChangelog.Read(),
+            sp.GetRequiredService<IAppSettingsStore>()));
+        builder.Services.AddTransient<ChangelogPage>();
 
         MauiApp app = builder.Build();
         ValidateOptions();

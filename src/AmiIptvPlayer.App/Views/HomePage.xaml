@@ -18,8 +18,20 @@
                                 Source="{Binding InlineSource}"
                                 IsPlaying="{Binding InlineIsPlaying}"
                                 ShouldAutoPlay="True"
-                                ShouldShowPlaybackControls="True"
+                                ShouldShowPlaybackControls="False"
+                                PreferredAudioLanguage="{Binding PreferredAudioLanguage}"
+                                PreferredSubtitleLanguage="{Binding PreferredSubtitleLanguage}"
+                                ResumePosition="{Binding InlineResumePosition}"
                                 Aspect="AspectFit" />
+        <!-- OSD propio (pauta 51): tocar el vídeo lo enseña/oculta.
+             Sin barra lateral en línea: es solo de pantalla
+             completa. -->
+        <BoxView Color="Transparent">
+          <BoxView.GestureRecognizers>
+            <TapGestureRecognizer Tapped="OnInlineVideoTapped" />
+          </BoxView.GestureRecognizers>
+        </BoxView>
+        <controls:PlayerOsdView x:Name="InlineOsdView" BindingContext="{Binding Osd}" />
         <Label Text="Canal no seleccionado"
                IsVisible="{Binding HasNoInlineChannel}"
                TextColor="White"
@@ -46,7 +58,7 @@
       <Button Grid.Column="1"
               Text="Pantalla completa"
               IsVisible="{Binding HasInlineChannel}"
-              Command="{Binding PlayInlineFullscreenCommand}" />
+              Command="{Binding EnterInlineFullscreenCommand}" />
     </Grid>
     <ScrollView x:Name="ContentScroll" Grid.Row="2" Grid.Column="0">
       <VerticalStackLayout Spacing="12">
