@@ -81,6 +81,13 @@
   en línea (`InlineSource`, vacío con "Canal no seleccionado"), grupos en
   fila horizontal con `SelectedGroupName` y carruseles Ahora TV / Películas / Series.
   Sin tira de solo logos de canal: el «Ahora TV» es quien reproduce arriba.
+  Tocar una película o una serie en los carruseles de Inicio también
+  reproduce arriba (`PlayHomeInlineCommand` del item; una serie, el
+  primer episodio de la primera temporada), sin abrir la ficha ni ir
+  a pantalla completa (decisión de David del 2026-12-17): la ficha es
+  solo desde Cine/Series, y Favoritos no cambia. El historial no se
+  guarda en línea; se guarda al pasar a pantalla completa con el
+  botón de Inicio, como con un canal.
   En horizontal el reproductor va a la izquierda y el contenido a la
   derecha (`OnSizeAllocated` en `HomePage.xaml.cs`). El reproductor, el
   título de lo que suena (`InlineNowPlaying`) y el botón «Pantalla
@@ -525,7 +532,22 @@
   un segundo toque mientras se navega al reproductor (`_navigatingToPlayer`,
   se libera en `finally`); sin él, dos `GoToAsync("PlayerPage")` seguidos
   apilan dos `PlayerPage` (transient, cada una con su `ExoPlayerView`) y
-  suenan las dos a la vez.
+  suenan las dos a la vez. Las cuatro entradas a pantalla completa
+  (Canales/Inicio, Guía y fichas de película y episodio) reproducen
+  y navegan por el camino único
+  `PlayerViewModel.PlayChannelAndNavigateAsync`: si la navegación a
+  `PlayerPage` falla después de ordenar reproducir, la reproducción
+  se para (`StopFullscreen`) y el coordinador queda en estado
+  limpio, sin quedar «sonando» a pantalla completa sin página ni
+  volver a sonar en línea; el canal se conserva para reanudar y el
+  fallo se relanza para que cada entrada enseñe su error
+  (decisión de David del 2026-12-16, OQ-3 de la revisión de la
+  PR #5). El historial, que solo guarda la entrada de
+  Canales/Inicio antes de navegar, es best-effort: si guardarlo
+  falla se loguea sin la URL y el canal se reproduce igual, sin
+  error en pantalla (decisión de David del 2026-12-17, OQ-1 de
+  la revisión de la PR #6); Guía y las fichas no guardan
+  historial al reproducir.
 - Ajustes: sin botón «Cuenta Xtream» (eliminado); campo «Clave API de TMDB
   (opcional)» con guardado por botón (`IAppSettingsStore`, clave
   `TmdbApiKey`, vacía por defecto). Refrescar la EPG y la lista va por
@@ -743,12 +765,30 @@
   matching se invalidan solos por el hash de la fuente EPG). El fichero contiene datos sensibles
   (URLs de lista con posibles credenciales y la clave de TMDB):
   la UI avisa de guardarlo en sitio seguro y nunca se registra su
-  contenido en logs (ToString redactados en los records).
+  contenido en logs (ToString redactados en los records). El
+  fichero temporal de la exportación vive en la caché privada
+  (`IExportedConfigurationFileStore` /
+  `ExportedConfigurationFileStore`, nombre fijo
+  `amiptvplayer-configuracion.json` como única fuente de verdad)
+  solo para compartirlo: se borra best-effort al arrancar la app
+  (`App.CreateWindow`) y al abrir Ajustes
+  (`SettingsViewModel.LoadAsync`), sin enseñar error si el
+  borrado falla; el exportado en la visita actual a Ajustes no
+  se borra al recargar la página (la app destino del Share puede
+  no haberlo leído aún) y sí en la siguiente entrada
+  (decisión de David del 2026-12-16, OQ-2 de la revisión de la
+  PR #5).
 - Antes de entregar: self-grep DN-01…DN-19, `dotnet build`,
   `dotnet format --verify-no-changes` y `dotnet test`.
 
 ## Git
 
+- CI (`android-apk.yml`): cada commit en main genera el APK firmado
+  como artefacto de Actions con versión `X.X.X-build.{hash corto}` y
+  una etiqueta `vX.Y.Z` crea la release con la versión limpia. El
+  separador es un punto, nunca guión bajo: `build_{hash}` no es
+  SemVer válido y rompía el restore de NuGet en el publish
+  (2026-12-16).
 - Commits como David (amian84), sin mencionar al asistente.
 - Cada feature en una rama desde `main`: `feature/texto_descriptivo`.
 - Se abre PR por feature; cada PR se revisa en un chat aparte con la skill

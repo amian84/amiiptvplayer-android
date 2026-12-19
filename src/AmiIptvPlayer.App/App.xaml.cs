@@ -4,6 +4,7 @@ using AmiIptvPlayer.App.Views;
 using AmiIptvPlayer.Application.Ports;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Maui.Storage;
 
 namespace AmiIptvPlayer.App;
@@ -45,8 +46,40 @@ public sealed partial class App : Microsoft.Maui.Controls.Application
         startupPage.StartupCompleted += OnStartupCompleted;
         _window = new Window(startupPage);
         SyncDebugLogging(services);
+        DeleteExportedConfiguration(services);
         return _window;
     }
+
+    // El JSON de configuración exportado contiene credenciales y no
+    // debe quedarse en la caché privada tras compartirlo: al
+    // arrancar se borra el que quede de una exportación anterior
+    // (decisión de David del 2026-12-16, OQ-2 de la revisión de la
+    // PR #5; también se borra al abrir Ajustes). Best-effort: un
+    // fallo no impide arrancar ni enseña error.
+    private static void DeleteExportedConfiguration(IServiceProvider services)
+    {
+        ILogger<App> logger = services.GetService<ILogger<App>>()
+            ?? NullLogger<App>.Instance;
+        try
+        {
+            if (services.GetService<IExportedConfigurationFileStore>() is { } exportedConfiguration)
+            {
+                _ = SafeFireAndForget.RunAsync(
+                    exportedConfiguration.DeleteAsync(CancellationToken.None),
+                    logger);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Best-effort de verdad: ni resolver el almacén ni una
+            // excepción síncrona del borrado pueden cerrar la app al
+            // arrancar; se reintentará al abrir Ajustes.
+            LogDeleteExportedConfigurationFailed(logger, ex);
+        }
+    }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Failed to delete the exported configuration file from the cache at startup.")]
+    private static partial void LogDeleteExportedConfigurationFailed(ILogger logger, Exception exception);
 
     // Registros de depuración (pauta 47): el interruptor de Ajustes se
     // lee aquí, al arrancar, para que el servicio escriba desde el

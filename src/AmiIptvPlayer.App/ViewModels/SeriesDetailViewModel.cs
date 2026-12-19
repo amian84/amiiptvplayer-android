@@ -308,7 +308,8 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
                 item.Channel,
                 item.ToggleFavouriteCommand,
                 ShowEpisodeDetailCommand,
-                item.PlayInlineCommand)
+                item.PlayInlineCommand,
+                item.PlayHomeInlineCommand)
             {
                 Variants = null,
                 VariantLabels = null,

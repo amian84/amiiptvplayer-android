@@ -48,6 +48,13 @@ public sealed partial class PlayerViewModel : ObservableObject
     // reabría). Solo un play nuevo levanta la supresión.
     private bool _resumeSuppressed;
 
+    // Guarda de reentrada del camino único a pantalla completa: las
+    // guardas por entrada no impiden que dos entradas distintas (p.
+    // ej. Guía y Canales vía menú) naveguen a la vez y apilen dos
+    // PlayerPage, ni que el fallo de la primera pare lo que la
+    // segunda ya está reproduciendo.
+    private bool _navigatingToPlayer;
+
     public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null, ILogService? logService = null, INotificationService? notificationService = null)
     {
         ArgumentNullException.ThrowIfNull(playbackCoordinator);
@@ -184,6 +191,59 @@ public sealed partial class PlayerViewModel : ObservableObject
         }
 
         return Task.CompletedTask;
+    }
+
+    // Reproduce a pantalla completa y navega a PlayerPage: es el
+    // camino único de las cuatro entradas (Canales/Inicio, Guía y
+    // fichas de película y episodio). Si la navegación falla después
+    // de ordenar reproducir, se para la reproducción y el
+    // coordinador queda en estado limpio, en vez de quedar
+    // «sonando» a pantalla completa sin PlayerPage ni volver a
+    // sonar en línea (decisión de David del 2026-12-16, OQ-3 de la
+    // revisión de la PR #5). El fallo se relanza para que cada
+    // entrada enseñe su error como hasta ahora.
+    public async Task PlayChannelAndNavigateAsync(
+        ChannelItemViewModel channel,
+        Func<CancellationToken, Task> navigateAsync,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        ArgumentNullException.ThrowIfNull(navigateAsync);
+        if (_navigatingToPlayer)
+        {
+            return;
+        }
+
+        _navigatingToPlayer = true;
+        try
+        {
+            await PlayChannelAsync(channel, cancellationToken);
+            try
+            {
+                await navigateAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _ = ex; // La loguea y la enseña cada entrada.
+                // Solo se para si lo que suena sigue siendo este canal
+                // a pantalla completa: si mientras se navegaba el
+                // usuario ya puso otra cosa (p. ej. un canal en
+                // línea), esa reproducción válida no se toca. La
+                // excepción la loguea y la enseña cada entrada; aquí
+                // no se duplica en un sink que no redacta URLs.
+                if (_playbackCoordinator.ActiveTarget == PlaybackTarget.Fullscreen
+                    && _playbackCoordinator.CurrentChannel == channel)
+                {
+                    StopFullscreen();
+                }
+
+                throw;
+            }
+        }
+        finally
+        {
+            _navigatingToPlayer = false;
+        }
     }
 
     // Fallo de reproducción del ExoPlayerView (MediaFailed): ExoPlayer no
@@ -379,4 +439,5 @@ public sealed partial class PlayerViewModel : ObservableObject
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "Playback failed.")]
     private partial void LogPlaybackFailed();
+
 }

@@ -9,8 +9,10 @@ using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Application.Themes;
 using AmiIptvPlayer.Domain.Results;
 using AmiIptvPlayer.Infrastructure.DependencyInjection;
+using AmiIptvPlayer.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Storage;
 
 #if ANDROID
 using AmiIptvPlayer.App.Platforms.Android.Handlers;
@@ -44,6 +46,17 @@ public static class MauiProgram
         // fuente EPG (pauta 60) que vive en IAppSettingsStore.
         builder.Services.AddSingleton<IAppSettingsStore, PreferenceAppSettingsStore>();
         builder.Services.AddInfrastructure();
+        // Fichero temporal de la configuración exportada: vive en la
+        // caché privada (FileSystem.CacheDirectory es de MAUI, por eso
+        // se registra aquí y no en Infrastructure) solo para compartirlo;
+        // se borra al arrancar y al abrir Ajustes (decisión de David
+        // del 2026-12-16, OQ-2).
+        builder.Services.AddSingleton<IExportedConfigurationFileStore>(sp =>
+            new ExportedConfigurationFileStore(
+                Path.Combine(
+                    FileSystem.CacheDirectory,
+                    ExportedConfigurationFileStore.FileName),
+                sp.GetService<ILogger<ExportedConfigurationFileStore>>()));
         builder.Services.AddSingleton<IThemeApplier, MauiThemeApplier>();
         builder.Services.AddSingleton<IChannelVariantPicker, ShellChannelVariantPicker>();
         builder.Services.AddSingleton<IPlaybackCoordinator, PlaybackCoordinator>();
@@ -63,7 +76,8 @@ public static class MauiProgram
             sp.GetRequiredService<IPlaylistCacheStore>(),
             sp.GetRequiredService<INotificationService>(),
             sp.GetRequiredService<ConfigurationTransferService>(),
-            sp.GetRequiredService<ThemeService>()));
+            sp.GetRequiredService<ThemeService>(),
+            sp.GetRequiredService<IExportedConfigurationFileStore>()));
         builder.Services.AddSingleton<ChannelsViewModel>();
         builder.Services.AddSingleton<PlayerViewModel>();
         builder.Services.AddTransient<SeriesDetailViewModel>();

@@ -232,8 +232,15 @@ public sealed partial class EpisodeDetailViewModel : ObservableObject
         _navigatingToPlayer = true;
         try
         {
-            await _playerViewModel.PlayChannelAsync(_episode, cancellationToken);
-            await Shell.Current.GoToAsync(PlayerViewModel.PlayerRoute("EpisodeDetailPage"));
+            await _playerViewModel.PlayChannelAndNavigateAsync(
+                _episode,
+                async token =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    await Shell.Current.GoToAsync(PlayerViewModel.PlayerRoute("EpisodeDetailPage"));
+                },
+                cancellationToken);
+            ErrorMessage = null;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

@@ -286,6 +286,55 @@ public sealed class ChannelsViewModelTests
     }
 
     [Fact]
+    public async Task Should_PlayChannelAndNavigate_When_RecordingHistoryFails()
+    {
+        // OQ-1 de la PR #6 (decisión de David): el historial es
+        // best-effort; si guardarlo falla, el canal se ve igual y
+        // no sale el error de reproducción.
+        _historyStore.AddAsync(NewsUri, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new IOException("Disk full.")));
+        ChannelsViewModel viewModel = CreateViewModel();
+        bool navigated = false;
+        viewModel.NavigateToPlayerAsync = (_, _) =>
+        {
+            navigated = true;
+            return Task.CompletedTask;
+        };
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+
+        viewModel.SelectedChannel = channel;
+        await WaitUntilAsync(() => navigated);
+
+        _player.CurrentChannel.Should().Be(channel);
+        _playbackCoordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
+        viewModel.ErrorMessage.Should().BeNull();
+        await _historyStore.Received(1).AddAsync(NewsUri, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_StopPlaybackAndShowError_When_NavigationToPlayerFails()
+    {
+        // El fallo real de navegación sigue como antes (OQ-3 de la
+        // PR #5): se para la reproducción, el coordinador queda
+        // limpio y se enseña el error, aunque el historial se
+        // hubiera guardado bien.
+        ChannelsViewModel viewModel = CreateViewModel();
+        viewModel.NavigateToPlayerAsync = (_, _) =>
+            Task.FromException(new InvalidOperationException("No Shell."));
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+
+        viewModel.SelectedChannel = channel;
+        await WaitUntilAsync(() => viewModel.ErrorMessage is not null);
+
+        viewModel.ErrorMessage.Should().Be(PlayerViewModel.PlaybackErrorMessage);
+        _playbackCoordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+        _player.CurrentChannel.Should().Be(channel);
+        await _historyStore.Received(1).AddAsync(NewsUri, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Should_PlayOnlyFirstChannel_When_TwoChannelsAreSelectedInQuickSuccession()
     {
         // Sin guard, dos toques rápidos apilan dos PlayerPage y suenan dos
@@ -483,6 +532,133 @@ public sealed class ChannelsViewModelTests
         viewModel.InlineSource.Should().NotBeNull();
         viewModel.InlineNowPlaying.Should().Be("News One");
         viewModel.HasInlineChannel.Should().BeTrue();
+    }
+
+    // Decisión de David (2026-12-17): en Inicio una película se
+    // reproduce arriba al tocarla, sin abrir su ficha. Sin Shell en
+    // los tests, navegar a la ficha daría error: que no lo haya y
+    // que suene en línea es la prueba. Sustituye al canal que
+    // sonaba (un solo reproductor).
+    [Fact]
+    public async Task Should_PlayMovieInline_When_HomeMovieIsTapped()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenCarouselsBuiltAsync();
+        viewModel.PlayInlineCommand.Execute(viewModel.NowPlayingItems[0]);
+        viewModel.InlineSource.Should().Be(NewsUri.AbsoluteUri);
+        ChannelItemViewModel movie = viewModel.TopMovies[0];
+
+        await viewModel.PlayHomeInlineCommand.ExecuteAsync(movie);
+
+        viewModel.InlineChannel.Should().Be(movie);
+        viewModel.InlineSource.Should().Be(MovieUri.AbsoluteUri);
+        viewModel.InlineNowPlaying.Should().Be("Movie One");
+        viewModel.ErrorMessage.Should().BeNull();
+        _playbackCoordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+        _playbackCoordinator.CurrentChannel.Should().Be(movie);
+    }
+
+    // Una serie tocada en Inicio reproduce el primer episodio de la
+    // primera temporada (decisión de David), aunque la lista traiga
+    // los episodios desordenados y el toque sea sobre otro episodio.
+    [Fact]
+    public async Task Should_PlayFirstEpisodeInline_When_HomeSeriesIsTappedAndEpisodesAreUnordered()
+    {
+        var seasonTwoUri = new Uri("https://example.test/serie-s02e01.mp4");
+        var seasonOneSecondUri = new Uri("https://example.test/serie-s01e02.mp4");
+        var seasonOneFirstUri = new Uri("https://example.test/serie-s01e01.mp4");
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "Serie Buena S02E01", seasonTwoUri, null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
+            TestCatalog.Entry(2, "Serie Buena S01E02", seasonOneSecondUri, null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
+            TestCatalog.Entry(3, "Serie Buena S01E01", seasonOneFirstUri, null, "Series", AmiIptvParser.ContentKind.Episode, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenCarouselsBuiltAsync();
+        ChannelItemViewModel tapped = viewModel.TopSeries[0];
+        tapped.Title.Should().Be("Serie Buena S02E01");
+
+        await viewModel.PlayHomeInlineCommand.ExecuteAsync(tapped);
+
+        viewModel.InlineSource.Should().Be(seasonOneFirstUri.AbsoluteUri);
+        viewModel.InlineNowPlaying.Should().Be("Serie Buena S01E01");
+        viewModel.ErrorMessage.Should().BeNull();
+        _playbackCoordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+    }
+
+    // En Cine el toque sigue abriendo la ficha: el comando de ficha
+    // intenta navegar (sin Shell en los tests, falla y enseña su
+    // error) y nada suena en línea.
+    [Fact]
+    public async Task Should_OpenMovieDetail_When_MovieIsTappedOutsideHome()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        await viewModel.WhenCarouselsBuiltAsync();
+        ChannelItemViewModel movie = viewModel.TopMovies[0];
+
+        await viewModel.ShowChannelInfoCommand.ExecuteAsync(movie);
+
+        viewModel.ErrorMessage.Should().Be("No se pudo mostrar la información del canal.");
+        viewModel.InlineSource.Should().BeNull();
+        _playbackCoordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+    }
+
+    // En Series el toque sigue abriendo el detalle de la serie, no
+    // reproduciendo en línea.
+    [Fact]
+    public async Task Should_OpenSeriesDetail_When_SeriesIsTappedOutsideHome()
+    {
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(ParsedWith(
+            TestCatalog.Entry(1, "Serie Buena S01E01", MovieUri, null, "Series", AmiIptvParser.ContentKind.Episode, null, null)));
+        ChannelsViewModel viewModel = CreateViewModel(loader);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        SeriesItem series = viewModel.QuerySeriesWindow(null, null, 0, 40).Items[0];
+
+        viewModel.SelectedSeriesGroup = series;
+        await WaitUntilAsync(() => viewModel.ErrorMessage is not null);
+
+        viewModel.ErrorMessage.Should().Be("No se pudo abrir la serie.");
+        viewModel.InlineSource.Should().BeNull();
+        _playbackCoordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+    }
+
+    // Serie sin episodios localizables en el catálogo: error claro
+    // en Inicio, sin navegar ni reproducir nada.
+    [Fact]
+    public async Task Should_ShowErrorAndNotPlay_When_HomeSeriesHasNoEpisodes()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        var orphan = new ChannelItemViewModel(
+            new Channel(99, "Serie Fantasma S01E01", MovieUri, null, "Series", DomainContentKind.Episode, null, null),
+            viewModel.ToggleFavouriteCommand);
+
+        await viewModel.PlayHomeInlineCommand.ExecuteAsync(orphan);
+
+        viewModel.ErrorMessage.Should().Be("No se encontró el primer episodio de esta serie.");
+        viewModel.InlineSource.Should().BeNull();
+        _playbackCoordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+    }
+
+    // Película sin URL absoluta reproducible: error en Inicio, sin
+    // navegar ni dejar una fuente rota en el reproductor.
+    [Fact]
+    public async Task Should_ShowErrorAndNotPlay_When_HomeMovieHasNoPlayableUrl()
+    {
+        ChannelsViewModel viewModel = CreateViewModel();
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        var movie = new ChannelItemViewModel(
+            new Channel(98, "Peli Sin Url", new Uri("sin-url.mp4", UriKind.Relative), null, "Movies", DomainContentKind.Movie, null, null),
+            viewModel.ToggleFavouriteCommand);
+
+        await viewModel.PlayHomeInlineCommand.ExecuteAsync(movie);
+
+        viewModel.ErrorMessage.Should().Be(PlayerViewModel.PlaybackErrorMessage);
+        viewModel.InlineSource.Should().BeNull();
+        _playbackCoordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
     }
 
     [Fact]
@@ -1351,6 +1527,13 @@ public sealed class ChannelsViewModelTests
     {
         ChannelsViewModel viewModel = CreateViewModel();
         await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        // Los carruseles diferidos y el refiltro de la carga inicial
+        // también mueven IsBusy en segundo plano: se espera a que
+        // terminen para que el spinner medido sea solo el de entrar
+        // en la pestaña (sin esto, un trabajo tardío dejaba IsBusy
+        // en true al asertar, de forma intermitente).
+        await viewModel.WhenCarouselsBuiltAsync();
+        await viewModel.WhenFilterAppliedAsync();
         Func<CancellationToken, Task> enter = enterMethod switch
         {
             nameof(ChannelsViewModel.EnterHomeTabAsync) => viewModel.EnterHomeTabAsync,
@@ -1364,15 +1547,20 @@ public sealed class ChannelsViewModelTests
         // Transiciones del spinner, sin carrera contra la continuación
         // de la entrada en otro hilo.
         var busyStates = new List<bool>();
+        object busyStatesLock = new();
         viewModel.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(viewModel.IsBusy))
             {
-                busyStates.Add(viewModel.IsBusy);
+                lock (busyStatesLock)
+                {
+                    busyStates.Add(viewModel.IsBusy);
+                }
             }
         };
 
         await enter(TestContext.Current.CancellationToken);
+        await viewModel.WhenFilterAppliedAsync();
 
         // El spinner estuvo activo durante la preparación, aunque la
         // vista ya esté cacheada, y se baja al terminar.

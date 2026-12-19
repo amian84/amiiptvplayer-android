@@ -10,7 +10,8 @@ public sealed partial class ChannelItemViewModel : ObservableObject
         Channel channel,
         ICommand toggleFavouriteCommand,
         ICommand? showInfoCommand = null,
-        ICommand? playInlineCommand = null)
+        ICommand? playInlineCommand = null,
+        ICommand? playHomeInlineCommand = null)
     {
         ArgumentNullException.ThrowIfNull(channel);
         ArgumentNullException.ThrowIfNull(toggleFavouriteCommand);
@@ -18,6 +19,7 @@ public sealed partial class ChannelItemViewModel : ObservableObject
         ToggleFavouriteCommand = toggleFavouriteCommand;
         ShowInfoCommand = showInfoCommand;
         PlayInlineCommand = playInlineCommand;
+        PlayHomeInlineCommand = playHomeInlineCommand;
     }
 
     public Channel Channel { get; }
@@ -29,6 +31,12 @@ public sealed partial class ChannelItemViewModel : ObservableObject
     public ICommand? ShowInfoCommand { get; }
 
     public ICommand? PlayInlineCommand { get; }
+
+    // Toque en los carruseles de Películas/Series de Inicio: reproduce
+    // en el reproductor de arriba sin abrir la ficha (decisión de
+    // David del 2026-12-17). Es un comando aparte del de ficha
+    // porque el mismo item en Cine/Series sí abre su ficha.
+    public ICommand? PlayHomeInlineCommand { get; }
 
     public string Title => Channel.Title;
 

@@ -1,6 +1,7 @@
 using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
+using AmiIptvPlayer.Application.Configuration;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
@@ -40,8 +41,9 @@ public sealed class SettingsViewModelTests
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
     private readonly ILogService _logService = Substitute.For<ILogService>();
     private readonly INotificationService _notificationService = Substitute.For<INotificationService>();
+    private readonly IExportedConfigurationFileStore _exportedConfigurationFile = Substitute.For<IExportedConfigurationFileStore>();
 
-    private SettingsViewModel CreateViewModel(ChannelsViewModel? channelsViewModel = null, IPlaylistCacheStore? cacheStore = null)
+    private SettingsViewModel CreateViewModel(ChannelsViewModel? channelsViewModel = null, IPlaylistCacheStore? cacheStore = null, bool withConfigurationTransfer = false)
     {
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
         loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(SampleParsed);
@@ -73,7 +75,18 @@ public sealed class SettingsViewModelTests
             _logService,
             channelsViewModel,
             cacheStore,
-            _notificationService));
+            _notificationService,
+            withConfigurationTransfer
+                ? new ConfigurationTransferService(
+                    _playlistStore,
+                    _favouriteStore,
+                    _historyStore,
+                    _appSettingsStore,
+                    Substitute.For<IThemeStore>(),
+                    new FakeTimeProvider(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero)))
+                : null,
+            null,
+            _exportedConfigurationFile));
     }
 
     private ChannelsViewModel CreateChannelsViewModel(IPlaylistLoader? playlistLoader = null)
@@ -133,6 +146,92 @@ public sealed class SettingsViewModelTests
         settingsTcs.SetResult(false);
         await loading;
         viewModel.IsBusy.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_DeleteExportedConfigurationFile_When_SettingsAreLoaded()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        // El JSON exportado lleva credenciales: al abrir Ajustes se
+        // borra el que quede en caché de una exportación anterior
+        // (decisión de David del 2026-12-16, OQ-2).
+        await _exportedConfigurationFile.Received(1).DeleteAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_LoadSettingsWithoutError_When_DeletingExportedConfigurationFileFails()
+    {
+        _exportedConfigurationFile
+            .DeleteAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new IOException("Cache file is locked.")));
+        SettingsViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.StatusMessage.Should().BeNull();
+        viewModel.SavedPlaylistCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Should_NotDeleteExportedConfigurationFile_When_ReloadingSettingsInSameVisitAfterExporting()
+    {
+        _exportedConfigurationFile.FilePath.Returns("/cache/amiptvplayer-configuracion.json");
+        SettingsViewModel viewModel = CreateViewModel(withConfigurationTransfer: true);
+        string? sharedPath = null;
+        viewModel.ShareConfigurationFileAsync = path =>
+        {
+            sharedPath = path;
+            return Task.CompletedTask;
+        };
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        await viewModel.ExportConfigurationCommand.ExecuteAsync(null);
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        // Exportado en esta visita: recargar Ajustes no lo borra,
+        // porque la app destino del Share puede no haberlo leído
+        // aún. Solo se borró al entrar, antes de exportar.
+        sharedPath.Should().Be("/cache/amiptvplayer-configuracion.json");
+        await _exportedConfigurationFile.Received(1).DeleteAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_DeleteExportedConfigurationFile_When_EnteringSettingsAgainAfterExporting()
+    {
+        _exportedConfigurationFile.FilePath.Returns("/cache/amiptvplayer-configuracion.json");
+        SettingsViewModel viewModel = CreateViewModel(withConfigurationTransfer: true);
+        viewModel.ShareConfigurationFileAsync = _ => Task.CompletedTask;
+        await viewModel.LoadCommand.ExecuteAsync(null);
+        await viewModel.ExportConfigurationCommand.ExecuteAsync(null);
+
+        // Salir de Ajustes termina la visita: la próxima entrada sí
+        // borra el fichero exportado que quede en caché.
+        viewModel.DetachFromChannels();
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        await _exportedConfigurationFile.Received(2).DeleteAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_DeleteExportedConfigurationFile_When_SavingExportFails()
+    {
+        _exportedConfigurationFile.FilePath.Returns("/cache/amiptvplayer-configuracion.json");
+        _exportedConfigurationFile
+            .SaveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new IOException("Cache is full.")));
+        SettingsViewModel viewModel = CreateViewModel(withConfigurationTransfer: true);
+        viewModel.ShareConfigurationFileAsync = _ => Task.CompletedTask;
+
+        await viewModel.ExportConfigurationCommand.ExecuteAsync(null);
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        // Si guardar falla a mitad, el parcial con credenciales no
+        // queda protegido: la siguiente carga lo borra.
+        viewModel.ConfigurationStatusMessage.Should().Be("No se pudo exportar la configuración.");
+        await _exportedConfigurationFile.Received(1).DeleteAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

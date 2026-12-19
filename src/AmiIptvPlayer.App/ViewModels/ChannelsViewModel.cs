@@ -175,6 +175,19 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _playbackCoordinator.PlaybackChanged += OnPlaybackChanged;
     }
 
+    // Navegación a PlayerPage desde Canales/Inicio; sustituible en
+    // tests (en ellos no hay Shell y la navegación real siempre
+    // falla, así que sin esto no se puede fijar el camino con
+    // éxito). Recibe la página de origen capturada al tocar.
+    public Func<string?, CancellationToken, Task> NavigateToPlayerAsync { get; set; } =
+        static async (originPage, cancellationToken) =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Shell shell = Shell.Current
+                ?? throw new InvalidOperationException("The player needs an active Shell.");
+            await shell.GoToAsync(PlayerViewModel.PlayerRoute(originPage));
+        };
+
     public const string AllGroupsLabel = "Todos";
 
     // Elementos visibles por página al hacer scroll.
@@ -1305,7 +1318,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 entry.Duration),
             ToggleFavouriteCommand,
             ShowChannelInfoCommand,
-            PlayInlineCommand)
+            PlayInlineCommand,
+            PlayHomeInlineCommand)
         {
             IsFavourite = _favouriteUrls.Contains(streamUrl.AbsoluteUri),
         };
@@ -1967,6 +1981,167 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
     }
 
+    // Toque en una película o serie de los carruseles de Inicio
+    // (decisión de David del 2026-12-17): se reproduce directamente
+    // en el reproductor de arriba, como un canal de «Ahora TV», sin
+    // abrir la ficha ni ir a pantalla completa. Una serie reproduce
+    // el primer episodio de la primera temporada. En Cine/Series el
+    // toque sigue abriendo la ficha (ShowChannelInfoCommand /
+    // SelectedSeriesGroup) y Favoritos no cambia. El historial no
+    // se guarda en línea, igual que con un canal de «Ahora TV»: se
+    // guarda al pasar a pantalla completa con el botón de Inicio
+    // (SelectChannelAsync, best-effort). Un solo reproductor: el
+    // coordinador sustituye lo que sonara, sin doble sonido.
+    [RelayCommand]
+    private async Task PlayHomeInlineAsync(ChannelItemViewModel item, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        try
+        {
+            ChannelItemViewModel? toPlay = item.Channel.Kind switch
+            {
+                DomainContentKind.Movie => item,
+                DomainContentKind.Episode => await ResolveFirstEpisodeItemAsync(item, cancellationToken),
+                _ => null,
+            };
+            if (toPlay is null)
+            {
+                ErrorMessage = "No se encontró el primer episodio de esta serie.";
+                _notificationService.Notify(
+                    NotificationLevel.Error,
+                    $"No se encontró el primer episodio de «{SeriesGrouping.BaseTitle(item.Title)}».");
+                return;
+            }
+
+            if (!toPlay.Channel.StreamUrl.IsAbsoluteUri)
+            {
+                ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
+                _notificationService.Notify(
+                    NotificationLevel.Error,
+                    $"No se pudo reproducir «{toPlay.Title}».");
+                return;
+            }
+
+            _logService.LogInfo("Reproducción", $"Reproducir en Inicio: {toPlay.Title}.");
+            _playbackCoordinator.Play(PlaybackTarget.Inline, toPlay);
+            ErrorMessage = null;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            ErrorMessage = PlayerViewModel.PlaybackErrorMessage;
+            _notificationService.Notify(
+                NotificationLevel.Error,
+                $"No se pudo reproducir «{item.Title}».");
+            LogPlayChannelFailed(ex);
+            _logService.LogError("Reproducción", $"No se pudo reproducir en Inicio: {item.Title}.", ex);
+        }
+    }
+
+    // Primer episodio de la serie del episodio tocado en Inicio, o
+    // null si la serie no está en el catálogo o no tiene episodios
+    // visibles. La búsqueda de la serie y la ordenación van fuera
+    // del hilo de UI (el índice de series se construye al primer
+    // QuerySeries) y solo se crea el item del episodio que suena,
+    // nunca items del resto de la serie (pauta 70).
+    private async Task<ChannelItemViewModel?> ResolveFirstEpisodeItemAsync(
+        ChannelItemViewModel item,
+        CancellationToken cancellationToken)
+    {
+        if (_catalog is null)
+        {
+            return null;
+        }
+
+        PlaylistEntry? first = await Task.Run(
+            () => FindFirstEpisodeEntry(item),
+            cancellationToken);
+        return first is null ? null : CreateItem(first);
+    }
+
+    // Serie que contiene el episodio tocado (por número de entrada,
+    // único en la lista) y su primer episodio: temporada numerada
+    // menor (la 0 de especiales solo si no hay ninguna >= 1, y la
+    // «sin temporada» la última) y, dentro, episodio menor; sin
+    // número de episodio van los últimos y el desempate es el orden
+    // de la lista. No se asume el orden que traiga la librería. Los
+    // episodios sin título real se omiten y las variantes del mismo
+    // episodio cuentan una vez, como en el detalle de la serie
+    // (pautas 78-79). La consulta va acotada por grupo y título
+    // base; si así no aparece (grupo distinto al de la serie), se
+    // busca en el índice entero, que ya existe en la librería y no
+    // crea items de UI.
+    private PlaylistEntry? FindFirstEpisodeEntry(ChannelItemViewModel item)
+    {
+        PlaylistCatalog? catalog = _catalog;
+        if (catalog is null)
+        {
+            return null;
+        }
+
+        SeriesPage page = catalog.QuerySeries(new SeriesQuery
+        {
+            Group = string.IsNullOrWhiteSpace(item.Group) ? null : item.Group,
+            SearchText = SeriesGrouping.BaseTitle(item.Title),
+            Skip = 0,
+            Take = int.MaxValue,
+        });
+        SeriesItem? series = page.Items.FirstOrDefault(candidate => ContainsEpisode(candidate, item))
+            ?? AllSeries(groupName: null, searchText: null)
+                .FirstOrDefault(candidate => ContainsEpisode(candidate, item));
+        if (series is null)
+        {
+            return null;
+        }
+
+        foreach (SeriesSeasonItem season in series.Seasons
+            .OrderBy(SeasonRank)
+            .ThenBy(season => season.Number ?? int.MaxValue))
+        {
+            PlaylistEntry? first = FirstVisibleEpisode(season);
+            if (first is not null)
+            {
+                return first;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool ContainsEpisode(SeriesItem series, ChannelItemViewModel item) =>
+        series.Seasons.Any(season => season.Episodes.Any(
+            episode => episode.Number == item.Channel.Number));
+
+    // Rango de temporada para «la primera»: numeradas desde la 1,
+    // luego la 0 (especiales) y al final la «sin temporada».
+    private static int SeasonRank(SeriesSeasonItem season) => season.Number switch
+    {
+        >= 1 => 0,
+        0 => 1,
+        _ => 2,
+    };
+
+    private static PlaylistEntry? FirstVisibleEpisode(SeriesSeasonItem season)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return season.Episodes
+            .Where(episode => EntryTitle.HasRealTitle(episode.Title)
+                && seen.Add(EpisodeIdentity(season, episode)))
+            .OrderBy(episode => SeriesGrouping.EpisodeNumber(episode.Title) ?? int.MaxValue)
+            .ThenBy(episode => episode.Number)
+            .FirstOrDefault();
+    }
+
+    // Identidad de un episodio dentro de su temporada, como en
+    // SeriesDetailViewModel: su número si el título lo trae, o el
+    // título base si no, para no contar variantes dos veces.
+    private static string EpisodeIdentity(SeriesSeasonItem season, PlaylistEntry episode)
+    {
+        int? episodeNumber = SeriesGrouping.EpisodeNumber(episode.Title);
+        return episodeNumber is { } number
+            ? $"{season.Number?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"}:{number}"
+            : SeriesGrouping.BaseTitle(episode.Title);
+    }
+
     // Fallo del reproductor en línea (MediaFailed en HomePage): el
     // mismo mensaje en español que a pantalla completa y el error
     // apuntado en «Notificaciones» (pauta 73).
@@ -2345,11 +2520,35 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 return;
             }
 
-            await _playerViewModel.PlayChannelAsync(toPlay, cancellationToken);
-            await _historyStore.AddAsync(toPlay.Channel.StreamUrl, cancellationToken);
-            Shell shell = Shell.Current
-                ?? throw new InvalidOperationException("The player needs an active Shell.");
-            await shell.GoToAsync(PlayerViewModel.PlayerRoute(originPage));
+            // Si la navegación a PlayerPage falla tras ordenar
+            // reproducir, la reproducción se para (OQ-3 de la PR #5).
+            // El historial va antes de navegar pero es best-effort
+            // (OQ-1 de la PR #6, decisión de David: «que se vea el
+            // canal aunque no se guarde el historial»): si guardarlo
+            // falla se loguea sin la URL y se navega igual, sin
+            // enseñar error de reproducción por un fallo auxiliar.
+            // La cancelación no se traga: con el token cancelado la
+            // excepción sigue su camino y para la reproducción.
+            await _playerViewModel.PlayChannelAndNavigateAsync(
+                toPlay,
+                async token =>
+                {
+                    try
+                    {
+                        await _historyStore.AddAsync(toPlay.Channel.StreamUrl, token);
+                    }
+                    catch (Exception ex) when (!token.IsCancellationRequested)
+                    {
+                        LogRecordHistoryFailed(ex);
+                        _logService.LogWarning(
+                            "Historial",
+                            "No se pudo guardar el canal en el historial; se reproduce igual.",
+                            ex);
+                    }
+
+                    await NavigateToPlayerAsync(originPage, token);
+                },
+                cancellationToken);
             ErrorMessage = null;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -2632,4 +2831,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     [LoggerMessage(EventId = 10, Level = LogLevel.Warning, Message = "Failed to apply the channel filter.")]
     private partial void LogFilterFailed(Exception exception);
+
+    // Sin la URL del stream: puede llevar credenciales y este sink
+    // no redacta (el aviso con detalle va al servicio de logs, que
+    // sí redacta las URLs antes de escribir).
+    [LoggerMessage(EventId = 11, Level = LogLevel.Warning, Message = "Failed to record the channel in the history; playback continues.")]
+    private partial void LogRecordHistoryFailed(Exception exception);
 }

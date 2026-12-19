@@ -27,6 +27,8 @@ public sealed class MovieDetailViewModelTests
     private readonly IEpgMatchStore _epgMatchStore = Substitute.For<IEpgMatchStore>();
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
     private readonly IChannelVariantPicker _variantPicker = Substitute.For<IChannelVariantPicker>();
+    private readonly PlaybackCoordinator _playbackCoordinator = new();
+    private PlayerViewModel? _player;
 
     private MovieDetailViewModel CreateViewModel(string? tmdbApiKey = null)
     {
@@ -42,8 +44,8 @@ public sealed class MovieDetailViewModelTests
         _appSettingsStore.GetHideSeparatorsAsync(Arg.Any<CancellationToken>()).Returns(true);
         _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
         _appSettingsStore.GetTmdbApiKeyAsync(Arg.Any<CancellationToken>()).Returns(tmdbApiKey);
-        var playbackCoordinator = new PlaybackCoordinator();
-        var player = new PlayerViewModel(playbackCoordinator, NullLogger<PlayerViewModel>.Instance);
+        var player = new PlayerViewModel(_playbackCoordinator, NullLogger<PlayerViewModel>.Instance);
+        _player = player;
         var channels = new ChannelsViewModel(new ChannelsViewModelDependencies(
             service,
             _playlistStore,
@@ -57,7 +59,7 @@ public sealed class MovieDetailViewModelTests
             TimeProvider.System,
             _epgDiagnosticsStore,
             _variantPicker,
-            playbackCoordinator,
+            _playbackCoordinator,
             NullLogService.Instance));
         return new MovieDetailViewModel(
             channels,
@@ -151,6 +153,23 @@ public sealed class MovieDetailViewModelTests
         await viewModel.PlayMovieCommand.ExecuteAsync(null);
 
         viewModel.ErrorMessage.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_StopPlaybackAndShowError_When_PlayerNavigationFails()
+    {
+        MovieDetailViewModel viewModel = CreateViewModel();
+        await viewModel.LoadMovieAsync(MovieUri.ToString(), TestContext.Current.CancellationToken);
+
+        // La navegación a PlayerPage falla en tests (sin Shell): la
+        // reproducción se para, el coordinador queda limpio y la
+        // ficha enseña su error (OQ-3).
+        await viewModel.PlayMovieCommand.ExecuteAsync(null);
+
+        viewModel.ErrorMessage.Should().Be("No se pudo reproducir la película.");
+        _playbackCoordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+        _playbackCoordinator.IsPlaying.Should().BeFalse();
+        _player!.CurrentSource.Should().BeNull();
     }
 
     [Fact]

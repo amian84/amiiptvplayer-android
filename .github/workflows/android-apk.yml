@@ -1,16 +1,19 @@
 name: Android APK
 
 # Cada commit en main genera el APK con versión
-# X.X.X-build_{hash corto del commit} (pauta de David, 2026-12-14;
-# guión bajo entre build y hash, 2026-12-15) y lo deja como artefacto
+# X.X.X-build.{hash corto del commit} (pauta de David, 2026-12-14;
+# punto entre build y hash, 2026-12-16, porque el guión bajo rompía
+# el restore de NuGet en el publish) y lo deja como artefacto
 # de Actions. Al empujar una etiqueta vX.Y.Z (p. ej. v1.0.0) se
 # compila ese commit con la versión de la etiqueta sin la v y sin
-# -build_{hash} (1.0.0) y se crea la release de GitHub con el APK
+# -build.{hash} (1.0.0) y se crea la release de GitHub con el APK
 # adjunto y notas generadas. Esa versión es el
 # ApplicationDisplayVersion del APK, así que la app la muestra tal
 # cual en el menú, el arranque y Ajustes (AppInfo.VersionString). El
-# versionCode es el número de ejecución, siempre creciente, para
-# poder instalar encima del APK anterior.
+# versionCode es el número de ejecución (creciente entre ejecuciones
+# nuevas; relanzar una vieja repite su número), para poder instalar
+# encima del APK anterior. Si llegan commits muy seguidos, la cola
+# de concurrencia conserva un solo pendiente por rama.
 on:
   push:
     branches: [main]
@@ -43,15 +46,22 @@ jobs:
         id: version
         shell: bash
         run: |
+          # Sin ceros a la izquierda: v01.02.03 no es SemVer válido y
+          # rompería el restore de NuGet igual que el guión bajo.
+          semver='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            if [[ ! "${GITHUB_REF_NAME}" =~ ^v${semver}$ ]]; then
               echo "::error::Etiqueta no válida: ${GITHUB_REF_NAME}. Usa vX.Y.Z (p. ej. v1.0.0)."
               exit 1
             fi
             version="${GITHUB_REF_NAME#v}"
           else
             base="$(grep -oPm1 '(?<=<ApplicationDisplayVersion>)[^<]+' src/AmiIptvPlayer.App/AmiIptvPlayer.App.csproj)"
-            version="${base}-build_${GITHUB_SHA::7}"
+            if [[ ! "${base}" =~ ^${semver}$ ]]; then
+              echo "::error::ApplicationDisplayVersion no válida: '${base}'. Usa X.Y.Z en el csproj."
+              exit 1
+            fi
+            version="${base}-build.${GITHUB_SHA::7}"
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "Versión del APK: ${version} (versionCode ${{ github.run_number }})"
@@ -70,8 +80,21 @@ jobs:
       - name: Install MAUI Android workload
         run: dotnet workload install maui-android
 
+      # El .trx deja el nombre del test que falle (p. ej. un flake):
+      # sin él, el log solo dice cuántos fallaron.
       - name: Run tests
-        run: dotnet test tests/AmiIptvPlayer.UnitTests/AmiIptvPlayer.UnitTests.csproj -c Release
+        run: >-
+          dotnet test tests/AmiIptvPlayer.UnitTests/AmiIptvPlayer.UnitTests.csproj
+          -c Release -- --report-xunit-trx
+          --report-xunit-trx-filename test-results.trx
+
+      - name: Upload test results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ github.run_number }}
+          path: tests/AmiIptvPlayer.UnitTests/bin/Release/net10.0/TestResults/test-results.trx
+          if-no-files-found: ignore
 
       # Firma estable: sin esto cada runner firma con una clave debug
       # distinta y Android no deja instalar el APK encima del anterior
@@ -91,6 +114,7 @@ jobs:
               exit 1
             fi
           done
+          umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
 
       - name: Publish APK
@@ -119,8 +143,16 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          apk="$(find src/AmiIptvPlayer.App/bin/Release/net10.0-android -name '*-Signed.apk' | head -n 1)"
-          test -n "$apk"
+          # El publish deja el APK firmado con el ApplicationId del
+          # csproj en la raíz de la salida y otra copia en publish/:
+          # no es un error ni hay que elegir por orden de find. Se
+          # elige por ruta exacta el de la raíz.
+          apk="src/AmiIptvPlayer.App/bin/Release/net10.0-android/com.amian84.amiiptvplayer-Signed.apk"
+          if [[ ! -f "$apk" ]]; then
+            echo "::error::No se encontró el APK firmado esperado: ${apk}"
+            find src/AmiIptvPlayer.App/bin/Release/net10.0-android -name '*-Signed.apk' || true
+            exit 1
+          fi
           cp "$apk" "AmiIptvPlayer-${VERSION}.apk"
 
       - name: Upload APK
