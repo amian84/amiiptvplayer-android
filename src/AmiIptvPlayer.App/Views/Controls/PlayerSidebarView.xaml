@@ -51,6 +51,7 @@
     </Grid>
     <CollectionView Grid.Row="1"
                     ItemsSource="{Binding Rows}"
+                    SelectionMode="None"
                     RemainingItemsThreshold="5"
                     RemainingItemsThresholdReachedCommand="{Binding LoadMoreCommand}">
       <CollectionView.ItemTemplate>

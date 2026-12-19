@@ -563,17 +563,21 @@
   rueda ⚙ con pista de audio si hay más de una y subtítulos si
   hay alguna (con «Desactivados»), botón de pantalla completa y
   «Siguiente capítulo» abajo a la derecha en los últimos 10 s de
-  un episodio con siguiente. Posición: el coordinador guarda la
+  un episodio con siguiente, visible aunque el OSD esté oculto
+  (va fuera de la capa del OSD en `PlayerOsdView`). Posición: el coordinador guarda la
   del canal actual (`SavedPosition`, informada por sondeo de la
   vista cada 500 ms y al salir/traspasar) y el VOD retoma por
   donde iba al cambiar de reproductor o al volver a Inicio
   (`ResumePosition` del `ExoPlayerView`, solo VOD). Idiomas:
   Ajustes «Reproductor» con audio preferido (español por defecto)
   y subtítulos preferidos (desactivados por defecto), aplicados
-  al reproducir con `TrackSelectionParameters`
+  al cargar cada fuente con `TrackSelectionParameters`
   (`preferredAudioLanguage`/`preferredTextLanguage` y tipo de
   texto desactivado; la elección manual de la rueda es override
-  exacto de grupo+pista y se limpia al cargar otra fuente).
+  exacto de grupo+pista, vale solo para esa reproducción y se
+  limpia al cargar otra fuente, que coge los valores por
+  defecto; un cambio de la preferencia en Ajustes no se reaplica
+  a la fuente ya cargada, `TrackPreferencePolicy`).
   Panel lateral solo a pantalla completa: la flechita del borde
   izquierdo (visible con el OSD) abre `PlayerSidebarView`
   deslizándose hacia la derecha con transición; canal →
@@ -581,12 +585,18 @@
   variantes como en Canales), película → grupos y películas
   igual, episodio → solo temporadas y episodios de esa serie;
   ventana de objetos visibles (40 y siguientes al scroll, pauta
-  70), spinner overlay si carga, tocar reproduce sin salir y
-  cierra el panel, atrás con el panel abierto lo cierra. Botón
+  70), películas de la A a la Z como en Cine
+  (`QueryMoviesWindow`, orden por título), spinner overlay si
+  carga, tocar reproduce sin salir, guarda historial igual que
+  desde Canales (best-effort) y cierra el panel, atrás con el
+  panel abierto lo cierra. Botón
   de pantalla completa del OSD: en línea entra (sonando o en
-  pausa, como estaba; rotar a horizontal en Inicio con algo
-  seleccionado también entra, solo si Inicio se vio en vertical
-  en esa aparición, para no reabrir al volver aún en horizontal)
+  pausa, como estaba; pasar a horizontal en Inicio con algo
+  seleccionado también entra —cuenta el tamaño, así que también
+  la pantalla dividida en horizontal—, solo si Inicio está
+  visible y se vio en vertical en esa aparición, para no
+  reabrir al volver aún en horizontal;
+  `HomeFullscreenPolicy`)
   y a pantalla completa sale a la vista de origen: si venía de
   Inicio en línea sin parar (sigue en línea sonando o en pausa;
   `OnDisappearing` no hace StopAll en ese traspaso), desde otra
@@ -597,24 +607,38 @@
   volver a Inicio», defecto desactivado). Series: al terminar un
   episodio pasa solo al siguiente (siguiente de la temporada y
   si no, primero de la siguiente; ajuste defecto sí), también en
-  línea. `StopAll` (ciclo de vida) sigue conservando el canal;
-  el stop del OSD es `StopAndClearSelection`.
+  línea; con el automático desactivado se queda en pausa al
+  final. Si termina una película o el último episodio sin
+  siguiente es como darle al stop: se deselecciona
+  (`ChannelsViewModel.HandlePlaybackEndedAsync`, en línea y a
+  pantalla completa, donde además sale a la vista de origen).
+  `StopAll` (ciclo de vida) sigue conservando el canal; el stop
+  del OSD es `StopAndClearSelection`.
 - Registro de versiones: carpeta `changelog/` en la raíz del
   repo con un `changelog/<versión>.md` por versión (cambios
   respecto a la anterior, en español de usuario; cómo añadir y
-  recopilar al etiquetar, en `changelog/README.md`), embebidos
-  en la app (`EmbeddedResource` en el csproj, sin el README) y
-  sin red. Entrada «Novedades» abajo del todo del menú lateral:
-  enseña solo los cambios de la versión en ejecución (release
-  X.Y.Z, su archivo; build `1.0.0-build.{hash}`, el archivo más
-  reciente incluido, que es la próxima versión; sin archivo,
-  texto neutro). Título: en build «Novedades de la build X», en
-  release «Novedades de la versión X respecto a la versión
+  recopilar al etiquetar, en `changelog/README.md`) y un
+  marcador `changelog/published.txt` con la última versión
+  publicada, embebidos en la app (`EmbeddedResource` en el
+  csproj, sin el README) y sin red. Entrada «Novedades» abajo
+  del todo del menú lateral: enseña solo los cambios de la
+  versión en ejecución (release X.Y.Z, su archivo, toda la
+  diferencia respecto a la anterior, que es la suma de las
+  builds de por medio acumuladas en ese archivo; build
+  `1.0.0-build.{hash}`, solo novedades de sus cambios desde la
+  última publicada: el archivo más reciente solo si es mayor
+  que la de `published.txt`, sin repetir las de la release
+  anterior y con texto neutro si aún no lleva cambios nuevos).
+  Los archivos ya publicados se quedan como historial, así el
+  título nombra la anterior (la 1.1.0, la última 1.0.X). Al
+  publicar, el primer commit posterior actualiza
+  `published.txt`. Título: en build «Novedades de la build X»,
+  en release «Novedades de la versión X respecto a la versión
   anterior Y». Puntito rojo 🔴 junto a «Novedades» en el menú
-  hasta abrirla por primera vez con esa versión de novedades:
-  la última leída se guarda en local
-  (`IAppSettingsStore.Get/SaveLastReadChangelogVersionAsync`) y
-  se compara con la versión de novedades del build (no con el
+  hasta abrirla por primera vez con esa versión de novedades,
+  también en la primera instalación: la última leída se guarda
+  en local (`IAppSettingsStore.Get/SaveLastReadChangelogVersionAsync`)
+  y se compara con la versión de novedades del build (no con el
   hash, para que cada build de la misma próxima versión no lo
   reencienda; la siguiente versión sí).
 - Ajustes: sin botón «Cuenta Xtream» (eliminado); campo «Clave API de TMDB

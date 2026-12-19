@@ -82,7 +82,7 @@ public sealed class PlayerOsdTests
     {
         var osd = new PlayerOsdViewModel();
 
-        osd.SetSelection("La 1", isLive: true, isPlaying: true);
+        osd.SetSelection("La 1", isLive: true, isPlaying: true, entryNumber: 1);
         osd.UpdatePosition(TimeSpan.FromMinutes(5), TimeSpan.Zero);
 
         osd.IsLive.Should().BeTrue();
@@ -95,7 +95,7 @@ public sealed class PlayerOsdTests
     {
         var osd = new PlayerOsdViewModel();
 
-        osd.SetSelection("Peli", isLive: false, isPlaying: true);
+        osd.SetSelection("Peli", isLive: false, isPlaying: true, entryNumber: 2);
         osd.UpdatePosition(TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(90));
 
         osd.IsSeekEnabled.Should().BeTrue();
@@ -107,7 +107,7 @@ public sealed class PlayerOsdTests
     public void Should_ShowNextEpisodeButton_When_WithinLastTenSeconds()
     {
         var osd = new PlayerOsdViewModel();
-        osd.SetSelection("Serie S01E01", isLive: false, isPlaying: true);
+        osd.SetSelection("Serie S01E01", isLive: false, isPlaying: true, entryNumber: 10);
         osd.SetHasNextEpisode(true);
 
         osd.UpdatePosition(TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(115));
@@ -121,7 +121,7 @@ public sealed class PlayerOsdTests
     public void Should_OfferTrackSettings_When_MultipleAudioOrSubtitlesExist()
     {
         var osd = new PlayerOsdViewModel();
-        osd.SetSelection("Peli", isLive: false, isPlaying: true);
+        osd.SetSelection("Peli", isLive: false, isPlaying: true, entryNumber: 2);
 
         osd.SetTracks(
             [new PlayerTrackOption("0:0", "Español", true)],
@@ -152,6 +152,129 @@ public sealed class PlayerOsdTests
         TrackLanguages.NormalizeSubtitleCode("es").Should().Be("es");
         TrackLanguages.LabelForTrackLanguage("spa").Should().Be("Español");
         TrackLanguages.LabelForTrackLanguage("en-US").Should().Be("Inglés");
+    }
+
+    [Fact]
+    public void Should_NormalizeLanguageAliases_When_PreferencesUseTrackCodes()
+    {
+        // Los alias que entiende la etiqueta de pista también
+        // valen como preferencia guardada: «spa» no cae al
+        // defecto ni «eng» en subtítulos a desactivados.
+        TrackLanguages.NormalizeAudioCode("spa").Should().Be("es");
+        TrackLanguages.NormalizeAudioCode("es-ES").Should().Be("es");
+        TrackLanguages.NormalizeAudioCode("eng").Should().Be("en");
+        TrackLanguages.NormalizeSubtitleCode("spa").Should().Be("es");
+        TrackLanguages.NormalizeSubtitleCode("es-ES").Should().Be("es");
+        TrackLanguages.NormalizeSubtitleCode("eng").Should().Be("en");
+        TrackLanguages.NormalizeSubtitleCode("off").Should().Be("off");
+    }
+
+    [Fact]
+    public void Should_ResetPreviousContentData_When_SelectionIdentityChanges()
+    {
+        var osd = new PlayerOsdViewModel();
+        osd.SetSelection("Serie S01E01", isLive: false, isPlaying: true, entryNumber: 10);
+        osd.UpdatePosition(TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(115));
+        osd.SetHasNextEpisode(true);
+        osd.SetTracks(
+            [
+                new PlayerTrackOption("0:0", "Español", true),
+                new PlayerTrackOption("0:1", "Inglés", false),
+            ],
+            [
+                new PlayerTrackOption(PlayerTrackOption.SubtitlesOffId, "Desactivados", true),
+                new PlayerTrackOption("1:0", "Español", false),
+            ]);
+        osd.ToggleSettingsCommand.Execute(null);
+        osd.IsSettingsVisible.Should().BeTrue();
+
+        // Mismo título, otro episodio: la identidad manda.
+        osd.SetSelection("Serie S01E01", isLive: false, isPlaying: true, entryNumber: 11);
+
+        osd.PositionSeconds.Should().Be(0);
+        osd.DurationSeconds.Should().Be(0);
+        osd.HasNextEpisode.Should().BeFalse();
+        osd.ShowNextEpisode.Should().BeFalse();
+        osd.IsSettingsVisible.Should().BeFalse();
+        osd.AudioTracks.Should().BeEmpty();
+        osd.SubtitleTracks.Should().BeEmpty();
+        osd.SelectedAudioTrack.Should().BeNull();
+        osd.SelectedSubtitleTrack.Should().BeNull();
+        osd.HasTrackSettings.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Should_KeepContentData_When_SameSelectionPausesAndResumes()
+    {
+        var osd = new PlayerOsdViewModel();
+        osd.SetSelection("Peli", isLive: false, isPlaying: true, entryNumber: 2);
+        osd.UpdatePosition(TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(90));
+        osd.SetTracks(
+            [
+                new PlayerTrackOption("0:0", "Español", true),
+                new PlayerTrackOption("0:1", "Inglés", false),
+            ],
+            []);
+
+        osd.SetSelection("Peli", isLive: false, isPlaying: false, entryNumber: 2);
+        osd.SetSelection("Peli", isLive: false, isPlaying: true, entryNumber: 2);
+
+        osd.PositionSeconds.Should().Be(TimeSpan.FromMinutes(30).TotalSeconds);
+        osd.DurationSeconds.Should().Be(TimeSpan.FromMinutes(90).TotalSeconds);
+        osd.AudioTracks.Should().HaveCount(2);
+        osd.SelectedAudioTrack.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Should_CloseSettingsWheel_When_TracksNoLongerOfferChoice()
+    {
+        var osd = new PlayerOsdViewModel();
+        osd.SetSelection("Peli", isLive: false, isPlaying: true, entryNumber: 2);
+        osd.SetTracks(
+            [
+                new PlayerTrackOption("0:0", "Español", true),
+                new PlayerTrackOption("0:1", "Inglés", false),
+            ],
+            []);
+        osd.ToggleSettingsCommand.Execute(null);
+        osd.IsSettingsVisible.Should().BeTrue();
+
+        osd.SetTracks([new PlayerTrackOption("0:0", "Español", true)], []);
+
+        osd.HasTrackSettings.Should().BeFalse();
+        osd.IsSettingsVisible.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Should_ClampSeekAndIgnoreInvalidValues_When_SeekEnds()
+    {
+        var osd = new PlayerOsdViewModel();
+        var seeks = new List<TimeSpan>();
+        osd.SeekRequested += (_, position) => seeks.Add(position);
+        osd.SetSelection("Peli", isLive: false, isPlaying: true, entryNumber: 2);
+        osd.UpdatePosition(TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(90));
+
+        osd.BeginSeek();
+        osd.EndSeek(double.NaN);
+        osd.EndSeek(TimeSpan.FromMinutes(120).TotalSeconds);
+        osd.EndSeek(-5);
+
+        seeks.Should().Equal(TimeSpan.FromMinutes(90), TimeSpan.Zero);
+        osd.PositionSeconds.Should().Be(0);
+    }
+
+    [Fact]
+    public void Should_NotSeek_When_LiveChannelIsSelected()
+    {
+        var osd = new PlayerOsdViewModel();
+        var seeks = new List<TimeSpan>();
+        osd.SeekRequested += (_, position) => seeks.Add(position);
+        osd.SetSelection("La 1", isLive: true, isPlaying: true, entryNumber: 1);
+
+        osd.BeginSeek();
+        osd.EndSeek(60);
+
+        seeks.Should().BeEmpty();
     }
 
     [Fact]
@@ -282,5 +405,158 @@ public sealed class PlayerOsdTests
             "# Novedades de la versión 1.0.2\n\n- Uno\n- Dos\n");
 
         text.Should().Be("• Uno\n• Dos");
+    }
+
+    // Decisión de David (revisión PR #7): el botón se ve en los
+    // últimos 10 s aunque el OSD esté oculto.
+    [Fact]
+    public void Should_ShowNextEpisodeButton_When_OsdIsHiddenInLastTenSeconds()
+    {
+        var osd = new PlayerOsdViewModel();
+        osd.SetSelection("Serie S01E01", isLive: false, isPlaying: true, entryNumber: 10);
+        osd.SetHasNextEpisode(true);
+        osd.UpdatePosition(TimeSpan.FromSeconds(108), TimeSpan.FromSeconds(115));
+        osd.Show();
+        osd.ToggleVisible();
+
+        osd.IsVisible.Should().BeFalse();
+        osd.ShowNextEpisode.Should().BeTrue();
+    }
+
+    // Decisión de David (revisión PR #7): la preferencia de
+    // Ajustes no se reaplica a la fuente cargada; vale para la
+    // siguiente película o canal.
+    [Fact]
+    public void Should_NotApplySettingsChange_When_SourceIsLoaded()
+    {
+        TrackPreferencePolicy.ShouldApplySettingsChange(hasLoadedSource: true)
+            .Should().BeFalse();
+        TrackPreferencePolicy.ShouldApplySettingsChange(hasLoadedSource: false)
+            .Should().BeTrue();
+    }
+
+    // Decisión de David (revisión PR #7): también la pantalla
+    // dividida en horizontal pone pantalla completa, si Inicio
+    // está visible, se vio en vertical y hay selección.
+    [Fact]
+    public void Should_EnterFullscreen_When_SplitScreenIsLandscape()
+    {
+        HomeFullscreenPolicy.ShouldEnterFullscreen(
+                width: 1200,
+                height: 600,
+                pageVisible: true,
+                seenPortraitWhileVisible: true,
+                hasSelection: true)
+            .Should().BeTrue();
+        HomeFullscreenPolicy.ShouldEnterFullscreen(
+                width: 1200,
+                height: 600,
+                pageVisible: false,
+                seenPortraitWhileVisible: true,
+                hasSelection: true)
+            .Should().BeFalse();
+        HomeFullscreenPolicy.ShouldEnterFullscreen(
+                width: 1200,
+                height: 600,
+                pageVisible: true,
+                seenPortraitWhileVisible: false,
+                hasSelection: true)
+            .Should().BeFalse();
+        HomeFullscreenPolicy.ShouldEnterFullscreen(
+                width: 600,
+                height: 1200,
+                pageVisible: true,
+                seenPortraitWhileVisible: true,
+                hasSelection: true)
+            .Should().BeFalse();
+    }
+
+    // Decisión de David (revisión PR #7): una build posterior a
+    // una release no repite sus novedades; sin cambios nuevos,
+    // nada que enseñar ni puntito.
+    [Fact]
+    public void Should_NotRepeatReleaseNews_When_BuildFollowsPublishedVersion()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["1.1.0"] = "- Lo de la 1.1.0",
+        };
+
+        ChangelogSelector.Select("1.0.0-build.abc1234", files, publishedVersion: "1.1.0")
+            .Should().BeNull();
+        ChangelogSelector.Select("1.1.0", files, publishedVersion: "1.0.9")
+            .Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Should_SelectNextVersionNews_When_BuildCarriesNewChanges()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["1.1.0"] = "- Lo de la 1.1.0",
+            ["1.1.1"] = "- Lo nuevo desde la 1.1.0",
+        };
+
+        (string Version, string Markdown)? selected = ChangelogSelector.Select(
+            "1.0.0-build.abc1234",
+            files,
+            publishedVersion: "1.1.0");
+
+        selected.Should().NotBeNull();
+        selected!.Value.Version.Should().Be("1.1.1");
+        selected.Value.Markdown.Should().Contain("Lo nuevo");
+    }
+
+    [Fact]
+    public void Should_NotShowNews_When_NextVersionFileHasNoChangesYet()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["1.1.1"] = "# Novedades de la versión 1.1.1\n",
+        };
+
+        ChangelogSelector.Select("1.0.0-build.abc1234", files, publishedVersion: "1.1.0")
+            .Should().BeNull();
+    }
+
+    // La 1.1.0 tendrá como anterior la última 1.0.X publicada
+    // (la mayor con archivo por debajo, 1.0.10 y no 1.0.9), y la
+    // 1.1.1, la 1.1.0.
+    [Fact]
+    public void Should_NameLatestPreviousVersion_When_TitlingReleaseNews()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["1.0.9"] = "- Antes",
+            ["1.0.10"] = "- Después",
+            ["1.1.0"] = "- Ahora",
+            ["1.1.1"] = "- Luego",
+        };
+
+        ChangelogSelector.TitleFor("1.1.0", "1.1.0", files)
+            .Should().Be("Novedades de la versión 1.1.0 respecto a la versión anterior 1.0.10");
+        ChangelogSelector.TitleFor("1.1.1", "1.1.1", files)
+            .Should().Be("Novedades de la versión 1.1.1 respecto a la versión anterior 1.1.0");
+    }
+
+    // Decisión de David (revisión PR #7): puntito también en la
+    // primera instalación, sin última leída guardada.
+    [Fact]
+    public async Task Should_ShowUnreadDot_When_FirstInstall()
+    {
+        IAppSettingsStore store = Substitute.For<IAppSettingsStore>();
+        store.GetLastReadChangelogVersionAsync(Arg.Any<CancellationToken>())
+            .Returns((string?)null);
+        var viewModel = new ChangelogViewModel(
+            "1.0.2",
+            new Dictionary<string, string> { ["1.0.2"] = "# Novedades\n- Ahora" },
+            store,
+            publishedVersion: "1.0.1");
+
+        await viewModel.RefreshUnreadStateAsync(TestContext.Current.CancellationToken);
+
+        viewModel.HasUnreadNews.Should().BeTrue();
+        viewModel.Title.Should()
+            .Be("Novedades de la versión 1.0.2 respecto a la versión anterior 1.0.1");
     }
 }

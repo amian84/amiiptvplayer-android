@@ -63,6 +63,14 @@ public sealed class ConfigurationTransferServiceTests
             .Returns(true);
         _appSettingsStore.GetEpgRefreshIntervalHoursAsync(Arg.Any<CancellationToken>())
             .Returns(12);
+        _appSettingsStore.GetPreferredAudioLanguageAsync(Arg.Any<CancellationToken>())
+            .Returns("en");
+        _appSettingsStore.GetPreferredSubtitleLanguageAsync(Arg.Any<CancellationToken>())
+            .Returns("es");
+        _appSettingsStore.GetAutoPlayOnReturnHomeAsync(Arg.Any<CancellationToken>())
+            .Returns(true);
+        _appSettingsStore.GetAutoPlayNextEpisodeAsync(Arg.Any<CancellationToken>())
+            .Returns(false);
     }
 
     [Fact]
@@ -90,6 +98,10 @@ public sealed class ConfigurationTransferServiceTests
         export.Settings.TmdbApiKey.Should().Be("tmdb-key");
         export.Settings.HideAdultContent.Should().BeTrue();
         export.Settings.EpgRefreshIntervalHours.Should().Be(12);
+        export.Settings.PreferredAudioLanguage.Should().Be("en");
+        export.Settings.PreferredSubtitleLanguage.Should().Be("es");
+        export.Settings.AutoPlayOnReturnHome.Should().BeTrue();
+        export.Settings.AutoPlayNextEpisode.Should().BeFalse();
         export.Theme.Should().Be(new ExportedTheme("Custom", "#112233", true));
         export.Favourites.Should().Equal("https://example.test/fav.m3u8");
         export.History.Should().Equal("https://example.test/recent.m3u8");
@@ -419,5 +431,91 @@ public sealed class ConfigurationTransferServiceTests
             Arg.Any<CancellationToken>());
         await _themeStore.DidNotReceive()
             .SaveAsync(Arg.Any<ThemeChoice>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_ApplyPlayerDefaults_When_ImportedJsonPredatesPlayerSettings()
+    {
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
+        // Fichero de una versión anterior: sin los cuatro ajustes
+        // del reproductor en settings.
+        string json = """
+            {
+              "version": 1,
+              "exportedAtUtc": "2026-12-15T00:00:00+00:00",
+              "playlists": [],
+              "activePlaylistId": null,
+              "settings": {
+                "resetFiltersOnTabChange": true,
+                "hideSeparators": true,
+                "groupChannels": true,
+                "hideAdultContent": false,
+                "epgRefreshIntervalHours": 24,
+                "playlistRefreshIntervalHours": 5,
+                "refreshPlaylistOnStartup": false,
+                "debugLoggingEnabled": false,
+                "tmdbApiKey": null
+              },
+              "theme": null,
+              "favourites": [],
+              "history": []
+            }
+            """;
+        Result<AppConfigurationExport> parsed = ConfigurationTransferService.Parse(json);
+        parsed.IsSuccess.Should().BeTrue();
+
+        Result result = await CreateService().ImportAsync(
+            parsed.Value!,
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await _appSettingsStore.Received(1)
+            .SavePreferredAudioLanguageAsync("es", Arg.Any<CancellationToken>());
+        await _appSettingsStore.Received(1)
+            .SavePreferredSubtitleLanguageAsync("off", Arg.Any<CancellationToken>());
+        await _appSettingsStore.Received(1)
+            .SaveAutoPlayOnReturnHomeAsync(false, Arg.Any<CancellationToken>());
+        await _appSettingsStore.Received(1)
+            .SaveAutoPlayNextEpisodeAsync(true, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_NormalizeAudioLanguageToSpanish_When_ImportedValueIsInvalid()
+    {
+        _playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
+        var export = new AppConfigurationExport(
+            AppConfigurationExport.CurrentVersion,
+            DateTimeOffset.UnixEpoch,
+            [],
+            null,
+            new ExportedSettings(
+                true,
+                true,
+                true,
+                false,
+                24,
+                5,
+                false,
+                false,
+                null,
+                PreferredAudioLanguage: "xx-inventado",
+                PreferredSubtitleLanguage: "eng",
+                AutoPlayOnReturnHome: true,
+                AutoPlayNextEpisode: false),
+            null,
+            [],
+            []);
+
+        Result result = await CreateService().ImportAsync(export, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await _appSettingsStore.Received(1)
+            .SavePreferredAudioLanguageAsync("es", Arg.Any<CancellationToken>());
+        await _appSettingsStore.Received(1)
+            .SavePreferredSubtitleLanguageAsync("en", Arg.Any<CancellationToken>());
+        await _appSettingsStore.Received(1)
+            .SaveAutoPlayOnReturnHomeAsync(true, Arg.Any<CancellationToken>());
+        await _appSettingsStore.Received(1)
+            .SaveAutoPlayNextEpisodeAsync(false, Arg.Any<CancellationToken>());
     }
 }

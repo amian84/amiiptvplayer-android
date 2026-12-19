@@ -42,6 +42,12 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
     // «Siguiente capítulo» de los últimos 10 s).
     private int _nextEpisodeResolvedForEntry = -1;
 
+    // Suscrita a los eventos de los ViewModels singleton: la
+    // página es transitoria, así que se suscribe al aparecer y
+    // se desuscribe al desaparecer, o cada visita dejaría una
+    // página muerta escuchando (y actuando) para siempre.
+    private bool _subscribedToViewModels;
+
     public PlayerPage(
         PlayerViewModel viewModel,
         ChannelsViewModel channelsViewModel,
@@ -72,13 +78,52 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
         PlayerElement.PositionChanged += OnPositionChanged;
         PlayerElement.TracksChanged += OnTracksChanged;
         PlayerElement.PlaybackEnded += OnPlaybackEnded;
+        // Los eventos de los ViewModels singleton (OSD, stop,
+        // cierre del panel) se suscriben en OnAppearing y se
+        // desuscriben en OnDisappearing: esta página es
+        // transitoria y en el constructor fugaría una instancia
+        // por visita. Los del propio ExoPlayerView se quedan aquí.
+    }
+
+    private void SubscribeToViewModels()
+    {
+        if (_subscribedToViewModels)
+        {
+            return;
+        }
+
+        _subscribedToViewModels = true;
         _viewModel.Osd.SeekRequested += OnSeekRequested;
         _viewModel.Osd.FullscreenRequested += OnFullscreenRequested;
         _viewModel.Osd.NextEpisodeRequested += OnNextEpisodeRequested;
         _viewModel.Osd.AudioTrackSelected += OnAudioTrackSelected;
         _viewModel.Osd.SubtitleTrackSelected += OnSubtitleTrackSelected;
         _viewModel.StopSelectionRequested += OnStopSelectionRequested;
+        _sidebarViewModel.CloseRequested += OnSidebarCloseRequested;
     }
+
+    private void UnsubscribeFromViewModels()
+    {
+        if (!_subscribedToViewModels)
+        {
+            return;
+        }
+
+        _subscribedToViewModels = false;
+        _viewModel.Osd.SeekRequested -= OnSeekRequested;
+        _viewModel.Osd.FullscreenRequested -= OnFullscreenRequested;
+        _viewModel.Osd.NextEpisodeRequested -= OnNextEpisodeRequested;
+        _viewModel.Osd.AudioTrackSelected -= OnAudioTrackSelected;
+        _viewModel.Osd.SubtitleTrackSelected -= OnSubtitleTrackSelected;
+        _viewModel.StopSelectionRequested -= OnStopSelectionRequested;
+        _sidebarViewModel.CloseRequested -= OnSidebarCloseRequested;
+    }
+
+    // Tocar una fila del panel reprodujo algo: el panel se
+    // desliza fuera, la flechita vuelve y el OSD recupera su
+    // auto-hide.
+    private void OnSidebarCloseRequested(object? sender, EventArgs e) =>
+        _ = SafeFireAndForget.RunAsync(SetSidebarOpenAsync(false), _logger);
 
     private void OnMediaFailed(object? sender, ExoPlayerMediaFailedEventArgs e) =>
         _viewModel.ReportPlaybackFailure(e.ErrorMessage);
@@ -91,11 +136,21 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
     private void OnPositionChanged(object? sender, ExoPlayerPositionChangedEventArgs e)
     {
         _viewModel.ReportFullscreenPosition(e.Position, e.Duration);
-        if (_viewModel.CurrentChannel is { Channel.Kind: ContentKind.Episode } current
-            && _nextEpisodeResolvedForEntry != current.Channel.Number)
+        if (_viewModel.CurrentChannel is { Channel.Kind: ContentKind.Episode } current)
         {
-            _nextEpisodeResolvedForEntry = current.Channel.Number;
-            _ = SafeFireAndForget.RunAsync(ResolveNextEpisodeAsync(current), _logger);
+            if (_nextEpisodeResolvedForEntry != current.Channel.Number)
+            {
+                _nextEpisodeResolvedForEntry = current.Channel.Number;
+                _ = SafeFireAndForget.RunAsync(ResolveNextEpisodeAsync(current), _logger);
+            }
+        }
+        else
+        {
+            // Ya no suena un episodio (película, directo o nada):
+            // el «Siguiente capítulo» del anterior no se queda
+            // sobre este contenido.
+            _nextEpisodeResolvedForEntry = -1;
+            _viewModel.Osd.SetHasNextEpisode(false);
         }
     }
 
@@ -104,7 +159,8 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
         ChannelItemViewModel? next = await _channelsViewModel.ResolveNextEpisodeItemAsync(
             current,
             CancellationToken.None);
-        if (_nextEpisodeResolvedForEntry == current.Channel.Number)
+        if (_nextEpisodeResolvedForEntry == current.Channel.Number
+            && _viewModel.IsCurrentFullscreen(current))
         {
             _viewModel.Osd.SetHasNextEpisode(next is not null);
         }
@@ -114,8 +170,12 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
         _viewModel.ReportFullscreenTracks(e.AudioTracks, e.SubtitleTracks);
 
     // El VOD terminó: siguiente capítulo automático si es un
-    // episodio y el ajuste está activado; si no, en pausa al final
-    // con el OSD visible.
+    // episodio y el ajuste está activado; película terminada o
+    // último episodio sin siguiente es como darle al stop: se
+    // deselecciona y se sale a la vista de origen (decisión de
+    // David en la revisión de la PR #7); episodio con siguiente
+    // y automático desactivado se queda en pausa al final con
+    // el OSD visible.
     private void OnPlaybackEnded(object? sender, EventArgs e) =>
         _ = SafeFireAndForget.RunAsync(HandlePlaybackEndedAsync(), _logger);
 
@@ -126,13 +186,16 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
             return;
         }
 
-        bool advanced = await _channelsViewModel.TryPlayNextEpisodeAsync(
+        PlaybackEndedOutcome outcome = await _channelsViewModel.HandlePlaybackEndedAsync(
             current,
-            PlaybackTarget.Fullscreen,
-            onlyIfAutoPlayEnabled: true);
-        if (!advanced)
+            PlaybackTarget.Fullscreen);
+        if (outcome is PlaybackEndedOutcome.StoppedAndCleared)
         {
-            _viewModel.ToggleFullscreenPlayPause();
+            await StopAndExitAsync();
+        }
+        else if (outcome is PlaybackEndedOutcome.PausedAtEnd
+            && _viewModel.IsCurrentFullscreen(current))
+        {
             _viewModel.Osd.Show();
         }
     }
@@ -284,11 +347,17 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        SubscribeToViewModels();
         // Cada aparición es una salida nueva: si esta instancia
         // quedó en la pila tras salir y reaparece, el atrás no debe
         // tragarse por el _exiting de la salida anterior.
         _exiting = false;
         _transferringToInline = false;
+        // El siguiente capítulo se vuelve a resolver en esta
+        // aparición: al salir, el OSD lo limpió, y sin resetear
+        // la marca el botón no volvería para el mismo episodio.
+        _nextEpisodeResolvedForEntry = -1;
+        _viewModel.Osd.SetHasNextEpisode(false);
         PlayerElement.IsPlaybackActive = true;
         // La sección desde la que se abrió el reproductor (la página
         // debajo de esta en la pila de navegación): la salida navega a
@@ -337,6 +406,7 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
     protected override void OnDisappearing()
     {
         base.OnDisappearing();
+        UnsubscribeFromViewModels();
         FlushPosition();
         PlayerElement.IsPlaybackActive = false;
         _sidebarViewModel.Close();

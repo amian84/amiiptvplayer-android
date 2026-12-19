@@ -61,14 +61,27 @@ public static class TrackLanguages
             return "Sin idioma";
         }
 
-        string code = language.Trim().ToLowerInvariant();
-        int separator = code.IndexOfAny(['-', '_']);
+        string code = CanonicalCode(language);
+        TrackLanguageOption? known = AudioOptions.FirstOrDefault(option => option.Code == code);
+        return known?.Label ?? language.Trim();
+    }
+
+    // Código canónico de un idioma tal como puede venir guardado
+    // o en una pista: minúsculas, sin región («es-ES» → «es») y
+    // con los alias de tres letras resueltos («spa» → «es»,
+    // «eng» → «en»). Lo comparten la etiqueta de pista y la
+    // normalización de preferencias, para que un «spa» guardado
+    // no caiga al defecto como si fuera desconocido.
+    private static string CanonicalCode(string code)
+    {
+        string canonical = code.Trim().ToLowerInvariant();
+        int separator = canonical.IndexOfAny(['-', '_']);
         if (separator > 0)
         {
-            code = code[..separator];
+            canonical = canonical[..separator];
         }
 
-        code = code switch
+        return canonical switch
         {
             "spa" or "esp" => "es",
             "eng" => "en",
@@ -79,10 +92,8 @@ public static class TrackLanguages
             "deu" or "ger" => "de",
             "ita" => "it",
             "por" => "pt",
-            _ => code,
+            _ => canonical,
         };
-        TrackLanguageOption? known = AudioOptions.FirstOrDefault(option => option.Code == code);
-        return known?.Label ?? language.Trim();
     }
 
     private static string Normalize(
@@ -95,7 +106,7 @@ public static class TrackLanguages
             return defaultCode;
         }
 
-        string trimmed = code.Trim().ToLowerInvariant();
-        return options.Any(option => option.Code == trimmed) ? trimmed : defaultCode;
+        string canonical = CanonicalCode(code);
+        return options.Any(option => option.Code == canonical) ? canonical : defaultCode;
     }
 }

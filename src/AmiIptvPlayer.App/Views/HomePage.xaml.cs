@@ -18,6 +18,16 @@ public sealed partial class HomePage : ContentPage
     // bucle.
     private bool _seenPortraitWhileVisible;
 
+    // Inicio está en pantalla: un cambio de tamaño con la página
+    // oculta no pone pantalla completa ni marca el vertical.
+    private bool _pageVisible;
+
+    // Suscrita a los eventos del OSD del ViewModel singleton: la
+    // página es transitoria, así que se suscribe al aparecer y
+    // se desuscribe al desaparecer, o cada visita dejaría una
+    // página muerta escuchando (y actuando) para siempre.
+    private bool _subscribedToViewModel;
+
     public HomePage(ChannelsViewModel viewModel, ILogger<HomePage> logger)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
@@ -44,10 +54,39 @@ public sealed partial class HomePage : ContentPage
         InlinePlayer.PositionChanged += OnInlinePositionChanged;
         InlinePlayer.TracksChanged += OnInlineTracksChanged;
         InlinePlayer.PlaybackEnded += OnInlinePlaybackEnded;
+        // Los eventos del OSD (ViewModel singleton) se suscriben
+        // en OnAppearing y se desuscriben en OnDisappearing: esta
+        // página es transitoria y en el constructor fugaría una
+        // instancia por visita. Los del propio ExoPlayerView se
+        // quedan aquí.
+    }
+
+    private void SubscribeToViewModel()
+    {
+        if (_subscribedToViewModel)
+        {
+            return;
+        }
+
+        _subscribedToViewModel = true;
         _viewModel.Osd.SeekRequested += OnInlineSeekRequested;
         _viewModel.Osd.FullscreenRequested += OnInlineFullscreenRequested;
         _viewModel.Osd.AudioTrackSelected += OnInlineAudioTrackSelected;
         _viewModel.Osd.SubtitleTrackSelected += OnInlineSubtitleTrackSelected;
+    }
+
+    private void UnsubscribeFromViewModel()
+    {
+        if (!_subscribedToViewModel)
+        {
+            return;
+        }
+
+        _subscribedToViewModel = false;
+        _viewModel.Osd.SeekRequested -= OnInlineSeekRequested;
+        _viewModel.Osd.FullscreenRequested -= OnInlineFullscreenRequested;
+        _viewModel.Osd.AudioTrackSelected -= OnInlineAudioTrackSelected;
+        _viewModel.Osd.SubtitleTrackSelected -= OnInlineSubtitleTrackSelected;
     }
 
     private void OnInlineVideoTapped(object? sender, TappedEventArgs e) =>
@@ -100,6 +139,8 @@ public sealed partial class HomePage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        SubscribeToViewModel();
+        _pageVisible = true;
         _seenPortraitWhileVisible = false;
         _viewModel.SetHomeVisible(true);
         InlinePlayer.IsPlaybackActive = true;
@@ -125,6 +166,8 @@ public sealed partial class HomePage : ContentPage
     protected override void OnDisappearing()
     {
         base.OnDisappearing();
+        _pageVisible = false;
+        UnsubscribeFromViewModel();
         _viewModel.SetHomeVisible(false);
         (TimeSpan position, TimeSpan duration) = InlinePlayer.GetPosition();
         if (duration > TimeSpan.Zero)
@@ -152,7 +195,7 @@ public sealed partial class HomePage : ContentPage
     {
         base.OnSizeAllocated(width, height);
         bool landscape = width > height;
-        if (!landscape)
+        if (!landscape && _pageVisible)
         {
             _seenPortraitWhileVisible = true;
         }
@@ -162,13 +205,20 @@ public sealed partial class HomePage : ContentPage
             return;
         }
 
-        bool rotatedToLandscape = landscape && _seenPortraitWhileVisible;
+        bool enterFullscreen = HomeFullscreenPolicy.ShouldEnterFullscreen(
+            width,
+            height,
+            _pageVisible,
+            _seenPortraitWhileVisible,
+            _viewModel.HasInlineChannel);
         _landscape = landscape;
-        if (rotatedToLandscape && _viewModel.HasInlineChannel)
+        if (enterFullscreen)
         {
-            // Rotar a horizontal en Inicio con algo
-            // seleccionado/reproduciendo pone pantalla completa
-            // por defecto (pauta 51).
+            // Pasar a horizontal en Inicio con algo seleccionado
+            // pone pantalla completa por defecto (pauta 51):
+            // cuenta el tamaño, así que también la pantalla
+            // dividida en horizontal (decisión de David en la
+            // revisión de la PR #7).
             _ = SafeFireAndForget.RunAsync(
                 _viewModel.EnterInlineFullscreenCommand.ExecuteAsync(null),
                 _logger);

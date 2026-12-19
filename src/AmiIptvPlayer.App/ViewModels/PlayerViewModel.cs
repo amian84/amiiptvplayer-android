@@ -141,14 +141,29 @@ public sealed partial class PlayerViewModel : ObservableObject
     }
 
     // Posición del reproductor nativo: OSD y posición guardada
-    // para retomar al salir a Inicio o volver.
+    // para retomar al salir a Inicio o volver. Solo se guarda la
+    // de un VOD con posición o duración: la de un directo o un 0
+    // sin duración (antes de abrir el stream) pisaba la posición
+    // válida que había que retomar.
     public void ReportFullscreenPosition(TimeSpan position, TimeSpan duration)
     {
         Osd.UpdatePosition(position, duration);
-        if (CurrentChannel is { } channel)
+        if (CurrentChannel is { Channel.Kind: not ContentKind.Live } channel
+            && (position > TimeSpan.Zero || duration > TimeSpan.Zero))
         {
             _playbackCoordinator.ReportPosition(channel, position);
         }
+    }
+
+    // Lo que suena sigue siendo ese canal a pantalla completa:
+    // para no actuar sobre un contenido nuevo cuando una
+    // resolución asíncrona (siguiente capítulo) llega tarde.
+    public bool IsCurrentFullscreen(ChannelItemViewModel channel)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        return _playbackCoordinator.ActiveTarget == PlaybackTarget.Fullscreen
+            && _playbackCoordinator.CurrentChannel?.Channel.Number
+                == channel.Channel.Number;
     }
 
     public void ReportFullscreenTracks(
@@ -436,10 +451,30 @@ public sealed partial class PlayerViewModel : ObservableObject
     // reanudar, así que la parada no rompe la reanudación. Se prefiere
     // a la pausa al salir de la página porque la pausa conserva la
     // fuente en el ViewModel y un cambio posterior de fuente podía
-    // reactivar el reproductor de una página ya sacada de la pila.
+    // reactivar el reproductor de una página ya sacada de la pila. Si
+    // el relevo ya lo tiene Inicio en línea, no se para lo de allí:
+    // solo se limpia lo de pantalla completa.
     public void StopFullscreen()
     {
-        _playbackCoordinator.StopAll();
+        if (_playbackCoordinator.ActiveTarget
+            is PlaybackTarget.Fullscreen or PlaybackTarget.None)
+        {
+            _playbackCoordinator.StopAll();
+        }
+        else
+        {
+            // Otro reproductor tiene el relevo (Inicio en línea):
+            // parar aquí no debe parar lo que suena allí. Solo se
+            // limpia lo de pantalla completa.
+            CurrentChannel = null;
+            NowPlaying = null;
+            OnPropertyChanged(nameof(FullscreenResumePosition));
+            CurrentSource = null;
+            FullscreenIsPlaying = false;
+            IsBusy = false;
+            Osd.SetSelection(null, isLive: true, isPlaying: false, entryNumber: null);
+        }
+
         ClearError();
     }
 
@@ -519,12 +554,16 @@ public sealed partial class PlayerViewModel : ObservableObject
         ChannelItemViewModel? channel = _playbackCoordinator.CurrentChannel;
         if (channel is null)
         {
-            // Stop del OSD: ningún canal seleccionado.
+            // Stop del OSD: ningún canal seleccionado. La posición
+            // a retomar se notifica antes de vaciar la fuente: el
+            // binding carga la fuente sincrónicamente y su
+            // manejador lee la posición ya notificada.
             CurrentChannel = null;
-            CurrentSource = null;
             NowPlaying = null;
+            OnPropertyChanged(nameof(FullscreenResumePosition));
+            CurrentSource = null;
             IsBusy = false;
-            Osd.SetSelection(null, isLive: true, isPlaying: false);
+            Osd.SetSelection(null, isLive: true, isPlaying: false, entryNumber: null);
             return;
         }
 
@@ -534,26 +573,36 @@ public sealed partial class PlayerViewModel : ObservableObject
             // de vida con el canal conservado): la fuente se vacía
             // para que nada suene aquí, y el canal queda para
             // reanudarlo.
+            OnPropertyChanged(nameof(FullscreenResumePosition));
             CurrentSource = null;
             IsBusy = false;
-            Osd.SetSelection(null, isLive: true, isPlaying: false);
+            Osd.SetSelection(null, isLive: true, isPlaying: false, entryNumber: null);
             return;
         }
 
         if (CurrentChannel != channel || CurrentSource is null)
         {
             CurrentChannel = channel;
+            // Antes de asignar la fuente, no después: al asignarla
+            // el binding la carga sincrónicamente y lee la
+            // posición a retomar, que debe ser ya la de este canal
+            // y no la del anterior.
+            OnPropertyChanged(nameof(FullscreenResumePosition));
             CurrentSource = channel.Channel.StreamUrl.AbsoluteUri;
             NowPlaying = channel.Title;
             ClearError();
             IsBusy = _playbackCoordinator.IsPlaying;
         }
+        else
+        {
+            OnPropertyChanged(nameof(FullscreenResumePosition));
+        }
 
-        OnPropertyChanged(nameof(FullscreenResumePosition));
         Osd.SetSelection(
             channel.Title,
             channel.Channel.Kind is ContentKind.Live,
-            FullscreenIsPlaying);
+            FullscreenIsPlaying,
+            channel.Channel.Number);
     }
 
     partial void OnErrorMessageChanged(string? value) => HasError = !string.IsNullOrWhiteSpace(value);

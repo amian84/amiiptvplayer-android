@@ -2270,13 +2270,20 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     // Posición del reproductor en línea (sondeo de la vista): OSD,
     // posición guardada para retomar y resolución del siguiente
-    // episodio cuando se acerca el final.
+    // episodio cuando se acerca el final. Solo se guarda la de un
+    // VOD con posición o duración: la de un directo o un 0 sin
+    // duración pisaba la posición válida que había que retomar.
     public void ReportInlinePosition(TimeSpan position, TimeSpan duration)
     {
         Osd.UpdatePosition(position, duration);
         if (InlineChannel is { } channel)
         {
-            _playbackCoordinator.ReportPosition(channel, position);
+            if (channel.Channel.Kind is not DomainContentKind.Live
+                && (position > TimeSpan.Zero || duration > TimeSpan.Zero))
+            {
+                _playbackCoordinator.ReportPosition(channel, position);
+            }
+
             if (channel.Channel.Kind is DomainContentKind.Episode
                 && _nextInlineEpisodeForEntry != channel.Channel.Number)
             {
@@ -2288,14 +2295,23 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
     }
 
+    // Lo que suena sigue siendo ese episodio en ese reproductor:
+    // tras los await de resolver el siguiente capítulo, si el
+    // usuario ya pulsó el botón, hizo STOP o eligió otra cosa,
+    // no se reproduce nada encima ni se pausa lo nuevo.
+    private bool IsStillCurrent(PlaybackTarget target, int entryNumber) =>
+        _playbackCoordinator.ActiveTarget == target
+        && _playbackCoordinator.CurrentChannel?.Channel.Number == entryNumber;
+
     public void ReportInlineTracks(
         IReadOnlyList<PlayerTrackOption> audioTracks,
         IReadOnlyList<PlayerTrackOption> subtitleTracks) =>
         Osd.SetTracks(audioTracks, subtitleTracks);
 
-    // El VOD en línea terminó (pauta 51): si es un episodio y el
-    // ajuste de siguiente capítulo está activado, pasa solo al
-    // siguiente; si no, se queda en pausa al final.
+    // El VOD en línea terminó (pauta 51): siguiente capítulo
+    // automático si toca; si es una película o el último episodio
+    // sin siguiente, como darle al stop: se deselecciona
+    // (decisión de David en la revisión de la PR #7).
     public async Task HandleInlinePlaybackEndedAsync(CancellationToken cancellationToken = default)
     {
         ChannelItemViewModel? current = InlineChannel;
@@ -2304,20 +2320,73 @@ public sealed partial class ChannelsViewModel : ObservableObject
             return;
         }
 
-        if (current.Channel.Kind is DomainContentKind.Episode
-            && await _appSettingsStore.GetAutoPlayNextEpisodeAsync(cancellationToken))
+        PlaybackEndedOutcome outcome = await HandlePlaybackEndedAsync(
+            current,
+            PlaybackTarget.Inline,
+            cancellationToken);
+        if (outcome is PlaybackEndedOutcome.PausedAtEnd)
         {
-            ChannelItemViewModel? next = await ResolveNextEpisodeItemAsync(current, cancellationToken);
-            if (next is not null)
-            {
-                _logService.LogInfo("Reproducción", $"Siguiente capítulo en Inicio: {next.Title}.");
-                _playbackCoordinator.Play(PlaybackTarget.Inline, next);
-                return;
-            }
+            Osd.Show();
+        }
+    }
+
+    // Fin de un VOD en el reproductor indicado: episodio con
+    // siguiente y automático activado pasa solo al siguiente;
+    // episodio con siguiente y automático desactivado se queda en
+    // pausa al final (el botón «Siguiente capítulo» sigue ahí);
+    // película terminada o último episodio sin siguiente es como
+    // darle al stop: se deselecciona. Si mientras se resolvía el
+    // siguiente el usuario ya puso otra cosa (botón, STOP, otra
+    // elección), no se toca su elección.
+    public async Task<PlaybackEndedOutcome> HandlePlaybackEndedAsync(
+        ChannelItemViewModel current,
+        PlaybackTarget target,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        if (!IsStillCurrent(target, current.Channel.Number))
+        {
+            return PlaybackEndedOutcome.Ignored;
         }
 
-        _playbackCoordinator.PauseOnTarget(PlaybackTarget.Inline);
-        Osd.Show();
+        if (current.Channel.Kind is DomainContentKind.Episode)
+        {
+            ChannelItemViewModel? next = await ResolveNextEpisodeItemAsync(
+                current,
+                cancellationToken);
+            if (!IsStillCurrent(target, current.Channel.Number))
+            {
+                return PlaybackEndedOutcome.Ignored;
+            }
+
+            if (next is not null
+                && await _appSettingsStore.GetAutoPlayNextEpisodeAsync(cancellationToken))
+            {
+                if (!IsStillCurrent(target, current.Channel.Number))
+                {
+                    return PlaybackEndedOutcome.Ignored;
+                }
+
+                _logService.LogInfo("Reproducción", $"Siguiente capítulo ({target}): {next.Title}.");
+                _playbackCoordinator.Play(target, next);
+                return PlaybackEndedOutcome.AdvancedToNextEpisode;
+            }
+
+            if (next is not null)
+            {
+                _playbackCoordinator.PauseOnTarget(target);
+                return PlaybackEndedOutcome.PausedAtEnd;
+            }
+        }
+        else if (current.Channel.Kind is DomainContentKind.Live)
+        {
+            _playbackCoordinator.PauseOnTarget(target);
+            return PlaybackEndedOutcome.PausedAtEnd;
+        }
+
+        _logService.LogInfo("Reproducción", $"Fin de {current.Title}: se deselecciona, como el stop.");
+        _playbackCoordinator.StopAndClearSelection();
+        return PlaybackEndedOutcome.StoppedAndCleared;
     }
 
     // Botón «Siguiente capítulo» del OSD en línea: salta ya al
@@ -2333,7 +2402,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
         ChannelItemViewModel? next = _nextInlineEpisodeForEntry == current.Channel.Number
             ? _nextInlineEpisode
             : await ResolveNextEpisodeItemAsync(current, cancellationToken);
-        if (next is not null)
+        if (next is not null
+            && IsStillCurrent(PlaybackTarget.Inline, current.Channel.Number))
         {
             _logService.LogInfo("Reproducción", $"Siguiente capítulo en Inicio: {next.Title}.");
             _playbackCoordinator.Play(PlaybackTarget.Inline, next);
@@ -2363,8 +2433,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
         }
 
         ChannelItemViewModel? next = await ResolveNextEpisodeItemAsync(current, cancellationToken);
-        if (next is null)
+        if (next is null
+            || !IsStillCurrent(target, current.Channel.Number))
         {
+            // Sin siguiente, o mientras se resolvía el usuario ya
+            // puso otra cosa (botón pulsado, STOP, otra elección):
+            // no se reproduce nada encima.
             return false;
         }
 
@@ -2376,7 +2450,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private async Task ResolveNextInlineEpisodeAsync(ChannelItemViewModel current)
     {
         ChannelItemViewModel? next = await ResolveNextEpisodeItemAsync(current, CancellationToken.None);
-        if (_nextInlineEpisodeForEntry == current.Channel.Number)
+        if (_nextInlineEpisodeForEntry == current.Channel.Number
+            && IsStillCurrent(PlaybackTarget.Inline, current.Channel.Number))
         {
             _nextInlineEpisode = next;
             Osd.SetHasNextEpisode(next is not null);
@@ -2455,8 +2530,32 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     // Tocar una fila de la barra lateral (pauta 51): reproduce a
     // pantalla completa sin salir, con selector de variantes si
-    // es un canal agrupado como en Canales. Devuelve si empezó a
-    // sonar (si el usuario cancela el selector, no).
+    // es un canal agrupado como en Canales, y guarda historial
+    // como en Canales. Devuelve si empezó a sonar (si el usuario
+    // cancela el selector, no).
+    // Historial best-effort (decisión de David: que se vea el
+    // canal aunque no se guarde el historial): si guardarlo
+    // falla se loguea sin la URL y se reproduce igual, sin
+    // enseñar error por un fallo auxiliar. La cancelación no se
+    // traga.
+    private async Task RecordHistoryBestEffortAsync(
+        ChannelItemViewModel item,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _historyStore.AddAsync(item.Channel.StreamUrl, cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogRecordHistoryFailed(ex);
+            _logService.LogWarning(
+                "Historial",
+                "No se pudo guardar en el historial; se reproduce igual.",
+                ex);
+        }
+    }
+
     public async Task<bool> PlayFromPlayerSidebarAsync(
         ChannelItemViewModel item,
         CancellationToken cancellationToken)
@@ -2470,6 +2569,10 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 return false;
             }
 
+            // Cambiar desde el panel guarda historial igual que
+            // desde Canales (decisión de David en la revisión de
+            // la PR #7), best-effort: si falla, se reproduce igual.
+            await RecordHistoryBestEffortAsync(toPlay, cancellationToken);
             _logService.LogInfo("Reproducción", $"Cambiar desde la barra lateral: {toPlay.Title}.");
             _playbackCoordinator.Play(PlaybackTarget.Fullscreen, toPlay);
             ErrorMessage = null;
@@ -2556,10 +2659,16 @@ public sealed partial class ChannelsViewModel : ObservableObject
         ChannelItemViewModel? channel = _playbackCoordinator.CurrentChannel;
         if (channel is null || _playbackCoordinator.ActiveTarget == PlaybackTarget.Fullscreen)
         {
-            InlineSource = null;
+            // La posición a retomar se notifica antes de vaciar la
+            // fuente: el binding la carga sincrónicamente y su
+            // manejador lee la posición ya notificada.
             InlineChannel = null;
             InlineNowPlaying = null;
-            Osd.SetSelection(null, isLive: true, isPlaying: false);
+            _nextInlineEpisode = null;
+            _nextInlineEpisodeForEntry = -1;
+            OnPropertyChanged(nameof(InlineResumePosition));
+            InlineSource = null;
+            Osd.SetSelection(null, isLive: true, isPlaying: false, entryNumber: null);
             return;
         }
 
@@ -2569,28 +2678,40 @@ public sealed partial class ChannelsViewModel : ObservableObject
             // lo enseñará en pausa al entrar (ResumeInline); hasta
             // entonces no se carga la fuente en una vista que no se
             // ve.
-            InlineSource = null;
             InlineChannel = null;
             InlineNowPlaying = null;
-            Osd.SetSelection(null, isLive: true, isPlaying: false);
+            _nextInlineEpisode = null;
+            _nextInlineEpisodeForEntry = -1;
+            OnPropertyChanged(nameof(InlineResumePosition));
+            InlineSource = null;
+            Osd.SetSelection(null, isLive: true, isPlaying: false, entryNumber: null);
             return;
         }
 
         if (InlineChannel != channel || InlineSource is null)
         {
             InlineChannel = channel;
+            // Antes de asignar la fuente, no después: al asignarla
+            // el binding la carga sincrónicamente y lee la
+            // posición a retomar, que debe ser ya la de este canal
+            // y no la del anterior.
+            OnPropertyChanged(nameof(InlineResumePosition));
             InlineSource = channel.Channel.StreamUrl.AbsoluteUri;
             InlineNowPlaying = channel.Title;
             _nextInlineEpisode = null;
             _nextInlineEpisodeForEntry = -1;
             Osd.SetHasNextEpisode(false);
         }
+        else
+        {
+            OnPropertyChanged(nameof(InlineResumePosition));
+        }
 
-        OnPropertyChanged(nameof(InlineResumePosition));
         Osd.SetSelection(
             channel.Title,
             channel.Channel.Kind is DomainContentKind.Live,
-            InlineIsPlaying);
+            InlineIsPlaying,
+            channel.Channel.Number);
         ErrorMessage = null;
     }
 

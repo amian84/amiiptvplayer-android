@@ -111,7 +111,8 @@ public static class MauiProgram
         builder.Services.AddSingleton(sp => new ChangelogViewModel(
             AppInfo.VersionString,
             EmbeddedChangelog.Read(),
-            sp.GetRequiredService<IAppSettingsStore>()));
+            sp.GetRequiredService<IAppSettingsStore>(),
+            EmbeddedChangelog.ReadPublishedVersion()));
         builder.Services.AddTransient<ChangelogPage>();
 
         MauiApp app = builder.Build();

@@ -44,6 +44,10 @@
     <EmbeddedResource Include="..\..\changelog\*.md"
                       Exclude="..\..\changelog\README.md"
                       LogicalName="changelog/%(Filename)%(Extension)" />
+    <!-- Última versión publicada: una build solo enseña
+         novedades de un archivo mayor que esa. -->
+    <EmbeddedResource Include="..\..\changelog\published.txt"
+                      LogicalName="changelog/published.txt" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\AmiIptvPlayer.Application\AmiIptvPlayer.Application.csproj" />

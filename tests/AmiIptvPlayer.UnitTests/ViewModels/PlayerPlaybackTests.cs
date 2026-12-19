@@ -1,3 +1,4 @@
+using System.Windows.Input;
 using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.App.ViewModels;
@@ -31,18 +32,21 @@ public sealed class PlayerPlaybackTests
 
     private static readonly SavedPlaylist Saved = new("id", "Test", PlaylistUri, "Agent", 30, null);
 
-    private static (ChannelsViewModel ViewModel, PlayerViewModel Player, PlaybackCoordinator Coordinator) CreatePlayback()
+    private static (ChannelsViewModel ViewModel, PlayerViewModel Player, PlaybackCoordinator Coordinator) CreatePlayback(
+        PlaylistCatalog? catalog = null,
+        IAppSettingsStore? settingsStore = null,
+        IHistoryStore? history = null)
     {
         IPlaylistStore playlistStore = Substitute.For<IPlaylistStore>();
         IFavouriteStore favouriteStore = Substitute.For<IFavouriteStore>();
-        IHistoryStore historyStore = Substitute.For<IHistoryStore>();
-        IAppSettingsStore appSettingsStore = Substitute.For<IAppSettingsStore>();
+        IHistoryStore historyStore = history ?? Substitute.For<IHistoryStore>();
+        IAppSettingsStore appSettingsStore = settingsStore ?? Substitute.For<IAppSettingsStore>();
         IEpgService epgService = Substitute.For<IEpgService>();
         IEpgMatchStore epgMatchStore = Substitute.For<IEpgMatchStore>();
         IEpgDiagnosticsStore epgDiagnosticsStore = Substitute.For<IEpgDiagnosticsStore>();
         IChannelVariantPicker variantPicker = Substitute.For<IChannelVariantPicker>();
         IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
-        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(SampleCatalog());
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>()).Returns(catalog ?? SampleCatalog());
         var service = new PlaylistService(loader, PlaylistOptions.Default, NullLogger<PlaylistService>.Instance);
         playlistStore.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(Saved);
         playlistStore.GetAllAsync(Arg.Any<CancellationToken>()).Returns([Saved]);
@@ -753,5 +757,274 @@ public sealed class PlayerPlaybackTests
         coordinator.IsPlaying.Should().BeTrue();
         player.FullscreenIsPlaying.Should().BeTrue();
         player.CurrentChannel.Should().Be(channel);
+    }
+
+    private static ChannelItemViewModel Item(
+        int number,
+        string title,
+        DomainContentKind kind) =>
+        new(
+            new Channel(
+                number,
+                title,
+                new Uri($"https://example.test/{number}.m3u8"),
+                null,
+                "Series",
+                kind,
+                null,
+                null),
+            Substitute.For<ICommand>());
+
+    // Revisión PR #7: si mientras se resuelve el siguiente
+    // capítulo el usuario ya puso otra cosa, no se reproduce el
+    // siguiente encima de su elección.
+    [Fact]
+    public async Task Should_NotPlayNextEpisode_When_SelectionChangedWhileResolving()
+    {
+        PlaylistCatalog catalog = TestCatalog.Catalog(
+            TestCatalog.Entry(10, "Serie S01E01", new Uri("https://example.test/e1.m3u8"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
+            TestCatalog.Entry(11, "Serie S01E02", new Uri("https://example.test/e2.m3u8"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null));
+        IAppSettingsStore settingsStore = Substitute.For<IAppSettingsStore>();
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            CreatePlayback(catalog, settingsStore);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel episode = Item(10, "Serie S01E01", DomainContentKind.Episode);
+        ChannelItemViewModel other = Item(99, "Otro canal", DomainContentKind.Live);
+        coordinator.Play(PlaybackTarget.Fullscreen, episode);
+        // La lectura del ajuste queda en vuelo hasta que el test
+        // la suelta, como un await lento de verdad.
+        var gate = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        settingsStore.GetAutoPlayNextEpisodeAsync(Arg.Any<CancellationToken>())
+            .Returns(gate.Task);
+
+        Task<bool> pending = viewModel.TryPlayNextEpisodeAsync(
+            episode,
+            PlaybackTarget.Fullscreen,
+            onlyIfAutoPlayEnabled: true,
+            TestContext.Current.CancellationToken);
+        coordinator.Play(PlaybackTarget.Fullscreen, other);
+        gate.SetResult(true);
+        bool advanced = await pending;
+
+        advanced.Should().BeFalse();
+        coordinator.CurrentChannel.Should().Be(other);
+        coordinator.IsPlaying.Should().BeTrue();
+        player.CurrentChannel.Should().Be(other);
+    }
+
+    // Revisión PR #7: parar pantalla completa cuando Inicio ya
+    // tiene el relevo no para lo que suena en línea.
+    [Fact]
+    public async Task Should_KeepInlinePlaying_When_StopFullscreenAfterInlineTakeover()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel fullscreen = viewModel.VisibleChannels[0];
+        ChannelItemViewModel inline = viewModel.VisibleChannels[1];
+        await player.PlayChannelAsync(fullscreen, TestContext.Current.CancellationToken);
+        viewModel.PlayInlineCommand.Execute(inline);
+
+        player.StopFullscreen();
+
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+        coordinator.IsPlaying.Should().BeTrue();
+        coordinator.CurrentChannel.Should().Be(inline);
+        viewModel.InlineSource.Should().Be(SportUri.AbsoluteUri);
+        player.CurrentChannel.Should().BeNull();
+        player.CurrentSource.Should().BeNull();
+        player.NowPlaying.Should().BeNull();
+    }
+
+    // Revisión PR #7: ni la posición de un directo ni un 0 sin
+    // duración pisan la posición a retomar de un VOD.
+    [Fact]
+    public async Task Should_KeepResumePosition_When_ReportingLiveOrZeroPosition()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel movie = Item(50, "Peli", DomainContentKind.Movie);
+        coordinator.Play(PlaybackTarget.Fullscreen, movie);
+        coordinator.ReportPosition(movie, TimeSpan.FromMinutes(12));
+
+        player.ReportFullscreenPosition(TimeSpan.Zero, TimeSpan.Zero);
+        coordinator.SavedPosition.Should().Be(TimeSpan.FromMinutes(12));
+
+        player.ReportFullscreenPosition(
+            TimeSpan.FromMinutes(13),
+            TimeSpan.FromMinutes(90));
+        coordinator.SavedPosition.Should().Be(TimeSpan.FromMinutes(13));
+
+        coordinator.Play(PlaybackTarget.Inline, movie);
+        viewModel.ReportInlinePosition(TimeSpan.Zero, TimeSpan.Zero);
+        coordinator.SavedPosition.Should().Be(TimeSpan.FromMinutes(13));
+
+        ChannelItemViewModel live = Item(51, "La 1", DomainContentKind.Live);
+        coordinator.Play(PlaybackTarget.Fullscreen, live);
+        player.ReportFullscreenPosition(TimeSpan.FromMinutes(5), TimeSpan.Zero);
+        coordinator.SavedPosition.Should().BeNull();
+    }
+
+    // Revisión PR #7: la posición a retomar se notifica antes de
+    // asignar la fuente, porque el binding la carga
+    // sincrónicamente y lee la posición ya notificada.
+    [Fact]
+    public async Task Should_NotifyResumePositionBeforeSource_When_PlayingFullscreen()
+    {
+        (_, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        var order = new List<string>();
+        player.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(PlayerViewModel.FullscreenResumePosition)
+                or nameof(PlayerViewModel.CurrentSource))
+            {
+                order.Add(e.PropertyName);
+            }
+        };
+
+        coordinator.Play(
+            PlaybackTarget.Fullscreen,
+            Item(50, "Peli", DomainContentKind.Movie));
+
+        order.Should().Equal(
+            nameof(PlayerViewModel.FullscreenResumePosition),
+            nameof(PlayerViewModel.CurrentSource));
+    }
+
+    // Decisión de David (revisión PR #7): cambiar desde el panel
+    // lateral guarda historial igual que desde Canales.
+    [Fact]
+    public async Task Should_RecordHistory_When_PlayingFromPlayerSidebar()
+    {
+        IHistoryStore historyStore = Substitute.For<IHistoryStore>();
+        (ChannelsViewModel viewModel, _, PlaybackCoordinator coordinator) =
+            CreatePlayback(history: historyStore);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[1];
+
+        bool played = await viewModel.PlayFromPlayerSidebarAsync(
+            channel,
+            TestContext.Current.CancellationToken);
+
+        played.Should().BeTrue();
+        coordinator.CurrentChannel.Should().Be(channel);
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Fullscreen);
+        await historyStore.Received(1).AddAsync(
+            SportUri,
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Should_PlayFromSidebar_When_RecordingHistoryFails()
+    {
+        IHistoryStore historyStore = Substitute.For<IHistoryStore>();
+        historyStore.AddAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("Sin disco.")));
+        (ChannelsViewModel viewModel, _, PlaybackCoordinator coordinator) =
+            CreatePlayback(history: historyStore);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+
+        bool played = await viewModel.PlayFromPlayerSidebarAsync(
+            channel,
+            TestContext.Current.CancellationToken);
+
+        played.Should().BeTrue();
+        coordinator.CurrentChannel.Should().Be(channel);
+        coordinator.IsPlaying.Should().BeTrue();
+    }
+
+    // Decisión de David (revisión PR #7): si termina la película
+    // es como darle al stop, se deselecciona.
+    [Fact]
+    public async Task Should_ClearSelection_When_MovieEndsInline()
+    {
+        (ChannelsViewModel viewModel, _, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel movie = Item(50, "Peli", DomainContentKind.Movie);
+        coordinator.Play(PlaybackTarget.Inline, movie);
+        coordinator.ReportPosition(movie, TimeSpan.FromMinutes(90));
+
+        await viewModel.HandleInlinePlaybackEndedAsync(TestContext.Current.CancellationToken);
+
+        coordinator.CurrentChannel.Should().BeNull();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.None);
+        coordinator.IsPlaying.Should().BeFalse();
+        coordinator.SavedPosition.Should().BeNull();
+        viewModel.InlineChannel.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_ClearSelection_When_LastEpisodeEndsFullscreen()
+    {
+        PlaylistCatalog catalog = TestCatalog.Catalog(
+            TestCatalog.Entry(10, "Serie S01E01", new Uri("https://example.test/e1.m3u8"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null));
+        IAppSettingsStore settingsStore = Substitute.For<IAppSettingsStore>();
+        settingsStore.GetAutoPlayNextEpisodeAsync(Arg.Any<CancellationToken>()).Returns(true);
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            CreatePlayback(catalog, settingsStore);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel episode = Item(10, "Serie S01E01", DomainContentKind.Episode);
+        coordinator.Play(PlaybackTarget.Fullscreen, episode);
+
+        PlaybackEndedOutcome outcome = await viewModel.HandlePlaybackEndedAsync(
+            episode,
+            PlaybackTarget.Fullscreen,
+            TestContext.Current.CancellationToken);
+
+        outcome.Should().Be(PlaybackEndedOutcome.StoppedAndCleared);
+        coordinator.CurrentChannel.Should().BeNull();
+        player.CurrentChannel.Should().BeNull();
+        player.CurrentSource.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_PauseAtEnd_When_EpisodeHasNextAndAutoPlayIsOff()
+    {
+        PlaylistCatalog catalog = TestCatalog.Catalog(
+            TestCatalog.Entry(10, "Serie S01E01", new Uri("https://example.test/e1.m3u8"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
+            TestCatalog.Entry(11, "Serie S01E02", new Uri("https://example.test/e2.m3u8"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null));
+        IAppSettingsStore settingsStore = Substitute.For<IAppSettingsStore>();
+        settingsStore.GetAutoPlayNextEpisodeAsync(Arg.Any<CancellationToken>()).Returns(false);
+        (ChannelsViewModel viewModel, _, PlaybackCoordinator coordinator) =
+            CreatePlayback(catalog, settingsStore);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel episode = Item(10, "Serie S01E01", DomainContentKind.Episode);
+        coordinator.Play(PlaybackTarget.Inline, episode);
+
+        PlaybackEndedOutcome outcome = await viewModel.HandlePlaybackEndedAsync(
+            episode,
+            PlaybackTarget.Inline,
+            TestContext.Current.CancellationToken);
+
+        outcome.Should().Be(PlaybackEndedOutcome.PausedAtEnd);
+        coordinator.CurrentChannel.Should().Be(episode);
+        coordinator.IsPlaying.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Should_AdvanceToNextEpisode_When_EpisodeEndsAndAutoPlayIsOn()
+    {
+        PlaylistCatalog catalog = TestCatalog.Catalog(
+            TestCatalog.Entry(10, "Serie S01E01", new Uri("https://example.test/e1.m3u8"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
+            TestCatalog.Entry(11, "Serie S01E02", new Uri("https://example.test/e2.m3u8"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null));
+        IAppSettingsStore settingsStore = Substitute.For<IAppSettingsStore>();
+        settingsStore.GetAutoPlayNextEpisodeAsync(Arg.Any<CancellationToken>()).Returns(true);
+        (ChannelsViewModel viewModel, _, PlaybackCoordinator coordinator) =
+            CreatePlayback(catalog, settingsStore);
+        await viewModel.InitializeAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel episode = Item(10, "Serie S01E01", DomainContentKind.Episode);
+        coordinator.Play(PlaybackTarget.Inline, episode);
+
+        PlaybackEndedOutcome outcome = await viewModel.HandlePlaybackEndedAsync(
+            episode,
+            PlaybackTarget.Inline,
+            TestContext.Current.CancellationToken);
+
+        outcome.Should().Be(PlaybackEndedOutcome.AdvancedToNextEpisode);
+        coordinator.CurrentChannel.Should().NotBeNull();
+        coordinator.CurrentChannel!.Channel.Number.Should().Be(11);
+        coordinator.IsPlaying.Should().BeTrue();
     }
 }

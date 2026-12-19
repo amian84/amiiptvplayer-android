@@ -2,7 +2,12 @@
 
 Un archivo por versión, con los cambios de esa versión respecto a
 la anterior, en español y en lenguaje de usuario (lo que se nota
-al usar la app, no detalles internos).
+al usar la app, no detalles internos). El marcador
+`published.txt` lleva la última versión publicada (una línea,
+p. ej. `1.0.1`); los archivos de versiones ya publicadas se
+quedan como historial, para que el título de una release nombre
+la anterior (la 1.1.0 tendrá como anterior la última 1.0.X
+publicada).
 
 ## Cómo se añade
 
@@ -15,13 +20,18 @@ al usar la app, no detalles internos).
   publicar la 1.0.1, los cambios nuevos van a `1.0.2.md` hasta que
   se etiquete esa release. Después, los siguientes van a
   `1.0.3.md`, y así sucesivamente.
-- Los archivos van embebidos en la app al compilar (sin red): la
-  entrada «Novedades» del menú, abajo del todo, enseña solo los
-  cambios de la versión en ejecución. Una release `X.Y.Z` muestra
-  su archivo `X.Y.Z.md`; un build de desarrollo
-  (`1.0.0-build.{hash}`) muestra el archivo más reciente incluido,
-  porque ya lleva los cambios de la próxima versión. Si la versión
-  en ejecución no tiene archivo, se enseña un texto neutro.
+- Los archivos y el marcador van embebidos en la app al compilar
+  (sin red): la entrada «Novedades» del menú, abajo del todo,
+  enseña solo los cambios de la versión en ejecución. Una release
+  `X.Y.Z` muestra su archivo `X.Y.Z.md`, toda la diferencia
+  respecto a la anterior (la suma de las builds de por medio, que
+  fueron acumulando sus cambios en ese archivo). Un build de
+  desarrollo (`1.0.0-build.{hash}`) solo lleva novedades de sus
+  cambios desde la última publicada: muestra el archivo más
+  reciente solo si es mayor que la de `published.txt`; una build
+  posterior a una release no repite cosas de esa release y, si
+  aún no lleva cambios nuevos, se enseña un texto neutro y no
+  sale el puntito rojo.
 
 ## Al etiquetar una release
 
@@ -32,8 +42,12 @@ al usar la app, no detalles internos).
    porque los cambios se fueron apuntando ahí).
 2. Usar ese contenido como notas de la release, tal cual o
    resumido.
-3. Tras publicar, el siguiente cambio crea el archivo de la
-   siguiente versión; los archivos de versiones ya publicadas se
-   quedan en la carpeta como historial y siguen viajando en la
-   app, pero «Novedades» solo enseña el de la versión en
-   ejecución.
+3. Tras publicar, actualizar `published.txt` con la versión
+   recién publicada (en el primer commit posterior a la
+   etiqueta): a partir de ahí las builds ya no repiten las
+   novedades de esa release. El siguiente cambio crea el archivo
+   de la siguiente versión y va acumulando ahí los cambios de
+   las builds de por medio; los archivos de versiones ya
+   publicadas se quedan en la carpeta como historial y siguen
+   viajando en la app, pero «Novedades» solo enseña el de la
+   versión en ejecución.

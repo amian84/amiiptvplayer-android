@@ -5,10 +5,15 @@ namespace AmiIptvPlayer.App.Services;
 // Archivos changelog/<versión>.md del repo, embebidos en el
 // ensamblado de la app al compilar (EmbeddedResource en el
 // csproj, sin el README de la carpeta): «Novedades» funciona sin
-// red y siempre enseña lo que lleva este build.
+// red y siempre enseña lo que lleva este build. El marcador
+// changelog/published.txt lleva la última versión publicada:
+// una build solo enseña novedades de un archivo mayor que esa,
+// para no repetir las de la release anterior.
 public static class EmbeddedChangelog
 {
     private const string ResourcePrefix = "changelog/";
+
+    private const string PublishedResourceName = "changelog/published.txt";
 
     public static IReadOnlyDictionary<string, string> Read()
     {
@@ -34,5 +39,21 @@ public static class EmbeddedChangelog
         }
 
         return files;
+    }
+
+    // Última versión publicada según el marcador embebido, o
+    // null si no viaja o está vacío.
+    public static string? ReadPublishedVersion()
+    {
+        using Stream? stream = typeof(EmbeddedChangelog).Assembly
+            .GetManifestResourceStream(PublishedResourceName);
+        if (stream is null)
+        {
+            return null;
+        }
+
+        using var reader = new StreamReader(stream);
+        string published = reader.ReadToEnd().Trim();
+        return published.Length == 0 ? null : published;
     }
 }

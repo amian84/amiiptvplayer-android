@@ -42,6 +42,12 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
         _logger = logger;
     }
 
+    // Al reproducir una fila el panel se cierra: la página escucha
+    // este evento para deslizarlo fuera y restaurar la flechita y
+    // el auto-hide del OSD, que poner IsOpen a false por sí solo
+    // no sincroniza.
+    public event EventHandler? CloseRequested;
+
     public ObservableCollection<PlayerSidebarRowViewModel> Rows { get; } = [];
 
     [ObservableProperty]
@@ -64,24 +70,6 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
 
     [ObservableProperty]
     private string _headerTitle = string.Empty;
-
-    // Flechita del borde izquierdo: abre o cierra el panel. Al
-    // abrir se prepara el contenido según lo que suena.
-    public async Task ToggleAsync(ChannelItemViewModel? current, CancellationToken cancellationToken)
-    {
-        if (IsOpen)
-        {
-            IsOpen = false;
-            return;
-        }
-
-        if (current is null)
-        {
-            return;
-        }
-
-        await OpenForAsync(current, cancellationToken);
-    }
 
     public void Close() => IsOpen = false;
 
@@ -165,6 +153,7 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
         if (played)
         {
             IsOpen = false;
+            CloseRequested?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -257,10 +246,11 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
         (IReadOnlyList<ChannelItemViewModel> items, _) = _mode is DomainContentKind.Movie
             ? _channelsViewModel.QueryMoviesWindow(GroupName, null, skip, take)
             : _channelsViewModel.QueryLiveWindow(GroupName, skip, take);
+        int currentNumber = _channelsViewModel.CurrentPlaybackEntryNumber;
         return items
             .Select(item => new PlayerSidebarRowViewModel(item.Title, item, PlayRowCommand)
             {
-                IsCurrent = item.Channel.Number == _channelsViewModel.CurrentPlaybackEntryNumber,
+                IsCurrent = IsCurrentItem(item, currentNumber),
             })
             .ToList();
     }
@@ -286,8 +276,9 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
                     ChannelItemViewModel item = _channelsViewModel.CreateItem(episode);
                     rows.Add(new PlayerSidebarRowViewModel(item.Title, item, PlayRowCommand)
                     {
-                        IsCurrent = item.Channel.Number
-                            == _channelsViewModel.CurrentPlaybackEntryNumber,
+                        IsCurrent = IsCurrentItem(
+                            item,
+                            _channelsViewModel.CurrentPlaybackEntryNumber),
                     });
                 }
 
@@ -301,6 +292,13 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
 
         return rows;
     }
+
+    // Fila de lo que suena: el representante del grupo o
+    // cualquiera de sus variantes, porque al elegir una variante
+    // en el selector lo que suena es esa, no el representante.
+    private static bool IsCurrentItem(ChannelItemViewModel item, int currentNumber) =>
+        item.Channel.Number == currentNumber
+        || (item.Variants?.Any(variant => variant.Channel.Number == currentNumber) ?? false);
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the player sidebar.")]
     private partial void LogLoadFailed(Exception exception);

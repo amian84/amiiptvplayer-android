@@ -6,12 +6,17 @@
              x:DataType="viewmodels:PlayerOsdViewModel">
   <!-- OSD propio (pauta 51) superpuesto sobre el vídeo, en línea y
        a pantalla completa: título arriba, «Siguiente capítulo»
-       abajo a la derecha en los últimos 10 s, rueda de
+       abajo a la derecha en los últimos 10 s aunque el OSD
+       esté oculto, rueda de
        configuración (audio/subtítulos) y barra inferior con
        play/pausa, stop, «EN VIVO» en directo o barra de progreso
        con tiempos en VOD, rueda y pantalla completa. Tocar el
        vídeo lo enseña/oculta (la página pone la capa de toque
        debajo); se oculta solo a los pocos segundos sonando. -->
+  <!-- La capa exterior deja pasar el toque al vídeo (enseñar el
+       OSD) y solo sus controles lo reciben: sin esto, con el OSD
+       oculto la capa taparía el toque que lo enseña. -->
+  <Grid InputTransparent="True" CascadeInputTransparent="False">
   <Grid RowDefinitions="Auto,*,Auto" IsVisible="{Binding IsVisible}">
     <Label Grid.Row="0"
            Text="{Binding Title}"
@@ -92,12 +97,6 @@
           </CollectionView>
         </VerticalStackLayout>
       </Border>
-      <Button Text="Siguiente capítulo"
-              IsVisible="{Binding ShowNextEpisode}"
-              Command="{Binding NextEpisodeCommand}"
-              HorizontalOptions="End"
-              VerticalOptions="End"
-              Margin="12" />
     </Grid>
     <Grid Grid.Row="2"
           ColumnDefinitions="Auto,Auto,*,Auto,Auto"
@@ -168,5 +167,15 @@
               FontSize="20"
               WidthRequest="52" />
     </Grid>
+  </Grid>
+  <!-- «Siguiente capítulo» fuera del OSD: visible en los últimos
+       10 s aunque el OSD esté oculto (decisión de David en la
+       revisión de la PR #7), para no tener que tocar el vídeo. -->
+  <Button Text="Siguiente capítulo"
+          IsVisible="{Binding ShowNextEpisode}"
+          Command="{Binding NextEpisodeCommand}"
+          HorizontalOptions="End"
+          VerticalOptions="End"
+          Margin="12,12,12,64" />
   </Grid>
 </ContentView>

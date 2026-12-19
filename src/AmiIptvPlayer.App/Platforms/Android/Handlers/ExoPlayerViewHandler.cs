@@ -242,8 +242,10 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     // Idiomas preferidos de Ajustes (pauta 51) con
     // TrackSelectionParameters: audio preferido y subtítulos
     // preferidos o tipo de texto desactivado. Se aplica al cargar
-    // cada fuente (limpiando overrides manuales de la anterior) y
-    // cuando el ajuste cambia.
+    // cada fuente, limpiando los overrides manuales de la
+    // anterior: cambiar idioma o subtítulos en la rueda vale
+    // solo para esa reproducción y la siguiente coge los valores
+    // por defecto (decisión de David en la revisión de la PR #7).
     private void ApplyTrackPreferences(bool clearManualOverrides)
     {
         try
@@ -290,7 +292,17 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     private static void MapTrackPreferences(ExoPlayerViewHandler handler, ExoPlayerView view)
     {
         _ = view;
-        handler.ApplyTrackPreferences(clearManualOverrides: false);
+        // La preferencia de Ajustes cambió: con una fuente ya
+        // cargada no se reaplica, porque desharía la elección
+        // manual de la rueda (o cambiaría lo que se ve en pausa);
+        // vale para la siguiente película o canal, al cargar su
+        // fuente. Sin fuente cargada se deja puesta para esa
+        // primera carga.
+        if (TrackPreferencePolicy.ShouldApplySettingsChange(
+                hasLoadedSource: handler._currentUrl is not null))
+        {
+            handler.ApplyTrackPreferences(clearManualOverrides: false);
+        }
     }
 
     protected override PlayerView CreatePlatformView()

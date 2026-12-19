@@ -14,7 +14,8 @@ public sealed partial class ChangelogViewModel : ObservableObject
     public ChangelogViewModel(
         string runningVersion,
         IReadOnlyDictionary<string, string> filesByVersion,
-        IAppSettingsStore? appSettingsStore = null)
+        IAppSettingsStore? appSettingsStore = null,
+        string? publishedVersion = null)
     {
         _appSettingsStore = appSettingsStore;
         ArgumentNullException.ThrowIfNull(filesByVersion);
@@ -22,7 +23,7 @@ public sealed partial class ChangelogViewModel : ObservableObject
             ? string.Empty
             : runningVersion.Trim();
         (string Version, string Markdown)? selected =
-            ChangelogSelector.Select(RunningVersion, filesByVersion);
+            ChangelogSelector.Select(RunningVersion, filesByVersion, publishedVersion);
         if (selected is { } news)
         {
             ChangelogVersion = news.Version;

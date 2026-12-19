@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Maui.ApplicationModel;
 
 namespace AmiIptvPlayer.App.ViewModels;
 
@@ -26,13 +27,57 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
     public static readonly TimeSpan NextEpisodeWindow = TimeSpan.FromSeconds(10);
 
     private readonly TimeProvider _timeProvider;
+
+    // Cómo llevar el auto-hide al hilo de UI: el temporizador
+    // vence en un hilo del pool y tocar IsVisible (binding) desde
+    // ahí no es seguro. Por defecto se usa MainThread de MAUI;
+    // los tests pueden inyectar un despachador síncrono, y si
+    // MainThread no existe en el host (tests sin plataforma) se
+    // aplica directamente en vez de reventar.
+    private readonly Action<Action> _uiDispatcher;
     private ITimer? _autoHideTimer;
+
+    // Generación del auto-hide: cada rearme la avanza, así un
+    // callback ya en vuelo de un temporizador anterior no oculta
+    // el OSD tras una interacción posterior.
+    private int _autoHideGeneration;
     private bool _seeking;
     private bool _applyingTracks;
 
-    public PlayerOsdViewModel(TimeProvider? timeProvider = null)
+    // Identidad (número de entrada) de lo seleccionado: el título
+    // puede repetirse entre episodios distintos, así que el
+    // cambio de contenido se detecta por número, no por título.
+    private int? _selectionEntryNumber;
+
+    public PlayerOsdViewModel(
+        TimeProvider? timeProvider = null,
+        Action<Action>? uiDispatcher = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _uiDispatcher = uiDispatcher ?? DispatchToMainThread;
+    }
+
+    private static void DispatchToMainThread(Action action)
+    {
+        try
+        {
+            if (MainThread.IsMainThread)
+            {
+                action();
+            }
+            else
+            {
+                MainThread.BeginInvokeOnMainThread(action);
+            }
+        }
+        catch (Exception ex) when (ex is PlatformNotSupportedException
+            or NotImplementedException)
+        {
+            // Sin plataforma MAUI (host de tests) MainThread puede
+            // no existir: se aplica en el hilo actual, que es lo
+            // que hacía el temporizador antes.
+            action();
+        }
     }
 
     public event EventHandler? PlayPauseRequested;
@@ -131,8 +176,19 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
 
     // Lo seleccionado ahora (canal en directo o VOD) y si suena:
     // lo llama el ViewModel dueño en cada cambio del coordinador.
-    public void SetSelection(string? title, bool isLive, bool isPlaying)
+    // entryNumber es la identidad de lo seleccionado (número de
+    // entrada; null sin selección): si cambia, los datos del
+    // contenido anterior (posición, pistas, siguiente capítulo)
+    // se resetean para no enseñarlos sobre el nuevo. Pausar o
+    // reanudar el mismo canal no resetea nada.
+    public void SetSelection(
+        string? title,
+        bool isLive,
+        bool isPlaying,
+        int? entryNumber)
     {
+        bool selectionChanged = _selectionEntryNumber != entryNumber;
+        _selectionEntryNumber = entryNumber;
         Title = title;
         IsLive = isLive;
         IsPlaying = isPlaying;
@@ -140,18 +196,45 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
         if (!HasSelection)
         {
             IsVisible = false;
-            IsSettingsVisible = false;
-            HasNextEpisode = false;
-            PositionSeconds = 0;
-            DurationSeconds = 0;
-            AudioTracks.Clear();
-            SubtitleTracks.Clear();
-            NotifyTrackChoicesChanged();
+            ResetForNewSelection();
+        }
+        else if (selectionChanged)
+        {
+            ResetForNewSelection();
         }
 
         OnPropertyChanged(nameof(IsSeekEnabled));
         OnPropertyChanged(nameof(ShowNextEpisode));
         RestartAutoHide();
+    }
+
+    // Limpia todo lo que era del contenido anterior al cambiar de
+    // selección: posición y duración, pistas y sus elegidas,
+    // «Siguiente capítulo», la rueda de configuración y un seek
+    // a medias que ya no tiene sentido.
+    private void ResetForNewSelection()
+    {
+        _seeking = false;
+        IsSettingsVisible = false;
+        HasNextEpisode = false;
+        PositionSeconds = 0;
+        DurationSeconds = 0;
+        AudioTracks.Clear();
+        SubtitleTracks.Clear();
+        _applyingTracks = true;
+        try
+        {
+            SelectedAudioTrack = null;
+            SelectedSubtitleTrack = null;
+        }
+        finally
+        {
+            _applyingTracks = false;
+        }
+
+        NotifyTrackChoicesChanged();
+        OnPropertyChanged(nameof(RemainingText));
+        OnPropertyChanged(nameof(ShowNextEpisode));
     }
 
     // Posición y duración del reproductor nativo (sondeo de la
@@ -202,6 +285,13 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
         }
 
         NotifyTrackChoicesChanged();
+        if (!HasTrackSettings)
+        {
+            // Ya no hay nada que elegir (p. ej. el nuevo contenido
+            // trae una sola pista): la rueda no se queda abierta
+            // vacía sobre el vídeo.
+            IsSettingsVisible = false;
+        }
     }
 
     public void SetHasNextEpisode(bool hasNextEpisode)
@@ -239,15 +329,27 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
         RestartAutoHide();
     }
 
-    // Arrastre de la barra de progreso: al soltar se pide el seek
-    // a esa posición.
-    public void BeginSeek() => _seeking = true;
+    // Arrastre de la barra de progreso: mientras se arrastra el
+    // OSD no se oculta solo, y al soltar se pide el seek a esa
+    // posición.
+    public void BeginSeek()
+    {
+        _seeking = true;
+        RestartAutoHide();
+    }
 
     public void EndSeek(double positionSeconds)
     {
         _seeking = false;
-        PositionSeconds = Math.Max(0, positionSeconds);
-        SeekRequested?.Invoke(this, TimeSpan.FromSeconds(PositionSeconds));
+        // Solo VOD con duración conocida y un valor finito, dentro
+        // de la duración: un seek en directo, un NaN del slider o
+        // un valor fuera de rango no deben mover la reproducción.
+        if (IsSeekEnabled && double.IsFinite(positionSeconds))
+        {
+            PositionSeconds = Math.Clamp(positionSeconds, 0, DurationSeconds);
+            SeekRequested?.Invoke(this, TimeSpan.FromSeconds(PositionSeconds));
+        }
+
         RestartAutoHide();
     }
 
@@ -311,17 +413,44 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
 
     private void RestartAutoHide()
     {
+        // La generación avanza en cada rearme: un callback ya en
+        // vuelo del temporizador anterior (dispuesto, pero su
+        // hilo ya entró) no debe ocultar el OSD tras la
+        // interacción que rearmó.
+        int generation = ++_autoHideGeneration;
         _autoHideTimer?.Dispose();
         _autoHideTimer = null;
-        if (IsVisible && IsPlaying && !IsSettingsVisible && !SuppressAutoHide)
+        if (IsVisible && IsPlaying && !IsSettingsVisible && !SuppressAutoHide && !_seeking)
         {
             _autoHideTimer = _timeProvider.CreateTimer(
-                static state => ((PlayerOsdViewModel)state!).IsVisible = false,
-                this,
+                static state =>
+                {
+                    (PlayerOsdViewModel viewModel, int armedGeneration) =
+                        ((PlayerOsdViewModel, int))state!;
+                    viewModel.OnAutoHideTimerExpired(armedGeneration);
+                },
+                (this, generation),
                 AutoHideDelay,
                 Timeout.InfiniteTimeSpan);
         }
     }
+
+    // El temporizador vence en un hilo del pool: el cambio de
+    // IsVisible se aplica en el hilo de UI, y la generación se
+    // vuelve a comprobar allí, por si hubo una interacción entre
+    // el vencimiento y la aplicación.
+    private void OnAutoHideTimerExpired(int generation) =>
+        _uiDispatcher(() =>
+        {
+            if (generation == _autoHideGeneration
+                && IsPlaying
+                && !IsSettingsVisible
+                && !SuppressAutoHide
+                && !_seeking)
+            {
+                IsVisible = false;
+            }
+        });
 
     partial void OnIsPlayingChanged(bool value) => RestartAutoHide();
 

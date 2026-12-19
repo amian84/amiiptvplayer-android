@@ -63,7 +63,6 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
                 : IAppSettingsStore.DefaultEpgSourceMode);
     }
 
-
     public Task<int> GetEpgRefreshIntervalHoursAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -252,8 +251,9 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
 
     public Task SaveLastReadChangelogVersionAsync(string version, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(version);
         cancellationToken.ThrowIfCancellationRequested();
-        Preferences.Set(LastReadChangelogVersionKey, version?.Trim() ?? string.Empty);
+        Preferences.Set(LastReadChangelogVersionKey, version.Trim());
         return Task.CompletedTask;
     }
 }

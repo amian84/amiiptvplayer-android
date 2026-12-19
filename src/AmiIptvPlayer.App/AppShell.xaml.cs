@@ -34,41 +34,48 @@ public sealed partial class AppShell : Shell
     protected override void OnHandlerChanged()
     {
         base.OnHandlerChanged();
-        if (_notificationService is not null)
+        IServiceProvider? services = Handler?.MauiContext?.Services;
+        if (services is null)
         {
             return;
         }
 
-        _notificationService = Handler?.MauiContext?.Services
-            .GetService<INotificationService>();
-        if (_notificationService is null)
-        {
-            return;
-        }
+        ILogger<AppShell> logger = services.GetService<ILogger<AppShell>>()
+            ?? NullLogger<AppShell>.Instance;
 
         // Puntito rojo de «Novedades» sin leer: se resuelve el
         // ViewModel (singleton) y se escucha su cambio de estado
-        // para repintar el título del menú al leerlas.
-        _changelogViewModel = Handler?.MauiContext?.Services
-            .GetService<ChangelogViewModel>();
-        if (_changelogViewModel is not null)
+        // para repintar el título del menú al leerlas. Va
+        // independiente del servicio de notificaciones: que este
+        // no esté no debe dejar «Novedades» sin puntito.
+        if (_changelogViewModel is null)
         {
-            _changelogViewModel.UnreadStateChanged += OnChangelogUnreadStateChanged;
-            _ = SafeFireAndForget.RunAsync(
-                _changelogViewModel.RefreshUnreadStateAsync(),
-                NullLogger<AppShell>.Instance);
+            _changelogViewModel = services.GetService<ChangelogViewModel>();
+            if (_changelogViewModel is not null)
+            {
+                _changelogViewModel.UnreadStateChanged += OnChangelogUnreadStateChanged;
+                UpdateChangelogTitle();
+                _ = SafeFireAndForget.RunAsync(
+                    _changelogViewModel.RefreshUnreadStateAsync(),
+                    logger);
+            }
         }
 
-        _notificationService.Changed += OnNotificationsChanged;
-        UpdateNotificationsTitle();
-        // La carga inicial va con dueño (SafeFireAndForget): un fallo
-        // al leer el registro queda en el log, no en una tarea
-        // descartada sin observar.
-        ILogger<AppShell> logger = Handler?.MauiContext?.Services
-            .GetService<ILogger<AppShell>>() ?? NullLogger<AppShell>.Instance;
-        _ = SafeFireAndForget.RunAsync(
-            _notificationService.LoadAsync(CancellationToken.None),
-            logger);
+        if (_notificationService is null)
+        {
+            _notificationService = services.GetService<INotificationService>();
+            if (_notificationService is not null)
+            {
+                _notificationService.Changed += OnNotificationsChanged;
+                UpdateNotificationsTitle();
+                // La carga inicial va con dueño (SafeFireAndForget): un fallo
+                // al leer el registro queda en el log, no en una tarea
+                // descartada sin observar.
+                _ = SafeFireAndForget.RunAsync(
+                    _notificationService.LoadAsync(CancellationToken.None),
+                    logger);
+            }
+        }
     }
 
     // Botón atrás de Android (pauta de David, 2026-12-14): desde
