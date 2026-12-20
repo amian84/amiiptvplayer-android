@@ -302,12 +302,14 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
         AudioTracks.Clear();
         foreach (PlayerTrackOption track in audioTracks)
         {
+            track.TapCommand = new RelayCommand(() => ChooseAudioTrack(track));
             AudioTracks.Add(track);
         }
 
         SubtitleTracks.Clear();
         foreach (PlayerTrackOption track in subtitleTracks)
         {
+            track.TapCommand = new RelayCommand(() => ChooseSubtitleTrack(track));
             SubtitleTracks.Add(track);
         }
 
@@ -454,6 +456,39 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
     {
         IsAudioListVisible = false;
         IsSubtitleListVisible = false;
+    }
+
+    // Toque en una fila de audio: si es otra pista, cambiar la
+    // selección ya avisa y cierra (OnSelectedAudioTrackChanged);
+    // si es la que ya suena, la selección no cambia y hay que
+    // cerrar a mano, sin reaplicar la pista. El toque y la
+    // selección del CollectionView llegan los dos, en el orden
+    // que sea, y el segundo se encuentra la pista ya elegida:
+    // cierra sin duplicar el aviso.
+    private void ChooseAudioTrack(PlayerTrackOption track)
+    {
+        if (SelectedAudioTrack == track)
+        {
+            CloseTrackLists();
+            RestartAutoHide();
+        }
+        else
+        {
+            SelectedAudioTrack = track;
+        }
+    }
+
+    private void ChooseSubtitleTrack(PlayerTrackOption track)
+    {
+        if (SelectedSubtitleTrack == track)
+        {
+            CloseTrackLists();
+            RestartAutoHide();
+        }
+        else
+        {
+            SelectedSubtitleTrack = track;
+        }
     }
 
     private void NotifyTrackChoicesChanged()

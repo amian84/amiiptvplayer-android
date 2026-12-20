@@ -582,7 +582,9 @@
   filas visibles porque el vídeo mide 220 de alto; a pantalla
   completa a la derecha con ancho máximo y por encima de la
   barra, con cinco), scroll siempre visible, y se cierra al
-  elegir pista. La barra inferior va en dos filas (progreso
+  tocar una pista, también la que ya está elegida (comando de
+  toque en el item, porque la selección no cambia al re-tocarla;
+  decisión de David en la revisión de la PR #10). La barra inferior va en dos filas (progreso
   con sus tiempos en la suya, encogiendo entre ellos;
   controles en la otra) para que los tiempos no se pisen en
   el reproductor pequeño, botón de pantalla completa y

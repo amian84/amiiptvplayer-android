@@ -162,6 +162,9 @@
                     Padding="6,8"
                     ColumnSpacing="8"
                     HeightRequest="{x:Static viewmodels:PlayerOsdViewModel.TrackRowHeight}">
+                <Grid.GestureRecognizers>
+                  <TapGestureRecognizer Command="{Binding TapCommand}" />
+                </Grid.GestureRecognizers>
                 <VisualStateManager.VisualStateGroups>
                   <VisualStateGroup x:Name="CommonStates">
                     <VisualState x:Name="Normal" />
@@ -194,6 +197,9 @@
                     Padding="6,8"
                     ColumnSpacing="8"
                     HeightRequest="{x:Static viewmodels:PlayerOsdViewModel.TrackRowHeight}">
+                <Grid.GestureRecognizers>
+                  <TapGestureRecognizer Command="{Binding TapCommand}" />
+                </Grid.GestureRecognizers>
                 <VisualStateManager.VisualStateGroups>
                   <VisualStateGroup x:Name="CommonStates">
                     <VisualState x:Name="Normal" />

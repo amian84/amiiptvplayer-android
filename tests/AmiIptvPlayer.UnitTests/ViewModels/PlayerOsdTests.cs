@@ -629,6 +629,53 @@ public sealed class PlayerOsdTests
         chosen.Should().Equal(osd.AudioTracks[1]);
     }
 
+    // Decisión de David (revisión PR #10): tocar la pista que
+    // ya está elegida también cierra la lista, sin reaplicarla.
+    [Fact]
+    public void Should_CloseTrackList_When_SelectedTrackIsTapped()
+    {
+        var osd = new PlayerOsdViewModel();
+        var chosen = new List<PlayerTrackOption>();
+        osd.SubtitleTrackSelected += (_, track) => chosen.Add(track);
+        osd.SetSelection("Peli", isLive: false, isPlaying: true, entryNumber: 2);
+        osd.SetTracks(
+            [],
+            [
+                new PlayerTrackOption(PlayerTrackOption.SubtitlesOffId, "Desactivados", true),
+                new PlayerTrackOption("1:0", "Español", false),
+            ]);
+        osd.ToggleSubtitleListCommand.Execute(null);
+
+        osd.SubtitleTracks[0].TapCommand!.Execute(null);
+
+        osd.IsTrackListVisible.Should().BeFalse();
+        chosen.Should().BeEmpty();
+    }
+
+    // El toque en otra fila elige y cierra una sola vez, aunque
+    // la selección del CollectionView llegue también.
+    [Fact]
+    public void Should_ChooseTrackOnce_When_OtherTrackRowIsTapped()
+    {
+        var osd = new PlayerOsdViewModel();
+        var chosen = new List<PlayerTrackOption>();
+        osd.AudioTrackSelected += (_, track) => chosen.Add(track);
+        osd.SetSelection("Peli", isLive: false, isPlaying: true, entryNumber: 2);
+        osd.SetTracks(
+            [
+                new PlayerTrackOption("0:0", "Español", true),
+                new PlayerTrackOption("0:1", "Inglés", false),
+            ],
+            []);
+        osd.ToggleAudioListCommand.Execute(null);
+
+        osd.AudioTracks[1].TapCommand!.Execute(null);
+        osd.SelectedAudioTrack = osd.AudioTracks[1];
+
+        osd.IsTrackListVisible.Should().BeFalse();
+        chosen.Should().Equal(osd.AudioTracks[1]);
+    }
+
     // Pauta 82: sin elección el icono ni sale, y su comando no
     // abre una lista vacía sobre el vídeo.
     [Fact]
