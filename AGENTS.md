@@ -548,6 +548,113 @@
   error en pantalla (decisión de David del 2026-12-17, OQ-1 de
   la revisión de la PR #6); Guía y las fichas no guardan
   historial al reproducir.
+- OSD propio (pauta 51, 2026-12-19): los controles de serie de
+  ExoPlayer están desactivados siempre (`UseController=false` en
+  el handler, diga lo que diga `ShouldShowPlaybackControls`) y la
+  app superpone `PlayerOsdView` + `PlayerOsdViewModel` en Inicio
+  (en línea) y en `PlayerPage` (pantalla completa). Tocar el
+  vídeo enseña/oculta el OSD (se oculta solo a los 4 s sonando,
+  no en pausa ni con la rueda o el panel abiertos). Controles:
+  play/pausa (pausa mantiene lo seleccionado en pausa por donde
+  iba), STOP (ningún canal seleccionado: «Canal no seleccionado»
+  en Inicio; a pantalla completa además sale a la vista de
+  origen), directo con puntito rojo y «EN VIVO» sin barra, VOD
+  con barra de progreso con seek y tiempo transcurrido/restante,
+  rueda ⚙ con pista de audio si hay más de una y subtítulos si
+  hay alguna (con «Desactivados»), botón de pantalla completa y
+  «Siguiente capítulo» abajo a la derecha en los últimos 10 s de
+  un episodio con siguiente, visible aunque el OSD esté oculto
+  (va fuera de la capa del OSD en `PlayerOsdView`). Posición: el coordinador guarda la
+  del canal actual (`SavedPosition`, informada por sondeo de la
+  vista cada 500 ms y al salir/traspasar) y el VOD retoma por
+  donde iba al cambiar de reproductor o al volver a Inicio
+  (`ResumePosition` del `ExoPlayerView`, solo VOD). Idiomas:
+  Ajustes «Reproductor» con audio preferido (español por defecto)
+  y subtítulos preferidos (desactivados por defecto), aplicados
+  al cargar cada fuente con `TrackSelectionParameters`
+  (`preferredAudioLanguage`/`preferredTextLanguage` y tipo de
+  texto desactivado; la elección manual de la rueda es override
+  exacto de grupo+pista, vale solo para esa reproducción y se
+  limpia al cargar otra fuente, que coge los valores por
+  defecto; un cambio de la preferencia en Ajustes no se reaplica
+  a la fuente ya cargada, `TrackPreferencePolicy`).
+  Panel lateral solo a pantalla completa: la flechita del borde
+  izquierdo (visible con el OSD) abre `PlayerSidebarView`
+  deslizándose hacia la derecha con transición; canal →
+  canales con flechas ◀ ▶ de grupo arriba (defecto «Todos»,
+  variantes como en Canales), película → grupos y películas
+  igual, episodio → solo temporadas y episodios de esa serie;
+  ventana de objetos visibles (40 y siguientes al scroll, pauta
+  70), películas de la A a la Z como en Cine
+  (`QueryMoviesWindow`, orden por título), spinner overlay si
+  carga, tocar reproduce sin salir, guarda historial igual que
+  desde Canales (best-effort) y cierra el panel, atrás con el
+  panel abierto lo cierra. Filas y total de la ventana salen de
+  la misma consulta al catálogo: pedir el total aparte con
+  ventana de tamaño 0 lanzaba en la librería (`Take` debe ser
+  positivo) y el panel quedaba vacío con solo el encabezado
+  (prueba en el móvil de la PR #7; tests directos del
+  `PlayerSidebarViewModel` para canal y película). Botón
+  de pantalla completa del OSD: en línea entra (sonando o en
+  pausa, como estaba; pasar a horizontal en Inicio con algo
+  seleccionado también entra —cuenta el tamaño, así que también
+  la pantalla dividida en horizontal—, solo si Inicio está
+  visible y se vio en vertical en esa aparición, para no
+  reabrir al volver aún en horizontal;
+  `HomeFullscreenPolicy`)
+  y a pantalla completa sale a la vista de origen: si venía de
+  Inicio en línea sin parar (sigue en línea sonando o en pausa,
+  también saliendo con el atrás; `OnDisappearing` no hace
+  StopAll en ese traspaso), desde otra vista como el atrás
+  (para y conserva el canal). Al entrar en Inicio navegando
+  desde otra sección con algo seleccionado se queda en pausa
+  por donde iba, sin autorreproducir; solo suena con el play
+  del OSD o eligiendo algo desde Inicio (ajuste «Reproducir
+  automáticamente al volver a Inicio», defecto desactivado).
+  Volver a Inicio saliendo de pantalla completa no es eso:
+  continúa tal como estaba allí, sonando si sonaba y en pausa
+  si estaba en pausa (el traspaso a en línea marca esa vuelta
+  en el coordinador, `ConsumeInlineTransfer`, y `ResumeInline`
+  la consume una vez sin aplicar el ajuste; aclaración de
+  David en la prueba en el móvil de la PR #7). Series: al terminar un
+  episodio pasa solo al siguiente (siguiente de la temporada y
+  si no, primero de la siguiente; ajuste defecto sí), también en
+  línea; con el automático desactivado se queda en pausa al
+  final. Si termina una película o el último episodio sin
+  siguiente es como darle al stop: se deselecciona
+  (`ChannelsViewModel.HandlePlaybackEndedAsync`, en línea y a
+  pantalla completa, donde además sale a la vista de origen).
+  `StopAll` (ciclo de vida) sigue conservando el canal; el stop
+  del OSD es `StopAndClearSelection`.
+- Registro de versiones: carpeta `changelog/` en la raíz del
+  repo con un `changelog/<versión>.md` por versión (cambios
+  respecto a la anterior, en español de usuario, en resumen
+  corto y coloquial en primera persona —«He renovado…»—, 5-7
+  viñetas breves sin detalle técnico; cómo añadir y recopilar
+  al etiquetar, en `changelog/README.md`) y un
+  marcador `changelog/published.txt` con la última versión
+  publicada, embebidos en la app (`EmbeddedResource` en el
+  csproj, sin el README) y sin red. Entrada «Novedades» abajo
+  del todo del menú lateral: enseña solo los cambios de la
+  versión en ejecución (release X.Y.Z, su archivo, toda la
+  diferencia respecto a la anterior, que es la suma de las
+  builds de por medio acumuladas en ese archivo; build
+  `1.0.0-build.{hash}`, solo novedades de sus cambios desde la
+  última publicada: el archivo más reciente solo si es mayor
+  que la de `published.txt`, sin repetir las de la release
+  anterior y con texto neutro si aún no lleva cambios nuevos).
+  Los archivos ya publicados se quedan como historial, así el
+  título nombra la anterior (la 1.1.0, la última 1.0.X). Al
+  publicar, el primer commit posterior actualiza
+  `published.txt`. Título: en build «Novedades de la build X»,
+  en release «Novedades de la versión X respecto a la versión
+  anterior Y». Puntito rojo 🔴 junto a «Novedades» en el menú
+  hasta abrirla por primera vez con esa versión de novedades,
+  también en la primera instalación: la última leída se guarda
+  en local (`IAppSettingsStore.Get/SaveLastReadChangelogVersionAsync`)
+  y se compara con la versión de novedades del build (no con el
+  hash, para que cada build de la misma próxima versión no lo
+  reencienda; la siguiente versión sí).
 - Ajustes: sin botón «Cuenta Xtream» (eliminado); campo «Clave API de TMDB
   (opcional)» con guardado por botón (`IAppSettingsStore`, clave
   `TmdbApiKey`, vacía por defecto). Refrescar la EPG y la lista va por

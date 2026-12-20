@@ -217,7 +217,7 @@ public sealed class GuidePlaybackTests
     }
 
     [Fact]
-    public async Task Should_ResumeInlineWithSingleSound_When_GuidePlayerNavigationFails()
+    public async Task Should_ShowPausedInline_When_GuidePlayerNavigationFails()
     {
         Setup setup = await CreateLoadedSetupAsync(groupChannels: true, hideAdultContent: false);
         ChannelItemViewModel played = setup.Guide.Rows[2].Channel;
@@ -233,13 +233,14 @@ public sealed class GuidePlaybackTests
         setup.Coordinator.IsPlaying.Should().BeFalse();
         setup.Player.CurrentSource.Should().BeNull();
 
-        // Ir a Inicio: una sola reproducción, en línea, sin que quede
-        // nada sonando a pantalla completa.
+        // Ir a Inicio: seleccionado en pausa en línea (pauta 51,
+        // sin autorreproducir), sin que quede nada sonando a
+        // pantalla completa.
         bool resumed = setup.Channels.ResumeInline();
 
-        resumed.Should().BeTrue();
+        resumed.Should().BeFalse();
         setup.Coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
-        setup.Coordinator.IsPlaying.Should().BeTrue();
+        setup.Coordinator.IsPlaying.Should().BeFalse();
         setup.Player.CurrentSource.Should().BeNull();
         setup.Channels.InlineSource.Should().Be(XxxUri.AbsoluteUri);
         setup.Channels.InlineChannel.Should().Be(played);

@@ -30,10 +30,24 @@
     <MauiImage Include="Resources\Images\guide.svg" />
     <MauiImage Include="Resources\Images\tv.svg" />
     <MauiImage Include="Resources\Images\notifications.svg" />
+    <MauiImage Include="Resources\Images\changelog.svg" />
     <MauiImage Include="Resources\Images\amiptv_logo.png" />
     <!-- amiptv_symbol.png (isotipo del pack) queda en el repo sin
          MauiImage hasta que una vista lo use: no se empaqueta un
          asset que nadie muestra. -->
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Registro de versiones: un changelog/<versión>.md por
+         versión en la raíz del repo, embebido para que
+         «Novedades» enseñe los cambios de la versión en
+         ejecución sin red. El README de la carpeta no viaja. -->
+    <EmbeddedResource Include="..\..\changelog\*.md"
+                      Exclude="..\..\changelog\README.md"
+                      LogicalName="changelog/%(Filename)%(Extension)" />
+    <!-- Última versión publicada: una build solo enseña
+         novedades de un archivo mayor que esa. -->
+    <EmbeddedResource Include="..\..\changelog\published.txt"
+                      LogicalName="changelog/published.txt" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\AmiIptvPlayer.Application\AmiIptvPlayer.Application.csproj" />

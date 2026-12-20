@@ -11,6 +11,13 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
 {
     private readonly ILogService _logService;
 
+    // Traspaso de pantalla completa a Inicio pendiente de que
+    // Inicio aparezca: esa aparición conserva sonando/en pausa
+    // tal cual, sin el ajuste de no autorreproducir al volver
+    // navegando desde otra sección (aclaración de David en la
+    // prueba en el móvil de la PR #7).
+    private bool _inlineTransferPending;
+
     public PlaybackCoordinator(ILogService? logService = null)
     {
         _logService = logService ?? NullLogService.Instance;
@@ -21,6 +28,8 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
     public ChannelItemViewModel? CurrentChannel { get; private set; }
 
     public bool IsPlaying { get; private set; }
+
+    public TimeSpan? SavedPosition { get; private set; }
 
     public event EventHandler? PlaybackChanged;
 
@@ -40,6 +49,13 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
             return;
         }
 
+        if (CurrentChannel != channel)
+        {
+            // Canal nuevo: la posición guardada era del anterior.
+            SavedPosition = null;
+        }
+
+        _inlineTransferPending = false;
         CurrentChannel = channel;
         ActiveTarget = target;
         IsPlaying = true;
@@ -54,6 +70,7 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
             return;
         }
 
+        _inlineTransferPending = false;
         IsPlaying = false;
         _logService.LogInfo("Reproducción", $"Pausa ({target}): {CurrentChannel?.Title ?? "sin canal"}.");
         PlaybackChanged?.Invoke(this, EventArgs.Empty);
@@ -79,6 +96,7 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
             return;
         }
 
+        _inlineTransferPending = false;
         ActiveTarget = target;
         IsPlaying = true;
         _logService.LogInfo("Reproducción", $"Reanudar ({target}): {CurrentChannel.Title}.");
@@ -124,9 +142,101 @@ public sealed class PlaybackCoordinator : IPlaybackCoordinator
 
         // El canal se conserva: al volver a una vista con reproductor
         // se reanuda ese mismo canal.
+        _inlineTransferPending = false;
         ActiveTarget = PlaybackTarget.None;
         IsPlaying = false;
         _logService.LogInfo("Reproducción", "Stop: ningún canal sonando.");
         PlaybackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Stop del OSD (pauta 51): ningún canal seleccionado. Los
+    // ViewModels vacían su fuente y Inicio enseña «Canal no
+    // seleccionado»; la posición guardada también se va.
+    public void StopAndClearSelection()
+    {
+        if (CurrentChannel is null && ActiveTarget == PlaybackTarget.None && !IsPlaying)
+        {
+            return;
+        }
+
+        _inlineTransferPending = false;
+        CurrentChannel = null;
+        ActiveTarget = PlaybackTarget.None;
+        IsPlaying = false;
+        SavedPosition = null;
+        _logService.LogInfo("Reproducción", "Stop: ningún canal seleccionado.");
+        PlaybackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Seleccionado en pausa en ese reproductor (pauta 51): entrar
+    // en Inicio no autorreproduce por defecto, se queda en pausa
+    // por donde iba hasta que el usuario dé al play o elija otra
+    // cosa desde Inicio.
+    public void PauseOnTarget(PlaybackTarget target)
+    {
+        if (target == PlaybackTarget.None)
+        {
+            throw new ArgumentOutOfRangeException(nameof(target), target, "Playback requires a target.");
+        }
+
+        if (CurrentChannel is null)
+        {
+            return;
+        }
+
+        if (ActiveTarget == target && !IsPlaying)
+        {
+            return;
+        }
+
+        _inlineTransferPending = false;
+        ActiveTarget = target;
+        IsPlaying = false;
+        _logService.LogInfo("Reproducción", $"En pausa ({target}): {CurrentChannel.Title}.");
+        PlaybackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Traspaso entre reproductores conservando sonando/en pausa y
+    // la posición (pauta 51): salir de pantalla completa a Inicio
+    // no para lo que venía sonando. Al traspasar a en línea queda
+    // marcada la vuelta de pantalla completa para que la
+    // aparición de Inicio conserve el estado tal cual.
+    public void TransferTo(PlaybackTarget target)
+    {
+        if (target == PlaybackTarget.None)
+        {
+            throw new ArgumentOutOfRangeException(nameof(target), target, "Playback requires a target.");
+        }
+
+        if (CurrentChannel is null || ActiveTarget == target)
+        {
+            return;
+        }
+
+        _inlineTransferPending = target == PlaybackTarget.Inline
+            && ActiveTarget == PlaybackTarget.Fullscreen;
+        ActiveTarget = target;
+        _logService.LogInfo(
+            "Reproducción",
+            $"Traspaso a {target} ({(IsPlaying ? "sonando" : "en pausa")}): {CurrentChannel.Title}.");
+        PlaybackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public bool ConsumeInlineTransfer()
+    {
+        bool pending = _inlineTransferPending;
+        _inlineTransferPending = false;
+        return pending;
+    }
+
+    public void ReportPosition(ChannelItemViewModel channel, TimeSpan position)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        if (CurrentChannel != channel || position < TimeSpan.Zero)
+        {
+            return;
+        }
+
+        SavedPosition = position;
     }
 }

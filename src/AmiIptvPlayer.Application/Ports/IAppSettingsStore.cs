@@ -40,6 +40,24 @@ public interface IAppSettingsStore
     // fichero no crezca siempre.
     const bool DefaultDebugLoggingEnabled = false;
 
+    // OSD propio (pauta 51): idioma de audio preferido (español por
+    // defecto) y de subtítulos preferidos (desactivados por
+    // defecto), aplicados al reproducir vía
+    // TrackSelectionParameters de Media3. Los códigos y sus
+    // etiquetas viven en Domain (TrackLanguages).
+    const string DefaultPreferredAudioLanguage = TrackLanguages.DefaultAudioCode;
+
+    const string DefaultPreferredSubtitleLanguage = TrackLanguages.SubtitlesOffCode;
+
+    // Al volver a Inicio con algo seleccionado se queda en pausa por
+    // donde iba, sin autorreproducir (pauta 51), salvo que el
+    // usuario active esto en Ajustes.
+    const bool DefaultAutoPlayOnReturnHome = false;
+
+    // Al terminar un episodio pasa solo al siguiente (pauta 51),
+    // por defecto sí; se puede desactivar en Ajustes.
+    const bool DefaultAutoPlayNextEpisode = true;
+
     Task<bool> GetResetFiltersOnTabChangeAsync(CancellationToken cancellationToken);
 
     Task SaveResetFiltersOnTabChangeAsync(bool value, CancellationToken cancellationToken);
@@ -79,4 +97,27 @@ public interface IAppSettingsStore
     Task<string?> GetTmdbApiKeyAsync(CancellationToken cancellationToken);
 
     Task SaveTmdbApiKeyAsync(string? apiKey, CancellationToken cancellationToken);
+
+    Task<string> GetPreferredAudioLanguageAsync(CancellationToken cancellationToken);
+
+    Task SavePreferredAudioLanguageAsync(string languageCode, CancellationToken cancellationToken);
+
+    Task<string> GetPreferredSubtitleLanguageAsync(CancellationToken cancellationToken);
+
+    Task SavePreferredSubtitleLanguageAsync(string languageCode, CancellationToken cancellationToken);
+
+    Task<bool> GetAutoPlayOnReturnHomeAsync(CancellationToken cancellationToken);
+
+    Task SaveAutoPlayOnReturnHomeAsync(bool value, CancellationToken cancellationToken);
+
+    Task<bool> GetAutoPlayNextEpisodeAsync(CancellationToken cancellationToken);
+
+    Task SaveAutoPlayNextEpisodeAsync(bool value, CancellationToken cancellationToken);
+
+    // Última versión de «Novedades» leída: si la de la versión en
+    // ejecución es otra, el menú enseña el puntito rojo hasta que
+    // el usuario la abre.
+    Task<string?> GetLastReadChangelogVersionAsync(CancellationToken cancellationToken);
+
+    Task SaveLastReadChangelogVersionAsync(string version, CancellationToken cancellationToken);
 }

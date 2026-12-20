@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
+             x:Class="AmiIptvPlayer.App.Views.Controls.PlayerOsdView"
+             x:DataType="viewmodels:PlayerOsdViewModel">
+  <!-- OSD propio (pauta 51) superpuesto sobre el vídeo, en línea y
+       a pantalla completa: título arriba, «Siguiente capítulo»
+       abajo a la derecha en los últimos 10 s aunque el OSD
+       esté oculto, rueda de
+       configuración (audio/subtítulos) y barra inferior con
+       play/pausa, stop, «EN VIVO» en directo o barra de progreso
+       con tiempos en VOD, rueda y pantalla completa. Tocar el
+       vídeo lo enseña/oculta (la página pone la capa de toque
+       debajo); se oculta solo a los pocos segundos sonando. -->
+  <!-- La capa exterior deja pasar el toque al vídeo (enseñar el
+       OSD) y solo sus controles lo reciben: sin esto, con el OSD
+       oculto la capa taparía el toque que lo enseña. -->
+  <Grid InputTransparent="True" CascadeInputTransparent="False">
+  <Grid RowDefinitions="Auto,*,Auto" IsVisible="{Binding IsVisible}">
+    <Label Grid.Row="0"
+           Text="{Binding Title}"
+           TextColor="White"
+           FontAttributes="Bold"
+           FontSize="16"
+           LineBreakMode="TailTruncation"
+           MaxLines="1"
+           Padding="12,8"
+           BackgroundColor="#66000000" />
+    <Grid Grid.Row="1">
+      <!-- Rueda de configuración: audio si hay más de una pista y
+           subtítulos si hay alguna, con «Desactivados». -->
+      <Border IsVisible="{Binding IsSettingsVisible}"
+              HorizontalOptions="End"
+              VerticalOptions="Start"
+              Margin="12"
+              Padding="12"
+              WidthRequest="280"
+              BackgroundColor="#E6121212"
+              StrokeShape="RoundRectangle 12,12,12,12">
+        <VerticalStackLayout Spacing="8">
+          <Label Text="Audio"
+                 TextColor="White"
+                 FontAttributes="Bold"
+                 IsVisible="{Binding HasAudioChoice}" />
+          <CollectionView ItemsSource="{Binding AudioTracks}"
+                          SelectedItem="{Binding SelectedAudioTrack}"
+                          SelectionMode="Single"
+                          IsVisible="{Binding HasAudioChoice}"
+                          HeightRequest="120">
+            <CollectionView.ItemTemplate>
+              <DataTemplate x:DataType="viewmodels:PlayerTrackOption">
+                <Grid ColumnDefinitions="Auto,*" Padding="6,8" ColumnSpacing="8">
+                  <VisualStateManager.VisualStateGroups>
+                    <VisualStateGroup x:Name="CommonStates">
+                      <VisualState x:Name="Normal" />
+                      <VisualState x:Name="Selected">
+                        <VisualState.Setters>
+                          <Setter Property="BackgroundColor" Value="#33FFFFFF" />
+                        </VisualState.Setters>
+                      </VisualState>
+                    </VisualStateGroup>
+                  </VisualStateManager.VisualStateGroups>
+                  <Label Grid.Column="0" Text="{Binding SelectedGlyph}" TextColor="White" VerticalOptions="Center" />
+                  <Label Grid.Column="1" Text="{Binding Label}" TextColor="White" VerticalOptions="Center" LineBreakMode="TailTruncation" MaxLines="1" />
+                </Grid>
+              </DataTemplate>
+            </CollectionView.ItemTemplate>
+          </CollectionView>
+          <Label Text="Subtítulos"
+                 TextColor="White"
+                 FontAttributes="Bold"
+                 IsVisible="{Binding HasSubtitleChoice}" />
+          <CollectionView ItemsSource="{Binding SubtitleTracks}"
+                          SelectedItem="{Binding SelectedSubtitleTrack}"
+                          SelectionMode="Single"
+                          IsVisible="{Binding HasSubtitleChoice}"
+                          HeightRequest="120">
+            <CollectionView.ItemTemplate>
+              <DataTemplate x:DataType="viewmodels:PlayerTrackOption">
+                <Grid ColumnDefinitions="Auto,*" Padding="6,8" ColumnSpacing="8">
+                  <VisualStateManager.VisualStateGroups>
+                    <VisualStateGroup x:Name="CommonStates">
+                      <VisualState x:Name="Normal" />
+                      <VisualState x:Name="Selected">
+                        <VisualState.Setters>
+                          <Setter Property="BackgroundColor" Value="#33FFFFFF" />
+                        </VisualState.Setters>
+                      </VisualState>
+                    </VisualStateGroup>
+                  </VisualStateManager.VisualStateGroups>
+                  <Label Grid.Column="0" Text="{Binding SelectedGlyph}" TextColor="White" VerticalOptions="Center" />
+                  <Label Grid.Column="1" Text="{Binding Label}" TextColor="White" VerticalOptions="Center" LineBreakMode="TailTruncation" MaxLines="1" />
+                </Grid>
+              </DataTemplate>
+            </CollectionView.ItemTemplate>
+          </CollectionView>
+        </VerticalStackLayout>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="2"
+          ColumnDefinitions="Auto,Auto,*,Auto,Auto"
+          Padding="8,4"
+          ColumnSpacing="4"
+          BackgroundColor="#66000000"
+          VerticalOptions="End">
+      <Button Grid.Column="0"
+              Text="{Binding PlayPauseGlyph}"
+              Command="{Binding PlayPauseCommand}"
+              BackgroundColor="Transparent"
+              TextColor="White"
+              FontSize="20"
+              WidthRequest="52" />
+      <Button Grid.Column="1"
+              Text="■"
+              Command="{Binding StopCommand}"
+              BackgroundColor="Transparent"
+              TextColor="White"
+              FontSize="18"
+              WidthRequest="52" />
+      <Grid Grid.Column="2" VerticalOptions="Center">
+        <HorizontalStackLayout IsVisible="{Binding IsLive}" Spacing="6" VerticalOptions="Center">
+          <BoxView Color="Red"
+                   WidthRequest="10"
+                   HeightRequest="10"
+                   CornerRadius="5"
+                   VerticalOptions="Center" />
+          <Label Text="EN VIVO"
+                 TextColor="White"
+                 FontAttributes="Bold"
+                 VerticalOptions="Center" />
+        </HorizontalStackLayout>
+        <Grid IsVisible="{Binding IsVod}"
+              ColumnDefinitions="Auto,*,Auto"
+              ColumnSpacing="8"
+              VerticalOptions="Center">
+          <Label Grid.Column="0"
+                 Text="{Binding PositionText}"
+                 TextColor="White"
+                 VerticalOptions="Center" />
+          <Slider Grid.Column="1"
+                  x:Name="SeekSlider"
+                  Minimum="0"
+                  Maximum="{Binding DurationSeconds}"
+                  Value="{Binding PositionSeconds}"
+                  IsEnabled="{Binding IsSeekEnabled}"
+                  VerticalOptions="Center" />
+          <Label Grid.Column="2"
+                 Text="{Binding RemainingText}"
+                 TextColor="White"
+                 VerticalOptions="Center" />
+        </Grid>
+      </Grid>
+      <Button Grid.Column="3"
+              Text="⚙"
+              Command="{Binding ToggleSettingsCommand}"
+              IsVisible="{Binding HasTrackSettings}"
+              BackgroundColor="Transparent"
+              TextColor="White"
+              FontSize="20"
+              WidthRequest="52" />
+      <Button Grid.Column="4"
+              Text="⛶"
+              Command="{Binding FullscreenCommand}"
+              BackgroundColor="Transparent"
+              TextColor="White"
+              FontSize="20"
+              WidthRequest="52" />
+    </Grid>
+  </Grid>
+  <!-- «Siguiente capítulo» fuera del OSD: visible en los últimos
+       10 s aunque el OSD esté oculto (decisión de David en la
+       revisión de la PR #7), para no tener que tocar el vídeo. -->
+  <Button Text="Siguiente capítulo"
+          IsVisible="{Binding ShowNextEpisode}"
+          Command="{Binding NextEpisodeCommand}"
+          HorizontalOptions="End"
+          VerticalOptions="End"
+          Margin="12,12,12,64" />
+  </Grid>
+</ContentView>

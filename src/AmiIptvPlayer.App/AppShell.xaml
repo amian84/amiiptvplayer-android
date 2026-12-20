@@ -47,6 +47,11 @@
                   Route="SettingsPage"
                   ContentTemplate="{DataTemplate views:SettingsPage}" />
   </FlyoutItem>
+  <FlyoutItem x:Name="ChangelogFlyoutItem" Title="Novedades" Icon="changelog.svg">
+    <ShellContent Title="Novedades"
+                  Route="ChangelogPage"
+                  ContentTemplate="{DataTemplate views:ChangelogPage}" />
+  </FlyoutItem>
   <Shell.FlyoutFooter>
     <VerticalStackLayout Padding="16">
       <Label x:Name="VersionLabel"

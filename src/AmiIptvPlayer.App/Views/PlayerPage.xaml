@@ -6,22 +6,56 @@
              x:Class="AmiIptvPlayer.App.Views.PlayerPage"
              x:DataType="viewmodels:PlayerViewModel"
              BackgroundColor="Black">
-  <!-- Reproductor a pantalla completa inmersiva: el vídeo ocupa toda la
-       página, sin barra de navegación ni título superpuesto. La barra de
+  <!-- Reproductor a pantalla completa inmersiva con OSD propio
+       (pauta 51): el vídeo ocupa toda la página, sin controles de
+       serie de ExoPlayer. Tocar cualquier parte del vídeo enseña
+       el OSD, con su flechita en el borde izquierdo que abre el
+       panel lateral deslizándose hacia la derecha. La barra de
        navegación y el menú lateral se ocultan en el code-behind
-       (Shell.SetNavBarIsVisible / SetFlyoutBehavior) y las barras del
-       sistema en MainActivity.SetPlayerFullscreen. Solo se superpone el
-       mensaje de error, y solo cuando lo hay. -->
+       y las barras del sistema en MainActivity. -->
   <Grid>
     <controls:ExoPlayerView x:Name="PlayerElement"
                             Source="{Binding CurrentSource}"
                             IsPlaying="{Binding FullscreenIsPlaying}"
                             ShouldAutoPlay="True"
-                            ShouldShowPlaybackControls="True"
+                            ShouldShowPlaybackControls="False"
+                            PreferredAudioLanguage="{Binding PreferredAudioLanguage}"
+                            PreferredSubtitleLanguage="{Binding PreferredSubtitleLanguage}"
+                            ResumePosition="{Binding FullscreenResumePosition}"
                             Aspect="AspectFit" />
-    <!-- Spinner mientras ExoPlayer almacena en búfer: se apaga cuando el
-         stream abre (MediaOpened) o falla (MediaFailed), nunca se queda
-         girando (pauta 31). -->
+    <!-- Capa de toque sobre el vídeo: enseña/oculta el OSD. Va
+         debajo del OSD y del panel para no robar sus toques. -->
+    <BoxView Color="Transparent">
+      <BoxView.GestureRecognizers>
+        <TapGestureRecognizer Tapped="OnVideoTapped" />
+      </BoxView.GestureRecognizers>
+    </BoxView>
+    <controls:PlayerOsdView x:Name="OsdView" BindingContext="{Binding Osd}" />
+    <!-- Panel lateral con su flechita tirador en el borde
+         izquierdo: cerrado, solo se ve la flechita (cuando el OSD
+         está visible); al darle, el conjunto se desliza hacia la
+         derecha con transición (code-behind). -->
+    <Grid x:Name="SidebarContainer"
+          ColumnDefinitions="320,36"
+          HorizontalOptions="Start"
+          VerticalOptions="Fill"
+          IsVisible="{Binding Osd.IsVisible}">
+      <controls:PlayerSidebarView x:Name="SidebarView" Grid.Column="0" />
+      <Button x:Name="SidebarHandle"
+              Grid.Column="1"
+              Text="❯"
+              Clicked="OnSidebarHandleClicked"
+              BackgroundColor="#66000000"
+              TextColor="White"
+              FontSize="18"
+              Padding="0"
+              VerticalOptions="Center"
+              HeightRequest="72"
+              WidthRequest="36" />
+    </Grid>
+    <!-- Spinner mientras ExoPlayer almacena en búfer: se apaga
+         cuando el stream abre (MediaOpened) o falla
+         (MediaFailed), nunca se queda girando (pauta 31). -->
     <ActivityIndicator IsRunning="{Binding IsBusy}"
                        IsVisible="{Binding IsBusy}"
                        VerticalOptions="Center"

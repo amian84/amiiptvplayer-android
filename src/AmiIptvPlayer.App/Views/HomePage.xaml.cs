@@ -11,6 +11,23 @@ public sealed partial class HomePage : ContentPage
     private readonly ILogger<HomePage> _logger;
     private bool _landscape;
 
+    // Inicio se ha visto en vertical en esta aparición: rotar a
+    // horizontal solo pone pantalla completa si viene de vertical
+    // en Inicio, no al volver de pantalla completa aún en
+    // horizontal (pauta 51), que reabriría el reproductor en
+    // bucle.
+    private bool _seenPortraitWhileVisible;
+
+    // Inicio está en pantalla: un cambio de tamaño con la página
+    // oculta no pone pantalla completa ni marca el vertical.
+    private bool _pageVisible;
+
+    // Suscrita a los eventos del OSD del ViewModel singleton: la
+    // página es transitoria, así que se suscribe al aparecer y
+    // se desuscribe al desaparecer, o cada visita dejaría una
+    // página muerta escuchando (y actuando) para siempre.
+    private bool _subscribedToViewModel;
+
     public HomePage(ChannelsViewModel viewModel, ILogger<HomePage> logger)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
@@ -32,7 +49,74 @@ public sealed partial class HomePage : ContentPage
         // para que la pausa pare el audio y el play no duplique la
         // reproducción.
         InlinePlayer.PlayWhenReadyChanged += OnInlinePlayWhenReadyChanged;
+        // OSD propio (pauta 51): posición, pistas, fin del VOD y
+        // acciones que necesitan el reproductor o navegar.
+        InlinePlayer.PositionChanged += OnInlinePositionChanged;
+        InlinePlayer.TracksChanged += OnInlineTracksChanged;
+        InlinePlayer.PlaybackEnded += OnInlinePlaybackEnded;
+        // Los eventos del OSD (ViewModel singleton) se suscriben
+        // en OnAppearing y se desuscriben en OnDisappearing: esta
+        // página es transitoria y en el constructor fugaría una
+        // instancia por visita. Los del propio ExoPlayerView se
+        // quedan aquí.
     }
+
+    private void SubscribeToViewModel()
+    {
+        if (_subscribedToViewModel)
+        {
+            return;
+        }
+
+        _subscribedToViewModel = true;
+        _viewModel.Osd.SeekRequested += OnInlineSeekRequested;
+        _viewModel.Osd.FullscreenRequested += OnInlineFullscreenRequested;
+        _viewModel.Osd.AudioTrackSelected += OnInlineAudioTrackSelected;
+        _viewModel.Osd.SubtitleTrackSelected += OnInlineSubtitleTrackSelected;
+    }
+
+    private void UnsubscribeFromViewModel()
+    {
+        if (!_subscribedToViewModel)
+        {
+            return;
+        }
+
+        _subscribedToViewModel = false;
+        _viewModel.Osd.SeekRequested -= OnInlineSeekRequested;
+        _viewModel.Osd.FullscreenRequested -= OnInlineFullscreenRequested;
+        _viewModel.Osd.AudioTrackSelected -= OnInlineAudioTrackSelected;
+        _viewModel.Osd.SubtitleTrackSelected -= OnInlineSubtitleTrackSelected;
+    }
+
+    private void OnInlineVideoTapped(object? sender, TappedEventArgs e) =>
+        _viewModel.Osd.ToggleVisible();
+
+    private void OnInlinePositionChanged(object? sender, ExoPlayerPositionChangedEventArgs e) =>
+        _viewModel.ReportInlinePosition(e.Position, e.Duration);
+
+    private void OnInlineTracksChanged(object? sender, ExoPlayerTracksChangedEventArgs e) =>
+        _viewModel.ReportInlineTracks(e.AudioTracks, e.SubtitleTracks);
+
+    private void OnInlinePlaybackEnded(object? sender, EventArgs e) =>
+        _ = SafeFireAndForget.RunAsync(_viewModel.HandleInlinePlaybackEndedAsync(), _logger);
+
+    private void OnInlineSeekRequested(object? sender, TimeSpan position) =>
+        InlinePlayer.SeekTo(position);
+
+    private void OnInlineAudioTrackSelected(object? sender, PlayerTrackOption track) =>
+        InlinePlayer.SelectAudioTrack(track.Id);
+
+    private void OnInlineSubtitleTrackSelected(object? sender, PlayerTrackOption track) =>
+        InlinePlayer.SelectSubtitleTrack(track.Id);
+
+    // Botón de pantalla completa del OSD en línea: entra a
+    // pantalla completa con lo seleccionado, sonando o en pausa
+    // por donde iba.
+    private void OnInlineFullscreenRequested(object? sender, EventArgs e) =>
+        _ = SafeFireAndForget.RunAsync(
+            _viewModel.EnterInlineFullscreenCommand.ExecuteAsync(null),
+            _logger);
 
     // El stream en línea no se pudo cargar o decodificar: mismo mensaje
     // en español que en el reproductor a pantalla completa y el error
@@ -55,12 +139,15 @@ public sealed partial class HomePage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        SubscribeToViewModel();
+        _pageVisible = true;
+        _seenPortraitWhileVisible = false;
+        _viewModel.SetHomeVisible(true);
         InlinePlayer.IsPlaybackActive = true;
-        // Al volver a Inicio se reanuda el canal que estaba sonando (si lo
-        // había); la pausa al salir está en OnDisappearing.
-        // ResumeInline reanuda si estaba en pausa; si el coordinador ya
-        // decía que sonaba pero el nativo estaba parado (desincronía),
-        // InlineIsPlaying lo reafirma con Play() igualmente (pauta 55).
+        // Al volver a Inicio, lo seleccionado se queda en pausa
+        // por donde iba, sin autorreproducir (pauta 51), salvo que
+        // el ajuste de autorreproducción esté activado: entonces
+        // ResumeInline reanuda y Play() lo reafirma (pauta 55).
         if (_viewModel.ResumeInline() || _viewModel.InlineIsPlaying)
         {
             InlinePlayer.Play();
@@ -79,6 +166,15 @@ public sealed partial class HomePage : ContentPage
     protected override void OnDisappearing()
     {
         base.OnDisappearing();
+        _pageVisible = false;
+        UnsubscribeFromViewModel();
+        _viewModel.SetHomeVisible(false);
+        (TimeSpan position, TimeSpan duration) = InlinePlayer.GetPosition();
+        if (duration > TimeSpan.Zero)
+        {
+            _viewModel.ReportInlinePosition(position, duration);
+        }
+
         InlinePlayer.IsPlaybackActive = false;
         InlinePlayer.Pause();
         _viewModel.PauseInline();
@@ -99,12 +195,34 @@ public sealed partial class HomePage : ContentPage
     {
         base.OnSizeAllocated(width, height);
         bool landscape = width > height;
+        if (!landscape && _pageVisible)
+        {
+            _seenPortraitWhileVisible = true;
+        }
+
         if (landscape == _landscape)
         {
             return;
         }
 
+        bool enterFullscreen = HomeFullscreenPolicy.ShouldEnterFullscreen(
+            width,
+            height,
+            _pageVisible,
+            _seenPortraitWhileVisible,
+            _viewModel.HasInlineChannel);
         _landscape = landscape;
+        if (enterFullscreen)
+        {
+            // Pasar a horizontal en Inicio con algo seleccionado
+            // pone pantalla completa por defecto (pauta 51):
+            // cuenta el tamaño, así que también la pantalla
+            // dividida en horizontal (decisión de David en la
+            // revisión de la PR #7).
+            _ = SafeFireAndForget.RunAsync(
+                _viewModel.EnterInlineFullscreenCommand.ExecuteAsync(null),
+                _logger);
+        }
         if (landscape)
         {
             RootGrid.ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star)];

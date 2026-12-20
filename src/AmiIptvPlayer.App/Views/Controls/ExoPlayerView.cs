@@ -66,6 +66,30 @@ public sealed class ExoPlayerView : View
         typeof(ExoPlayerView),
         false);
 
+    // Idiomas preferidos de Ajustes (pauta 51): el manejador los
+    // aplica con TrackSelectionParameters al cargar cada fuente
+    // (audio español y subtítulos desactivados por defecto).
+    public static readonly BindableProperty PreferredAudioLanguageProperty = BindableProperty.Create(
+        nameof(PreferredAudioLanguage),
+        typeof(string),
+        typeof(ExoPlayerView),
+        "es");
+
+    public static readonly BindableProperty PreferredSubtitleLanguageProperty = BindableProperty.Create(
+        nameof(PreferredSubtitleLanguage),
+        typeof(string),
+        typeof(ExoPlayerView),
+        "off");
+
+    // Posición a retomar al cargar la fuente (pauta 51): por dónde
+    // iba el VOD al pasar de Inicio a pantalla completa o al
+    // volver. Null o cero, desde el principio.
+    public static readonly BindableProperty ResumePositionProperty = BindableProperty.Create(
+        nameof(ResumePosition),
+        typeof(TimeSpan?),
+        typeof(ExoPlayerView),
+        default(TimeSpan?));
+
     public static readonly BindableProperty AspectProperty = BindableProperty.Create(
         nameof(Aspect),
         typeof(Aspect),
@@ -102,6 +126,24 @@ public sealed class ExoPlayerView : View
         set => SetValue(IsPlaybackActiveProperty, value);
     }
 
+    public string PreferredAudioLanguage
+    {
+        get => (string)GetValue(PreferredAudioLanguageProperty);
+        set => SetValue(PreferredAudioLanguageProperty, value);
+    }
+
+    public string PreferredSubtitleLanguage
+    {
+        get => (string)GetValue(PreferredSubtitleLanguageProperty);
+        set => SetValue(PreferredSubtitleLanguageProperty, value);
+    }
+
+    public TimeSpan? ResumePosition
+    {
+        get => (TimeSpan?)GetValue(ResumePositionProperty);
+        set => SetValue(ResumePositionProperty, value);
+    }
+
     public Aspect Aspect
     {
         get => (Aspect)GetValue(AspectProperty);
@@ -122,6 +164,17 @@ public sealed class ExoPlayerView : View
     // nunca discrepen.
     public event EventHandler<ExoPlayerPlayWhenReadyChangedEventArgs>? PlayWhenReadyChanged;
 
+    // Posición/duración para el OSD (pauta 51), sondeada por la
+    // vista mientras está activa.
+    public event EventHandler<ExoPlayerPositionChangedEventArgs>? PositionChanged;
+
+    // Pistas de audio/subtítulos del stream para la rueda del OSD.
+    public event EventHandler<ExoPlayerTracksChangedEventArgs>? TracksChanged;
+
+    // El VOD terminó (pauta 51): siguiente capítulo automático si
+    // es un episodio y el ajuste está activado.
+    public event EventHandler? PlaybackEnded;
+
     public void Play()
     {
         SetKeepScreenOn(IsPlaybackActive);
@@ -140,12 +193,61 @@ public sealed class ExoPlayerView : View
         (Handler as IExoPlayerViewHandler)?.Stop();
     }
 
+    public void SeekTo(TimeSpan position) =>
+        (Handler as IExoPlayerViewHandler)?.SeekTo(position);
+
+    public void SelectAudioTrack(string trackId) =>
+        (Handler as IExoPlayerViewHandler)?.SelectAudioTrack(trackId);
+
+    public void SelectSubtitleTrack(string trackId) =>
+        (Handler as IExoPlayerViewHandler)?.SelectSubtitleTrack(trackId);
+
+    // Posición inmediata, para guardarla antes de salir o traspasar
+    // el reproductor sin esperar al siguiente sondeo.
+    public (TimeSpan Position, TimeSpan Duration) GetPosition() =>
+        (Handler as IExoPlayerViewHandler)?.GetPosition() ?? (TimeSpan.Zero, TimeSpan.Zero);
+
+    // Sondeo de posición para el OSD: solo mientras la vista es la
+    // visible y hay fuente; una vista no activa nunca sondea ni
+    // avisa (instancias viejas ligadas al ViewModel singleton).
+    private IDispatcherTimer? _positionTimer;
+
+    private void EnsurePositionTimer()
+    {
+        if (_positionTimer is not null)
+        {
+            return;
+        }
+
+        _positionTimer = Dispatcher.CreateTimer();
+        _positionTimer.Interval = TimeSpan.FromMilliseconds(500);
+        _positionTimer.Tick += (_, _) =>
+        {
+            if (!IsPlaybackActive || Source is null)
+            {
+                return;
+            }
+
+            (TimeSpan position, TimeSpan duration) = GetPosition();
+            PositionChanged?.Invoke(
+                this,
+                new ExoPlayerPositionChangedEventArgs(position, duration));
+        };
+        _positionTimer.Start();
+    }
+
     protected override void OnHandlerChanged()
     {
         base.OnHandlerChanged();
         if (Handler is null)
         {
             SetKeepScreenOn(false);
+            _positionTimer?.Stop();
+            _positionTimer = null;
+        }
+        else
+        {
+            EnsurePositionTimer();
         }
     }
 
@@ -173,6 +275,26 @@ public sealed class ExoPlayerView : View
     }
 
     internal void RaiseMediaOpened() => MediaOpened?.Invoke(this, EventArgs.Empty);
+
+    internal void RaiseTracksChanged(
+        IReadOnlyList<ViewModels.PlayerTrackOption> audioTracks,
+        IReadOnlyList<ViewModels.PlayerTrackOption> subtitleTracks)
+    {
+        if (IsPlaybackActive)
+        {
+            TracksChanged?.Invoke(
+                this,
+                new ExoPlayerTracksChangedEventArgs(audioTracks, subtitleTracks));
+        }
+    }
+
+    internal void RaisePlaybackEnded()
+    {
+        if (IsPlaybackActive)
+        {
+            PlaybackEnded?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     internal void RaiseMediaFailed(string? errorMessage) =>
         MediaFailed?.Invoke(this, new ExoPlayerMediaFailedEventArgs(errorMessage));
