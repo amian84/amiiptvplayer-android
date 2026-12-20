@@ -49,7 +49,7 @@
   2026-12-15 tras ser avisado de que ahí iba el aviso GPL). El `MediaElement` del toolkit se eliminó del todo
   (tampoco hay servicio en primer plano ni notificación).
 
-## Reglas (Bundleport .NET)
+## Reglas de código (.NET)
 
 - Gestión central de paquetes (`Directory.Packages.props`); nunca poner
   `Version=` en un `.csproj`.
@@ -917,7 +917,7 @@
 - Commits como David (amian84), sin mencionar al asistente.
 - Cada feature en una rama desde `main`: `feature/texto_descriptivo`.
 - Se abre PR por feature; cada PR se revisa en un chat aparte con la skill
-  `bundleport-code-reviewer` (partes .NET) y todos los chequeos mecánicos.
+  de revisión de código (partes .NET) y todos los chequeos mecánicos.
 
 ## Adaptaciones MAUI
 
