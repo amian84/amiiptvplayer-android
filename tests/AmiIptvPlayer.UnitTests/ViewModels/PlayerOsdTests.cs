@@ -185,8 +185,8 @@ public sealed class PlayerOsdTests
                 new PlayerTrackOption(PlayerTrackOption.SubtitlesOffId, "Desactivados", true),
                 new PlayerTrackOption("1:0", "Español", false),
             ]);
-        osd.ToggleSettingsCommand.Execute(null);
-        osd.IsSettingsVisible.Should().BeTrue();
+        osd.ToggleAudioListCommand.Execute(null);
+        osd.IsAudioListVisible.Should().BeTrue();
 
         // Mismo título, otro episodio: la identidad manda.
         osd.SetSelection("Serie S01E01", isLive: false, isPlaying: true, entryNumber: 11);
@@ -195,7 +195,7 @@ public sealed class PlayerOsdTests
         osd.DurationSeconds.Should().Be(0);
         osd.HasNextEpisode.Should().BeFalse();
         osd.ShowNextEpisode.Should().BeFalse();
-        osd.IsSettingsVisible.Should().BeFalse();
+        osd.IsTrackListVisible.Should().BeFalse();
         osd.AudioTracks.Should().BeEmpty();
         osd.SubtitleTracks.Should().BeEmpty();
         osd.SelectedAudioTrack.Should().BeNull();
@@ -226,7 +226,7 @@ public sealed class PlayerOsdTests
     }
 
     [Fact]
-    public void Should_CloseSettingsWheel_When_TracksNoLongerOfferChoice()
+    public void Should_CloseTrackList_When_TracksNoLongerOfferChoice()
     {
         var osd = new PlayerOsdViewModel();
         osd.SetSelection("Peli", isLive: false, isPlaying: true, entryNumber: 2);
@@ -236,13 +236,13 @@ public sealed class PlayerOsdTests
                 new PlayerTrackOption("0:1", "Inglés", false),
             ],
             []);
-        osd.ToggleSettingsCommand.Execute(null);
-        osd.IsSettingsVisible.Should().BeTrue();
+        osd.ToggleAudioListCommand.Execute(null);
+        osd.IsAudioListVisible.Should().BeTrue();
 
         osd.SetTracks([new PlayerTrackOption("0:0", "Español", true)], []);
 
         osd.HasTrackSettings.Should().BeFalse();
-        osd.IsSettingsVisible.Should().BeFalse();
+        osd.IsTrackListVisible.Should().BeFalse();
     }
 
     [Fact]
@@ -558,5 +558,70 @@ public sealed class PlayerOsdTests
         viewModel.HasUnreadNews.Should().BeTrue();
         viewModel.Title.Should()
             .Be("Novedades de la versión 1.0.2 respecto a la versión anterior 1.0.1");
+    }
+
+    // Pauta 82: audio y subtítulos por separado, cada icono abre
+    // solo su lista y abrir una cierra la otra.
+    [Fact]
+    public void Should_OpenOnlyOneTrackList_When_TogglingAudioAndSubtitles()
+    {
+        var osd = new PlayerOsdViewModel();
+        osd.SetSelection("Peli", isLive: false, isPlaying: true, entryNumber: 2);
+        osd.SetTracks(
+            [
+                new PlayerTrackOption("0:0", "Español", true),
+                new PlayerTrackOption("0:1", "Inglés", false),
+            ],
+            [
+                new PlayerTrackOption(PlayerTrackOption.SubtitlesOffId, "Desactivados", true),
+                new PlayerTrackOption("1:0", "Español", false),
+            ]);
+
+        osd.ToggleAudioListCommand.Execute(null);
+        osd.IsAudioListVisible.Should().BeTrue();
+        osd.IsSubtitleListVisible.Should().BeFalse();
+
+        osd.ToggleSubtitleListCommand.Execute(null);
+        osd.IsAudioListVisible.Should().BeFalse();
+        osd.IsSubtitleListVisible.Should().BeTrue();
+
+        osd.ToggleSubtitleListCommand.Execute(null);
+        osd.IsTrackListVisible.Should().BeFalse();
+    }
+
+    // Pauta 82: la lista enseña hasta cinco filas y el resto con
+    // scroll, en vez de cortarse con la altura fija anterior.
+    [Fact]
+    public void Should_CapTrackListHeightAtFiveRows_When_ManyTracks()
+    {
+        var osd = new PlayerOsdViewModel();
+        osd.SetSelection("Peli", isLive: false, isPlaying: true, entryNumber: 2);
+        osd.SetTracks(
+            Enumerable.Range(0, 8)
+                .Select(i => new PlayerTrackOption($"0:{i}", $"Audio {i}", i == 0))
+                .ToList(),
+            []);
+
+        osd.ToggleAudioListCommand.Execute(null);
+
+        osd.TrackListHeight.Should().Be(5 * 44d);
+    }
+
+    [Fact]
+    public void Should_CloseTrackList_When_TrackIsChosen()
+    {
+        var osd = new PlayerOsdViewModel();
+        osd.SetSelection("Peli", isLive: false, isPlaying: true, entryNumber: 2);
+        osd.SetTracks(
+            [
+                new PlayerTrackOption("0:0", "Español", true),
+                new PlayerTrackOption("0:1", "Inglés", false),
+            ],
+            []);
+        osd.ToggleAudioListCommand.Execute(null);
+
+        osd.SelectedAudioTrack = osd.AudioTracks[1];
+
+        osd.IsTrackListVisible.Should().BeFalse();
     }
 }

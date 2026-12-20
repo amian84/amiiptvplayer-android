@@ -7,6 +7,36 @@ namespace AmiIptvPlayer.App.Views.Controls;
 // barra de progreso con el ViewModel; el resto son bindings.
 public sealed partial class PlayerOsdView : ContentView
 {
+    // Pauta 82: en el reproductor pequeño de Inicio la lista de
+    // pistas es una hoja inferior a todo el ancho; a pantalla
+    // completa va a la derecha con ancho máximo.
+    public static readonly BindableProperty IsCompactProperty = BindableProperty.Create(
+        nameof(IsCompact),
+        typeof(bool),
+        typeof(PlayerOsdView),
+        defaultValue: false,
+        propertyChanged: OnIsCompactChanged);
+
+    public bool IsCompact
+    {
+        get => (bool)GetValue(IsCompactProperty);
+        set => SetValue(IsCompactProperty, value);
+    }
+
+    private static void OnIsCompactChanged(
+        BindableObject bindable,
+        object oldValue,
+        object newValue)
+    {
+        if (bindable is PlayerOsdView view && newValue is bool isCompact)
+        {
+            view.TrackSheet.HorizontalOptions = isCompact
+                ? LayoutOptions.Fill
+                : LayoutOptions.End;
+            view.TrackSheet.WidthRequest = isCompact ? -1 : 320;
+        }
+    }
+
     public PlayerOsdView()
     {
         InitializeComponent();
