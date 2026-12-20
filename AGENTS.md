@@ -628,8 +628,10 @@
   del OSD es `StopAndClearSelection`.
 - Registro de versiones: carpeta `changelog/` en la raíz del
   repo con un `changelog/<versión>.md` por versión (cambios
-  respecto a la anterior, en español de usuario; cómo añadir y
-  recopilar al etiquetar, en `changelog/README.md`) y un
+  respecto a la anterior, en español de usuario, en resumen
+  corto y coloquial en primera persona —«He renovado…»—, 5-7
+  viñetas breves sin detalle técnico; cómo añadir y recopilar
+  al etiquetar, en `changelog/README.md`) y un
   marcador `changelog/published.txt` con la última versión
   publicada, embebidos en la app (`EmbeddedResource` en el
   csproj, sin el README) y sin red. Entrada «Novedades» abajo

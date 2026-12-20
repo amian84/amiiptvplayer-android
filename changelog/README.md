@@ -2,7 +2,10 @@
 
 Un archivo por versión, con los cambios de esa versión respecto a
 la anterior, en español y en lenguaje de usuario (lo que se nota
-al usar la app, no detalles internos). El marcador
+al usar la app, no detalles internos). Estilo: resumen corto y
+coloquial, en primera persona, como quien cuenta los cambios que
+hizo («He renovado…», «he añadido…»), con 5-7 viñetas breves como
+mucho y sin enumerar cada ajuste ni detalle técnico. El marcador
 `published.txt` lleva la última versión publicada (una línea,
 p. ej. `1.0.1`); los archivos de versiones ya publicadas se
 quedan como historial, para que el título de una release nombre
