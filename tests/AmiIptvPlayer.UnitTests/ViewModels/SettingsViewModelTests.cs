@@ -358,17 +358,28 @@ public sealed class SettingsViewModelTests
     [Fact]
     public async Task Should_NotBlockUi_When_PlaylistIsRefreshed()
     {
-        ChannelsViewModel channels = CreateChannelsViewModel();
+        // La descarga del refresco queda retenida tras una puerta:
+        // sin ella puede terminar antes de comprobar el mensaje
+        // intermedio y el test falla por carrera (CI #17).
+        var refreshGate = new TaskCompletionSource<PlaylistCatalog>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        bool holdRefresh = false;
+        IPlaylistLoader loader = Substitute.For<IPlaylistLoader>();
+        loader.LoadAsync(Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<PlaylistCatalogOptions>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>())
+            .Returns(_ => holdRefresh ? refreshGate.Task : Task.FromResult(SampleParsed));
+        ChannelsViewModel channels = CreateChannelsViewModel(loader);
         await channels.InitializeAsync(TestContext.Current.CancellationToken);
         await channels.WhenEpgEnrichedAsync();
         SettingsViewModel viewModel = CreateViewModel(channels);
         await viewModel.LoadCommand.ExecuteAsync(null);
         _notificationService.ClearReceivedCalls();
+        holdRefresh = true;
 
         await viewModel.RefreshPlaylistCommand.ExecuteAsync(null);
 
         viewModel.IsBusy.Should().BeFalse();
         viewModel.PlaylistStatusMessage.Should().Be("Actualizando la lista en segundo plano…");
+        refreshGate.SetResult(SampleParsed);
         await viewModel.WhenPlaylistRefreshCompletedAsync();
         viewModel.PlaylistStatusMessage.Should().Be("Lista actualizada.");
         _notificationService.Received(1).Notify(
