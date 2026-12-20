@@ -1,9 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="..\AmiIptvPlayer.Core.props" />
-  <PropertyGroup>
-    <AssemblyName>AmiIptvPlayer.Domain</AssemblyName>
-    <RootNamespace>AmiIptvPlayer.Domain</RootNamespace>
-    <!-- No se empaqueta solo: viaja dentro de AmiIptv.Core. -->
-    <IsPackable>false</IsPackable>
-  </PropertyGroup>
-</Project>
