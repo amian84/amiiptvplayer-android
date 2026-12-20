@@ -76,10 +76,10 @@ dotnet format --verify-no-changes
 ```
 
 Las pruebas unitarias no necesitan el emulador ni la carga de trabajo
-MAUI: cubren `AmiIptvPlayer.Domain`, `AmiIptvPlayer.Application`,
-`AmiIptvPlayer.Infrastructure` y los ViewModels (compilados enlazados
-en el proyecto de tests). Se ejecutan en proceso con
-Microsoft.Testing.Platform (xUnit v3, NSubstitute, AwesomeAssertions),
+MAUI: cubren el núcleo `AmiIptv.Core` (paquete NuGet) y los
+ViewModels (compilados enlazados en el proyecto de tests). Se
+ejecutan en proceso con Microsoft.Testing.Platform (xUnit v3,
+NSubstitute, AwesomeAssertions),
 así que también se pueden lanzar directamente con:
 
 ```bash
@@ -90,10 +90,9 @@ dotnet run --project tests/AmiIptvPlayer.UnitTests -c Release
 
 ```text
 src/
-  AmiIptvPlayer.Domain/         # Modelos, Result/Result<T>, errores, temas, EPG. Solo BCL.
-  AmiIptvPlayer.Application/    # PlaylistService, ThemeService, puertos, opciones.
-  AmiIptvPlayer.Infrastructure/ # Adaptador de AmiIptvParser, EPG XMLTV, almacenamiento local JSON, DI.
   AmiIptvPlayer.App/            # App MAUI (solo Android): vistas, ViewModels y reproductor propio.
+                                # El núcleo (listas, EPG, favoritos, historial, ajustes)
+                                # llega como paquete NuGet AmiIptv.Core.
   AmiIptvPlayer.Media3.Ffmpeg/  # Binding del AAR de la extensión FFmpeg de Media3 (Jellyfin).
 tests/
   AmiIptvPlayer.UnitTests/      # xUnit v3, NSubstitute, AwesomeAssertions.

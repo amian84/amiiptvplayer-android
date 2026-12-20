@@ -5,19 +5,17 @@
 - .NET 10, C# con `Nullable` activado y avisos como errores.
 - .NET MAUI 10, solo Android en la v1 (`net10.0-android`).
 - Núcleo `AmiIptv.Core` (2026-12-20): Domain + Application +
-  Infrastructure son `net10.0` sin MAUI ni Android y están listos
-  para mudarse a su propio repositorio y publicarse en NuGet.
-  Un solo paquete con los tres ensamblados (empaqueta
-  Infrastructure, `PackageId=AmiIptv.Core`, versión 0.1.0 en
-  `src/AmiIptvPlayer.Core.props`, README y changelog en
-  `docs/core/`); la app lo consume por referencia de proyecto en
-  local, sin publicar aún. API pública controlada con
-  PublicApiAnalyzers: todo símbolo público nuevo va a
-  `PublicAPI.Unshipped.txt` de su proyecto o el build falla
-  (RS0016). Nada de referencias a plataforma en el núcleo: lo
-  vigila `CorePackagingTests`. El contrato del reproductor
-  (Player.Abstractions) y los ViewModels quedan para pasos
-  posteriores; no moverlos en la extracción.
+  Infrastructure viven en su propio repositorio
+  (`amian84/amiiptvplayer-core`) y se publican en NuGet como un
+  solo paquete con los tres ensamblados. Esta app lo consume por
+  `PackageReference` (versión central en
+  `Directory.Packages.props`); ya no hay proyectos del núcleo en
+  este repo ni referencias de proyecto a ellos. Cambios del
+  núcleo se hacen en su repo, se publica versión nueva y aquí se
+  sube la versión central. Nada de referencias a plataforma en
+  el núcleo: lo vigila `CorePackagingTests` contra el paquete.
+  El contrato del reproductor (Player.Abstractions) y los
+  ViewModels quedan para pasos posteriores.
 - AmiIptvParser 1.1.0 (NuGet), el motor común de las apps IPTV de
   David: `PlaylistLoader` carga la lista por URL o desde el path del
   JSON local ya procesado, `PlaylistCatalog` exporta ese JSON para la
@@ -28,8 +26,9 @@
   Cuándo refrescar lo decide la app; la librería solo carga, exporta y
   consulta. El motor propio anterior (agrupación, separadores, filtro
   de adultos, series, caché de lista en Domain) se borró: no
-  reimplementarlo en la app. Lo de la app se queda: favoritos,
-  historial, EPG, ajustes, UI y reproductor. La fila de la UI sigue
+  reimplementarlo en la app. Favoritos, historial, EPG y ajustes
+  viven en el núcleo `AmiIptv.Core`; en esta app quedan la UI y el
+  reproductor. La fila de la UI sigue
   siendo `Domain.Models.Channel` + `ChannelItemViewModel`, creada solo
   para la ventana visible mapeando desde `PlaylistEntry` con la URL
   resuelta contra la URL de la lista (la librería no resuelve URL
@@ -50,7 +49,7 @@
   2026-12-15 tras ser avisado de que ahí iba el aviso GPL). El `MediaElement` del toolkit se eliminó del todo
   (tampoco hay servicio en primer plano ni notificación).
 
-## Reglas (Bundleport .NET)
+## Reglas de código (.NET)
 
 - Gestión central de paquetes (`Directory.Packages.props`); nunca poner
   `Version=` en un `.csproj`.
@@ -653,7 +652,7 @@
   versión en ejecución (release X.Y.Z, su archivo, toda la
   diferencia respecto a la anterior, que es la suma de las
   builds de por medio acumuladas en ese archivo; build
-  `1.0.0-build.{hash}`, solo novedades de sus cambios desde la
+  `X.Y.Z-build.{hash}`, solo novedades de sus cambios desde la
   última publicada: el archivo más reciente solo si es mayor
   que la de `published.txt`, sin repetir las de la release
   anterior y con texto neutro si aún no lleva cambios nuevos).
@@ -918,7 +917,7 @@
 - Commits como David (amian84), sin mencionar al asistente.
 - Cada feature en una rama desde `main`: `feature/texto_descriptivo`.
 - Se abre PR por feature; cada PR se revisa en un chat aparte con la skill
-  `bundleport-code-reviewer` (partes .NET) y todos los chequeos mecánicos.
+  de revisión de código (partes .NET) y todos los chequeos mecánicos.
 
 ## Adaptaciones MAUI
 

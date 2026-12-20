@@ -7,10 +7,12 @@ using Xunit;
 
 namespace AmiIptvPlayer.UnitTests;
 
-// El núcleo AmiIptv.Core (Domain + Application + Infrastructure) es
-// net10.0 sin plataforma: si un ensamblado del núcleo empezara a
-// referenciar MAUI o Android, dejaría de poder mudarse a su propio
-// repositorio y a las demás plataformas.
+// El núcleo AmiIptv.Core (Domain + Application + Infrastructure)
+// llega como paquete NuGet y es net10.0 sin plataforma: si un
+// ensamblado del núcleo empezara a referenciar MAUI o Android,
+// dejaría de valer para las demás plataformas. La versión esperada
+// de abajo es la del paquete consumido: al subir AmiIptv.Core en
+// Directory.Packages.props hay que actualizarla aquí también.
 public sealed class CorePackagingTests
 {
     private static readonly Assembly[] CoreAssemblies =
