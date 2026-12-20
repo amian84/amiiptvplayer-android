@@ -669,6 +669,11 @@
   y se compara con la versión de novedades del build (no con el
   hash, para que cada build de la misma próxima versión no lo
   reencienda; la siguiente versión sí).
+  Cada versión tiene además su gemelo en inglés
+  `changelog/<versión>.en.md` (mismos cambios, mismo estilo),
+  excluido del embebido: es la sección «Changelog» de la página
+  de la release en GitHub, que el workflow recoge de ese archivo
+  y antepone a las notas generadas.
 - Ajustes: sin botón «Cuenta Xtream» (eliminado); campo «Clave API de TMDB
   (opcional)» con guardado por botón (`IAppSettingsStore`, clave
   `TmdbApiKey`, vacía por defecto). Refrescar la EPG y la lista va por

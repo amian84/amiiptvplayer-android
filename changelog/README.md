@@ -43,8 +43,17 @@ publicada).
    mayor que la anterior y menor o igual que la nueva forma parte
    de la release (normalmente será solo el de la nueva versión,
    porque los cambios se fueron apuntando ahí).
-2. Usar ese contenido como notas de la release, tal cual o
-   resumido.
+2. La página de la release en GitHub lleva, además de las notas
+   generadas, una sección «Changelog» con los mismos cambios que
+   Novedades pero en inglés: cada `changelog/<versión>.md` tiene
+   su gemelo `changelog/<versión>.en.md` con la traducción (mismo
+   estilo corto y en primera persona), que se mantiene a la par
+   al añadir cada viñeta. El workflow de release lo recoge
+   automáticamente de `changelog/<versión>.en.md` y lo antepone
+   a las notas generadas; si falta el archivo, la release sale
+   solo con las notas generadas. El gemelo en inglés no va
+   embebido en la app (excluido en el csproj): Novedades sigue
+   en español.
 3. Tras publicar, actualizar `published.txt` con la versión
    recién publicada (en el primer commit posterior a la
    etiqueta): a partir de ahí las builds ya no repiten las
