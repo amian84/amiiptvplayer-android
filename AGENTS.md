@@ -577,13 +577,15 @@
   sustituyen a la rueda—: cada uno sale solo si hay elección
   (audio con más de una pista, subtítulos con alguna y su
   «Desactivados») y abre solo su lista, nunca las dos; la lista
-  va en hoja anclada abajo sobre la barra (en línea a todo el
-  ancho, a pantalla completa a la derecha con ancho máximo),
-  altura de hasta cinco filas con scroll siempre visible, y se
-  cierra al elegir pista. La barra inferior va en dos filas
-  (progreso en la suya; controles y tiempos en la otra) para
-  que los tiempos no se pisen con la barra en el reproductor
-  pequeño, botón de pantalla completa y
+  va en hoja anclada abajo ocupando toda la altura del OSD (en
+  línea a todo el ancho sobre la barra de controles, con tres
+  filas visibles porque el vídeo mide 220 de alto; a pantalla
+  completa a la derecha con ancho máximo y por encima de la
+  barra, con cinco), scroll siempre visible, y se cierra al
+  elegir pista. La barra inferior va en dos filas (progreso
+  con sus tiempos en la suya, encogiendo entre ellos;
+  controles en la otra) para que los tiempos no se pisen en
+  el reproductor pequeño, botón de pantalla completa y
   «Siguiente capítulo» abajo a la derecha en los últimos 10 s de
   un episodio con siguiente, visible aunque el OSD esté oculto
   (va fuera de la capa del OSD en `PlayerOsdView`). Posición: el coordinador guarda la

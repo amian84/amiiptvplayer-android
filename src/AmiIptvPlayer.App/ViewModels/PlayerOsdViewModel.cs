@@ -9,8 +9,8 @@ namespace AmiIptvPlayer.App.ViewModels;
 // a los controles de serie de ExoPlayer (UseController
 // desactivado): play/pausa, stop, directo con «EN VIVO» o VOD con
 // barra de progreso y tiempos, iconos separados de audio y
-// subtítulos (pauta 82), botón de pantalla completa y «Siguiente capítulo»
-// en los últimos 10 s de un episodio. No reproduce nada por sí
+// subtítulos (pauta 82), botón de pantalla completa y
+// «Siguiente capítulo» en los últimos 10 s de un episodio. No reproduce nada por sí
 // mismo: avisa por eventos y el ViewModel dueño (Inicio o
 // pantalla completa) actúa sobre el coordinador único. El mismo
 // OSD sirve en línea y a pantalla completa; la barra lateral es
@@ -25,6 +25,11 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
 
     // Ventana del botón «Siguiente capítulo» (pauta 51).
     public static readonly TimeSpan NextEpisodeWindow = TimeSpan.FromSeconds(10);
+
+    // Alto de cada fila de pista; la plantilla de la lista lo
+    // usa tal cual para que la altura calculada case con las
+    // filas que se ven.
+    public const double TrackRowHeight = 44d;
 
     private readonly TimeProvider _timeProvider;
 
@@ -169,15 +174,34 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
 
     public bool HasSubtitleChoice => SubtitleTracks.Count > 1;
 
-    public bool HasTrackSettings => HasAudioChoice || HasSubtitleChoice;
-
     public bool IsTrackListVisible => IsAudioListVisible || IsSubtitleListVisible;
 
-    // Altura de la lista abierta: hasta cinco filas visibles y
-    // scroll claro para el resto (pauta 82), en vez de la altura
-    // fija que cortaba la lista en la captura de David.
+    // Filas que caben en la lista abierta: cinco a pantalla
+    // completa y tres en el reproductor pequeño de Inicio, que
+    // mide 220 de alto y con cinco la hoja se salía del vídeo
+    // (la vista lo ajusta con SetMaxVisibleTrackRows).
+    public int MaxVisibleTrackRows { get; private set; } = 5;
+
+    // Altura de la lista abierta: hasta MaxVisibleTrackRows
+    // filas visibles y scroll claro para el resto (pauta 82),
+    // en vez de la altura fija que cortaba la lista en la
+    // captura de David.
     public double TrackListHeight =>
-        Math.Min(IsAudioListVisible ? AudioTracks.Count : SubtitleTracks.Count, 5) * 44d;
+        Math.Min(
+            IsAudioListVisible ? AudioTracks.Count : SubtitleTracks.Count,
+            MaxVisibleTrackRows) * TrackRowHeight;
+
+    public void SetMaxVisibleTrackRows(int rows)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
+        if (MaxVisibleTrackRows == rows)
+        {
+            return;
+        }
+
+        MaxVisibleTrackRows = rows;
+        OnPropertyChanged(nameof(TrackListHeight));
+    }
 
     // Botón «Siguiente capítulo» abajo a la derecha en los
     // últimos 10 s de un episodio que tiene siguiente.
@@ -246,6 +270,7 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
         }
 
         NotifyTrackChoicesChanged();
+        OnPropertyChanged(nameof(TrackListHeight));
         OnPropertyChanged(nameof(RemainingText));
         OnPropertyChanged(nameof(ShowNextEpisode));
     }
@@ -400,18 +425,28 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
     [RelayCommand]
     private void ToggleAudioList()
     {
+        // Sin elección no se abre una lista vacía (el icono ni
+        // sale); cerrar la abierta siempre vale.
+        if (!IsAudioListVisible && !HasAudioChoice)
+        {
+            return;
+        }
+
         IsAudioListVisible = !IsAudioListVisible;
         IsSubtitleListVisible = false;
-        OnPropertyChanged(nameof(TrackListHeight));
         RestartAutoHide();
     }
 
     [RelayCommand]
     private void ToggleSubtitleList()
     {
+        if (!IsSubtitleListVisible && !HasSubtitleChoice)
+        {
+            return;
+        }
+
         IsSubtitleListVisible = !IsSubtitleListVisible;
         IsAudioListVisible = false;
-        OnPropertyChanged(nameof(TrackListHeight));
         RestartAutoHide();
     }
 
@@ -421,27 +456,10 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
         IsSubtitleListVisible = false;
     }
 
-    [RelayCommand]
-    private void SelectAudioTrack(PlayerTrackOption track)
-    {
-        ArgumentNullException.ThrowIfNull(track);
-        AudioTrackSelected?.Invoke(this, track);
-        RestartAutoHide();
-    }
-
-    [RelayCommand]
-    private void SelectSubtitleTrack(PlayerTrackOption track)
-    {
-        ArgumentNullException.ThrowIfNull(track);
-        SubtitleTrackSelected?.Invoke(this, track);
-        RestartAutoHide();
-    }
-
     private void NotifyTrackChoicesChanged()
     {
         OnPropertyChanged(nameof(HasAudioChoice));
         OnPropertyChanged(nameof(HasSubtitleChoice));
-        OnPropertyChanged(nameof(HasTrackSettings));
     }
 
     private void RestartAutoHide()
@@ -490,12 +508,14 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
     partial void OnIsAudioListVisibleChanged(bool value)
     {
         OnPropertyChanged(nameof(IsTrackListVisible));
+        OnPropertyChanged(nameof(TrackListHeight));
         RestartAutoHide();
     }
 
     partial void OnIsSubtitleListVisibleChanged(bool value)
     {
         OnPropertyChanged(nameof(IsTrackListVisible));
+        OnPropertyChanged(nameof(TrackListHeight));
         RestartAutoHide();
     }
 

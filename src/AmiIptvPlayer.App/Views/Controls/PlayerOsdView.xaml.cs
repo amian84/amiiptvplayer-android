@@ -3,13 +3,18 @@ using AmiIptvPlayer.App.ViewModels;
 
 namespace AmiIptvPlayer.App.Views.Controls;
 
-// OSD propio (pauta 51): la vista solo conecta el arrastre de la
-// barra de progreso con el ViewModel; el resto son bindings.
+// OSD propio (pauta 51): la vista conecta el arrastre de la
+// barra de progreso y la forma de la hoja de pistas (pauta 82)
+// con el ViewModel; el resto son bindings.
 public sealed partial class PlayerOsdView : ContentView
 {
     // Pauta 82: en el reproductor pequeño de Inicio la lista de
-    // pistas es una hoja inferior a todo el ancho; a pantalla
-    // completa va a la derecha con ancho máximo.
+    // pistas es una hoja inferior a todo el ancho, sobre la
+    // barra de controles y con tres filas visibles (el vídeo
+    // mide 220 de alto: sobre la barra solo cabía una fila, que
+    // era la queja de David); a pantalla completa va a la
+    // derecha con ancho máximo, sobre la barra sin taparla y
+    // con cinco filas.
     public static readonly BindableProperty IsCompactProperty = BindableProperty.Create(
         nameof(IsCompact),
         typeof(bool),
@@ -23,18 +28,37 @@ public sealed partial class PlayerOsdView : ContentView
         set => SetValue(IsCompactProperty, value);
     }
 
+    private PlayerOsdViewModel? _viewModel;
+
     private static void OnIsCompactChanged(
         BindableObject bindable,
         object oldValue,
         object newValue)
     {
-        if (bindable is PlayerOsdView view && newValue is bool isCompact)
+        if (bindable is PlayerOsdView view)
         {
-            view.TrackSheet.HorizontalOptions = isCompact
-                ? LayoutOptions.Fill
-                : LayoutOptions.End;
-            view.TrackSheet.WidthRequest = isCompact ? -1 : 320;
+            view.ApplyCompact();
         }
+    }
+
+    // La forma de la hoja depende de IsCompact y el tope de
+    // filas vive en el ViewModel, que puede llegar después de
+    // IsCompact (en HomePage.xaml va antes que BindingContext):
+    // se aplica al cambiar cualquiera de los dos.
+    private void ApplyCompact()
+    {
+        TrackSheet.HorizontalOptions = IsCompact
+            ? LayoutOptions.Fill
+            : LayoutOptions.End;
+        TrackSheet.WidthRequest = IsCompact ? -1 : 320;
+        // En línea la hoja tapa la barra de controles mientras
+        // está abierta (se cierra al elegir pista); a pantalla
+        // completa queda por encima de ella, sin tapar los
+        // iconos que la abren y la cierran.
+        TrackSheet.Margin = IsCompact
+            ? new Thickness(12)
+            : new Thickness(12, 12, 12, 100);
+        ViewModel?.SetMaxVisibleTrackRows(IsCompact ? 3 : 5);
     }
 
     public PlayerOsdView()
@@ -50,11 +74,21 @@ public sealed partial class PlayerOsdView : ContentView
 
     private void OnBindingContextChanged(object? sender, EventArgs e)
     {
-        if (ViewModel is { } viewModel)
+        // Sin desuscribir el anterior, un ViewModel viejo podría
+        // seguir cambiando InputTransparent de esta vista.
+        if (_viewModel is not null)
         {
-            viewModel.PropertyChanged += OnViewModelPropertyChanged;
-            InputTransparent = !viewModel.IsVisible;
+            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         }
+
+        _viewModel = ViewModel;
+        if (_viewModel is not null)
+        {
+            _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+            InputTransparent = !_viewModel.IsVisible;
+        }
+
+        ApplyCompact();
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
