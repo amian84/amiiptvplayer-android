@@ -390,7 +390,10 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
 
     // Botón atrás de Android y gesto atrás: con el panel lateral
     // abierto lo cierran; si no, cierran el reproductor y vuelven
-    // a la sección desde la que se abrió.
+    // a la sección desde la que se abrió. Volviendo a Inicio,
+    // igual que con el botón de pantalla completa: sin parar, lo
+    // que sonaba sigue sonando en línea y lo pausado sigue en
+    // pausa.
     protected override bool OnBackButtonPressed()
     {
         if (_sidebarViewModel.IsOpen)
@@ -399,7 +402,9 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
             return true;
         }
 
-        _ = SafeFireAndForget.RunAsync(ExitPlayerAsync(), _logger);
+        _ = SafeFireAndForget.RunAsync(
+            _originPageName == "HomePage" ? ExitToInlineAsync() : ExitPlayerAsync(),
+            _logger);
         return true;
     }
 

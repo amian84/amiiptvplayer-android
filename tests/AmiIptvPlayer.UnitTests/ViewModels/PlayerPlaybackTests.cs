@@ -330,6 +330,57 @@ public sealed class PlayerPlaybackTests
         viewModel.InlineSource.Should().Be(NewsUri.AbsoluteUri);
     }
 
+    // Volver a Inicio saliendo de pantalla completa no es volver
+    // navegando desde otra sección: si sonaba, sigue sonando en
+    // línea aunque el ajuste de autorreproducir esté desactivado
+    // (prueba en el móvil de la PR #7). La marca de traspaso se
+    // consume una vez: la siguiente vuelta navegando sí pausa.
+    [Fact]
+    public async Task Should_KeepPlaying_When_ReturningHomeFromFullscreen()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        await player.PlayChannelAsync(channel, TestContext.Current.CancellationToken);
+
+        player.ExitToInline();
+        bool resumed = viewModel.ResumeInline();
+
+        resumed.Should().BeTrue();
+        coordinator.IsPlaying.Should().BeTrue();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+        viewModel.InlineIsPlaying.Should().BeTrue();
+        viewModel.InlineChannel.Should().Be(channel);
+
+        viewModel.PauseInline();
+        bool resumedAgain = viewModel.ResumeInline();
+
+        resumedAgain.Should().BeFalse();
+        viewModel.InlineIsPlaying.Should().BeFalse();
+    }
+
+    // En pausa en pantalla completa, al volver a Inicio sigue en
+    // pausa por donde iba, sin autorreproducir.
+    [Fact]
+    public async Task Should_StayPaused_When_ReturningHomeFromFullscreenPaused()
+    {
+        (ChannelsViewModel viewModel, PlayerViewModel player, PlaybackCoordinator coordinator) =
+            await CreateLoadedPlaybackAsync(TestContext.Current.CancellationToken);
+        ChannelItemViewModel channel = viewModel.VisibleChannels[0];
+        await player.PlayChannelAsync(channel, TestContext.Current.CancellationToken);
+        coordinator.Pause(PlaybackTarget.Fullscreen);
+
+        player.ExitToInline();
+        bool resumed = viewModel.ResumeInline();
+
+        resumed.Should().BeFalse();
+        coordinator.IsPlaying.Should().BeFalse();
+        coordinator.ActiveTarget.Should().Be(PlaybackTarget.Inline);
+        viewModel.InlineIsPlaying.Should().BeFalse();
+        viewModel.InlineChannel.Should().Be(channel);
+        viewModel.InlineSource.Should().Be(NewsUri.AbsoluteUri);
+    }
+
     [Fact]
     public void Should_NotResume_When_ResumeInlineIsCalledWithoutChannel()
     {

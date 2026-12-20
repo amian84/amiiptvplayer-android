@@ -589,7 +589,12 @@
   (`QueryMoviesWindow`, orden por título), spinner overlay si
   carga, tocar reproduce sin salir, guarda historial igual que
   desde Canales (best-effort) y cierra el panel, atrás con el
-  panel abierto lo cierra. Botón
+  panel abierto lo cierra. Filas y total de la ventana salen de
+  la misma consulta al catálogo: pedir el total aparte con
+  ventana de tamaño 0 lanzaba en la librería (`Take` debe ser
+  positivo) y el panel quedaba vacío con solo el encabezado
+  (prueba en el móvil de la PR #7; tests directos del
+  `PlayerSidebarViewModel` para canal y película). Botón
   de pantalla completa del OSD: en línea entra (sonando o en
   pausa, como estaba; pasar a horizontal en Inicio con algo
   seleccionado también entra —cuenta el tamaño, así que también
@@ -598,13 +603,20 @@
   reabrir al volver aún en horizontal;
   `HomeFullscreenPolicy`)
   y a pantalla completa sale a la vista de origen: si venía de
-  Inicio en línea sin parar (sigue en línea sonando o en pausa;
-  `OnDisappearing` no hace StopAll en ese traspaso), desde otra
-  vista como el atrás (para y conserva el canal). Al entrar en
-  Inicio con algo seleccionado se queda en pausa por donde iba,
-  sin autorreproducir; solo suena con el play del OSD o eligiendo
-  algo desde Inicio (ajuste «Reproducir automáticamente al
-  volver a Inicio», defecto desactivado). Series: al terminar un
+  Inicio en línea sin parar (sigue en línea sonando o en pausa,
+  también saliendo con el atrás; `OnDisappearing` no hace
+  StopAll en ese traspaso), desde otra vista como el atrás
+  (para y conserva el canal). Al entrar en Inicio navegando
+  desde otra sección con algo seleccionado se queda en pausa
+  por donde iba, sin autorreproducir; solo suena con el play
+  del OSD o eligiendo algo desde Inicio (ajuste «Reproducir
+  automáticamente al volver a Inicio», defecto desactivado).
+  Volver a Inicio saliendo de pantalla completa no es eso:
+  continúa tal como estaba allí, sonando si sonaba y en pausa
+  si estaba en pausa (el traspaso a en línea marca esa vuelta
+  en el coordinador, `ConsumeInlineTransfer`, y `ResumeInline`
+  la consume una vez sin aplicar el ajuste; aclaración de
+  David en la prueba en el móvil de la PR #7). Series: al terminar un
   episodio pasa solo al siguiente (siguiente de la temporada y
   si no, primero de la siguiente; ajuste defecto sí), también en
   línea; con el automático desactivado se queda en pausa al

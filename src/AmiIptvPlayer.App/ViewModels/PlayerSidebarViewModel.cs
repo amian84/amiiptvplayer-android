@@ -114,7 +114,7 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
         {
             int sequence = _loadSequence;
             int skip = SidebarWindow.NextSkip(_total, Rows.Count);
-            List<PlayerSidebarRowViewModel> rows = await Task.Run(
+            (List<PlayerSidebarRowViewModel> rows, _) = await Task.Run(
                 () => QueryRows(skip, ChannelsViewModel.WindowSize),
                 cancellationToken);
             if (sequence != _loadSequence || !IsOpen)
@@ -217,7 +217,11 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
     // Primera ventana: en serie se resuelven primero sus
     // temporadas (índice de la librería, sin crear items) y las
     // filas salen de ahí; en canal/película, consulta por ventana
-    // al catálogo.
+    // al catálogo. Filas y total salen de la misma consulta: pedir
+    // el total aparte con una ventana de tamaño 0 lanzaba en la
+    // librería (Take debe ser positivo), la excepción se tragaba
+    // al cargar y el panel quedaba vacío con solo el encabezado
+    // (prueba en el móvil de la PR #7).
     private (List<PlayerSidebarRowViewModel> Rows, int Total) LoadFirstWindow(
         ChannelItemViewModel? current)
     {
@@ -226,33 +230,28 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
             _seriesSeasons = _channelsViewModel.SeriesSidebarSeasons(current);
         }
 
-        _total = _mode is DomainContentKind.Episode
-            ? _seriesSeasons.Sum(season => season.Episodes.Count + 1)
-            : QueryTotal();
-        return (QueryRows(0, ChannelsViewModel.WindowSize), _total);
+        return QueryRows(0, ChannelsViewModel.WindowSize);
     }
 
-    private int QueryTotal() => _mode is DomainContentKind.Movie
-        ? _channelsViewModel.QueryMoviesWindow(GroupName, null, 0, 0).Total
-        : _channelsViewModel.QueryLiveWindow(GroupName, 0, 0).Total;
-
-    private List<PlayerSidebarRowViewModel> QueryRows(int skip, int take)
+    private (List<PlayerSidebarRowViewModel> Rows, int Total) QueryRows(int skip, int take)
     {
         if (_mode is DomainContentKind.Episode)
         {
-            return SeriesRows(skip, take);
+            int seriesTotal = _seriesSeasons.Sum(season => season.Episodes.Count + 1);
+            return (SeriesRows(skip, take), seriesTotal);
         }
 
-        (IReadOnlyList<ChannelItemViewModel> items, _) = _mode is DomainContentKind.Movie
+        (IReadOnlyList<ChannelItemViewModel> items, int total) = _mode is DomainContentKind.Movie
             ? _channelsViewModel.QueryMoviesWindow(GroupName, null, skip, take)
             : _channelsViewModel.QueryLiveWindow(GroupName, skip, take);
         int currentNumber = _channelsViewModel.CurrentPlaybackEntryNumber;
-        return items
+        var rows = items
             .Select(item => new PlayerSidebarRowViewModel(item.Title, item, PlayRowCommand)
             {
                 IsCurrent = IsCurrentItem(item, currentNumber),
             })
             .ToList();
+        return (rows, total);
     }
 
     // Filas de la serie en ventana: encabezado de temporada y sus

@@ -51,6 +51,14 @@ public interface IPlaybackCoordinator
     // completa a Inicio sin parar si venía sonando en línea).
     void TransferTo(PlaybackTarget target);
 
+    // La próxima aparición de Inicio viene de salir de pantalla
+    // completa (traspaso a en línea): debe conservar lo que
+    // sonaba o estaba en pausa tal cual, sin aplicar el ajuste de
+    // no autorreproducir al volver a Inicio, que es para cuando
+    // se vuelve navegando desde otra sección. Se consume una
+    // sola vez; devuelve true si había traspaso pendiente.
+    bool ConsumeInlineTransfer();
+
     // El reproductor nativo informa de su posición (pauta 51): se
     // guarda solo si es el canal actual, para retomarla al cambiar
     // de reproductor o al volver a Inicio.

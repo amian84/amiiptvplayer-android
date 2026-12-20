@@ -2187,11 +2187,15 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // está activado.
     public void SetHomeVisible(bool visible) => _homeVisible = visible;
 
-    // Entrada en Inicio (HomePage.OnAppearing, pauta 51): con algo
-    // seleccionado se queda en pausa por donde iba, sin
-    // autorreproducir; solo suena con el play del OSD o eligiendo
-    // algo desde Inicio. Si el ajuste «Reproducir automáticamente
-    // al volver a Inicio» está activado, reanuda como antes.
+    // Entrada en Inicio (HomePage.OnAppearing, pauta 51): si se
+    // vuelve navegando desde otra sección, lo seleccionado se
+    // queda en pausa por donde iba, sin autorreproducir; solo
+    // suena con el play del OSD o eligiendo algo desde Inicio.
+    // Si el ajuste «Reproducir automáticamente al volver a
+    // Inicio» está activado, reanuda como antes. Pero si se
+    // vuelve saliendo de pantalla completa, continúa tal como
+    // estaba allí: sonando si sonaba, en pausa si estaba en
+    // pausa (aclaración de David en la prueba de la PR #7).
     // Devuelve true si debe sonar (la página reafirma con Play()).
     public bool ResumeInline()
     {
@@ -2205,6 +2209,11 @@ public sealed partial class ChannelsViewModel : ObservableObject
             // Suena a pantalla completa: Inicio no le quita el
             // relevo por aparecer debajo.
             return false;
+        }
+
+        if (_playbackCoordinator.ConsumeInlineTransfer())
+        {
+            return _playbackCoordinator.IsPlaying;
         }
 
         if (_autoPlayOnReturnHome)
