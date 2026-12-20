@@ -129,12 +129,6 @@ AmiIptvPlayer.Infrastructure.Persistence.ThemeStore.ThemeStore(AmiIptvPlayer.Inf
 AmiIptvPlayer.Infrastructure.Playlists.PlaylistClientAdapter
 AmiIptvPlayer.Infrastructure.Playlists.PlaylistClientAdapter.LoadAsync(System.Uri! playlistUri, string! userAgent, AmiIptvParser.PlaylistCatalogOptions! options, System.Threading.CancellationToken cancellationToken, System.TimeSpan? downloadTimeout = null) -> System.Threading.Tasks.Task<AmiIptvParser.PlaylistCatalog!>!
 AmiIptvPlayer.Infrastructure.Playlists.PlaylistClientAdapter.PlaylistClientAdapter(System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILogger<AmiIptvParser.PlaylistLoader!>! logger, System.TimeProvider? timeProvider = null) -> void
-const AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.EpgAttemptTimeoutSeconds = 60 -> int
-const AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.EpgMaxRetryAttempts = 1 -> int
-const AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.EpgTotalTimeoutSeconds = 120 -> int
-const AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.PlaylistAttemptTimeoutSeconds = 60 -> int
-const AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.PlaylistMaxRetryAttempts = 3 -> int
-const AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.PlaylistTotalTimeoutSeconds = 300 -> int
 const AmiIptvPlayer.Infrastructure.Epg.XmlTvParser.MaxDecompressedBytes = 209715200 -> long
 const AmiIptvPlayer.Infrastructure.Logging.AppLogService.MaxFileSizeBytes = 1048576 -> long
 const AmiIptvPlayer.Infrastructure.Persistence.EpgDiagnosticsFileStore.MaxReportLength = 64000 -> int
@@ -151,7 +145,6 @@ override AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.GetHashCode
 override AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.ToString() -> string!
 static AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.AddApplication(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.AddInfrastructure(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.ShouldRetryPlaylistRequest(Polly.Outcome<System.Net.Http.HttpResponseMessage!> outcome) -> bool
 static AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.operator !=(AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile? left, AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile? right) -> bool
 static AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.operator ==(AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile? left, AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile? right) -> bool
 static AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.operator !=(AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile? left, AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile? right) -> bool

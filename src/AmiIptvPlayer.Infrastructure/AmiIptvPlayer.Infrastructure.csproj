@@ -26,6 +26,11 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Los tests prueban constantes y predicados internos de
+         resiliencia sin exponerlos en el API del paquete. -->
+    <InternalsVisibleTo Include="AmiIptvPlayer.UnitTests" />
+  </ItemGroup>
+  <ItemGroup>
     <None Include="..\..\docs\core\README.md" Pack="true" PackagePath="\" />
     <None Include="..\..\docs\core\CHANGELOG.md" Pack="true" PackagePath="\" />
   </ItemGroup>
