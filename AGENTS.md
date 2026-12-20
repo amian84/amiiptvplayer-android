@@ -26,8 +26,9 @@
   Cuándo refrescar lo decide la app; la librería solo carga, exporta y
   consulta. El motor propio anterior (agrupación, separadores, filtro
   de adultos, series, caché de lista en Domain) se borró: no
-  reimplementarlo en la app. Lo de la app se queda: favoritos,
-  historial, EPG, ajustes, UI y reproductor. La fila de la UI sigue
+  reimplementarlo en la app. Favoritos, historial, EPG y ajustes
+  viven en el núcleo `AmiIptv.Core`; en esta app quedan la UI y el
+  reproductor. La fila de la UI sigue
   siendo `Domain.Models.Channel` + `ChannelItemViewModel`, creada solo
   para la ventana visible mapeando desde `PlaylistEntry` con la URL
   resuelta contra la URL de la lista (la librería no resuelve URL
@@ -651,7 +652,7 @@
   versión en ejecución (release X.Y.Z, su archivo, toda la
   diferencia respecto a la anterior, que es la suma de las
   builds de por medio acumuladas en ese archivo; build
-  `1.0.0-build.{hash}`, solo novedades de sus cambios desde la
+  `X.Y.Z-build.{hash}`, solo novedades de sus cambios desde la
   última publicada: el archivo más reciente solo si es mayor
   que la de `published.txt`, sin repetir las de la release
   anterior y con texto neutro si aún no lleva cambios nuevos).

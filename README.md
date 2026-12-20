@@ -77,8 +77,9 @@ dotnet format --verify-no-changes
 
 Las pruebas unitarias no necesitan el emulador ni la carga de trabajo
 MAUI: cubren el núcleo `AmiIptv.Core` (paquete NuGet) y los
-ViewModels (compilados enlazados en el proyecto de tests). Se ejecutan en proceso con
-Microsoft.Testing.Platform (xUnit v3, NSubstitute, AwesomeAssertions),
+ViewModels (compilados enlazados en el proyecto de tests). Se
+ejecutan en proceso con Microsoft.Testing.Platform (xUnit v3,
+NSubstitute, AwesomeAssertions),
 así que también se pueden lanzar directamente con:
 
 ```bash
