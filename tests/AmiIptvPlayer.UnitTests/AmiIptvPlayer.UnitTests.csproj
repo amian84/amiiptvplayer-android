@@ -12,10 +12,6 @@
     <NoWarn>$(NoWarn);CA1707</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\AmiIptvPlayer.Application\AmiIptvPlayer.Application.csproj" />
-    <ProjectReference Include="..\..\src\AmiIptvPlayer.Infrastructure\AmiIptvPlayer.Infrastructure.csproj" />
-  </ItemGroup>
-  <ItemGroup>
     <!-- The view-models live in the MAUI head (net10.0-android) and cannot be
     project-referenced from this net10.0 test host. Their sources are compiled
     here, linked, against the net10.0 targets of the MAUI packages, so the
@@ -30,6 +26,7 @@
     <Compile Include="..\..\src\AmiIptvPlayer.App\Services\BackNavigationPolicy.cs" Link="Linked\Services\BackNavigationPolicy.cs" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="AmiIptv.Core" />
     <PackageReference Include="AmiIptvParser" />
     <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="CommunityToolkit.Mvvm" />

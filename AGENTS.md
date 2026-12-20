@@ -5,19 +5,17 @@
 - .NET 10, C# con `Nullable` activado y avisos como errores.
 - .NET MAUI 10, solo Android en la v1 (`net10.0-android`).
 - Núcleo `AmiIptv.Core` (2026-12-20): Domain + Application +
-  Infrastructure son `net10.0` sin MAUI ni Android y están listos
-  para mudarse a su propio repositorio y publicarse en NuGet.
-  Un solo paquete con los tres ensamblados (empaqueta
-  Infrastructure, `PackageId=AmiIptv.Core`, versión 0.1.0 en
-  `src/AmiIptvPlayer.Core.props`, README y changelog en
-  `docs/core/`); la app lo consume por referencia de proyecto en
-  local, sin publicar aún. API pública controlada con
-  PublicApiAnalyzers: todo símbolo público nuevo va a
-  `PublicAPI.Unshipped.txt` de su proyecto o el build falla
-  (RS0016). Nada de referencias a plataforma en el núcleo: lo
-  vigila `CorePackagingTests`. El contrato del reproductor
-  (Player.Abstractions) y los ViewModels quedan para pasos
-  posteriores; no moverlos en la extracción.
+  Infrastructure viven en su propio repositorio
+  (`amian84/amiiptvplayer-core`) y se publican en NuGet como un
+  solo paquete con los tres ensamblados. Esta app lo consume por
+  `PackageReference` (versión central en
+  `Directory.Packages.props`); ya no hay proyectos del núcleo en
+  este repo ni referencias de proyecto a ellos. Cambios del
+  núcleo se hacen en su repo, se publica versión nueva y aquí se
+  sube la versión central. Nada de referencias a plataforma en
+  el núcleo: lo vigila `CorePackagingTests` contra el paquete.
+  El contrato del reproductor (Player.Abstractions) y los
+  ViewModels quedan para pasos posteriores.
 - AmiIptvParser 1.1.0 (NuGet), el motor común de las apps IPTV de
   David: `PlaylistLoader` carga la lista por URL o desde el path del
   JSON local ya procesado, `PlaylistCatalog` exporta ese JSON para la

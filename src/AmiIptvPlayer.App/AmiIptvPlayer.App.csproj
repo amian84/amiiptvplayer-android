@@ -9,7 +9,7 @@
     <ApplicationId>com.amian84.amiiptvplayer</ApplicationId>
     <ApplicationTitle>AmiIptvPlayer</ApplicationTitle>
     <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationDisplayVersion>1.0.2</ApplicationDisplayVersion>
     <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
     <MauiEnableXamlCBindingWithSourceCompilation>true</MauiEnableXamlCBindingWithSourceCompilation>
   </PropertyGroup>
@@ -50,14 +50,13 @@
                       LogicalName="changelog/published.txt" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\AmiIptvPlayer.Application\AmiIptvPlayer.Application.csproj" />
-    <ProjectReference Include="..\AmiIptvPlayer.Infrastructure\AmiIptvPlayer.Infrastructure.csproj" />
     <!-- Binding de la extensión FFmpeg de Media3 (Jellyfin, GPL-3.0):
          el AAR se empaqueta en el APK y DefaultRenderersFactory lo carga
          por reflexión; sin esta referencia el AAR no llegaría a la app. -->
     <ProjectReference Include="..\AmiIptvPlayer.Media3.Ffmpeg\AmiIptvPlayer.Media3.Ffmpeg.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="AmiIptv.Core" />
     <PackageReference Include="AmiIptvParser" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Microsoft.Maui.Controls" />
