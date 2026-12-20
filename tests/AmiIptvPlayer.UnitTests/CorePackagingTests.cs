@@ -31,7 +31,8 @@ public sealed class CorePackagingTests
         referenced.Should().NotContain(name =>
             name.StartsWith("Microsoft.Maui", StringComparison.Ordinal)
             || name.StartsWith("Xamarin.Android", StringComparison.Ordinal)
-            || name.StartsWith("AndroidX", StringComparison.Ordinal));
+            || name.StartsWith("AndroidX", StringComparison.Ordinal)
+            || name.StartsWith("Mono.Android", StringComparison.Ordinal));
     }
 
     [Fact]

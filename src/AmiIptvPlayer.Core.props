@@ -10,7 +10,7 @@
     <Version>0.1.0</Version>
     <Authors>David Amian</Authors>
     <Copyright>Copyright (c) 2026 David Amian</Copyright>
-    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/amian84/amiiptvplayer-android</PackageProjectUrl>
     <RepositoryUrl>https://github.com/amian84/amiiptvplayer-android</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
@@ -20,7 +20,8 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
-    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <!-- PublicAPI.Shipped/Unshipped.txt los añade el propio paquete
+         PublicApiAnalyzers (buildTransitive); no repetirlos aquí o
+         quedan duplicados como AdditionalFiles. -->
   </ItemGroup>
 </Project>

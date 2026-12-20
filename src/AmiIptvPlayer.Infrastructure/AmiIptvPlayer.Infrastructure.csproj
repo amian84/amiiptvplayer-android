@@ -30,11 +30,15 @@
     <None Include="..\..\docs\core\CHANGELOG.md" Pack="true" PackagePath="\" />
   </ItemGroup>
   <Target Name="IncludeCoreAssembliesInPackage">
+    <!-- La ruta de salida la dice cada proyecto (GetTargetPath), no
+         una ruta bin\... supuesta: con UseArtifactsOutput u otro
+         OutputPath, la ruta supuesta empaquetaría DLLs viejas de un
+         build anterior sin avisar. -->
+    <MSBuild Projects="..\AmiIptvPlayer.Domain\AmiIptvPlayer.Domain.csproj;..\AmiIptvPlayer.Application\AmiIptvPlayer.Application.csproj" Targets="GetTargetPath" BuildInParallel="true">
+      <Output TaskParameter="TargetOutputs" ItemName="_CoreAssemblyInPackage" />
+    </MSBuild>
     <ItemGroup>
-      <!-- Rutas de salida conocidas: TFM fijo net10.0 en
-           Directory.Build.props y sin OutputPath propio. -->
-      <BuildOutputInPackage Include="..\AmiIptvPlayer.Domain\bin\$(Configuration)\net10.0\AmiIptvPlayer.Domain.dll" />
-      <BuildOutputInPackage Include="..\AmiIptvPlayer.Application\bin\$(Configuration)\net10.0\AmiIptvPlayer.Application.dll" />
+      <BuildOutputInPackage Include="@(_CoreAssemblyInPackage)" />
     </ItemGroup>
   </Target>
 </Project>

@@ -6,8 +6,9 @@ ajustes, exportar/importar la configuración y notificaciones
 internas, sobre [AmiIptvParser](https://github.com/amian84/AmiIptvParser).
 
 Es `net10.0` sin plataforma: no sabe de Android, MAUI ni de
-ningún reproductor. Cada app le pasa lo suyo (rutas de
-almacenamiento, `HttpClient`, reloj) y enchufa su interfaz y su
+ningún reproductor. `AddInfrastructure` registra lo genérico
+(descarga con resiliencia, reloj del sistema); cada app aporta
+sus rutas de almacenamiento y enchufa su interfaz y su
 reproductor por los puertos de Application.
 
 ## Piezas
@@ -32,4 +33,4 @@ cada proyecto y cualquier cambio en ella sale en la revisión.
 
 ## Licencia
 
-GPL-3.0, como el resto del repositorio (ver `LICENSE`).
+MIT, como AmiIptvParser (ver `LICENSE` del repositorio del paquete). La app Android sigue siendo GPL-3.0.
