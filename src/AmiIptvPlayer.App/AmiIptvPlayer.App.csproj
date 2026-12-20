@@ -42,7 +42,7 @@
          «Novedades» enseñe los cambios de la versión en
          ejecución sin red. El README de la carpeta no viaja. -->
     <EmbeddedResource Include="..\..\changelog\*.md"
-                      Exclude="..\..\changelog\README.md"
+                      Exclude="..\..\changelog\README.md;..\..\changelog\*.en.md"
                       LogicalName="changelog/%(Filename)%(Extension)" />
     <!-- Última versión publicada: una build solo enseña
          novedades de un archivo mayor que esa. -->

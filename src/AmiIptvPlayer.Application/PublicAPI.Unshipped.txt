@@ -1,0 +1,277 @@
+#nullable enable
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.<Clone>$() -> AmiIptvPlayer.Application.Configuration.AppConfigurationExport!
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.ActivePlaylistId.get -> string?
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.ActivePlaylistId.init -> void
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.AppConfigurationExport(int Version, System.DateTimeOffset ExportedAtUtc, System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Application.Configuration.ExportedPlaylist!>! Playlists, string? ActivePlaylistId, AmiIptvPlayer.Application.Configuration.ExportedSettings! Settings, AmiIptvPlayer.Application.Configuration.ExportedTheme? Theme, System.Collections.Generic.IReadOnlyList<string!>! Favourites, System.Collections.Generic.IReadOnlyList<string!>! History) -> void
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.Deconstruct(out int Version, out System.DateTimeOffset ExportedAtUtc, out System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Application.Configuration.ExportedPlaylist!>! Playlists, out string? ActivePlaylistId, out AmiIptvPlayer.Application.Configuration.ExportedSettings! Settings, out AmiIptvPlayer.Application.Configuration.ExportedTheme? Theme, out System.Collections.Generic.IReadOnlyList<string!>! Favourites, out System.Collections.Generic.IReadOnlyList<string!>! History) -> void
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.Equals(AmiIptvPlayer.Application.Configuration.AppConfigurationExport? other) -> bool
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.ExportedAtUtc.get -> System.DateTimeOffset
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.ExportedAtUtc.init -> void
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.Favourites.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.Favourites.init -> void
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.History.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.History.init -> void
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.Playlists.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Application.Configuration.ExportedPlaylist!>!
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.Playlists.init -> void
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.Settings.get -> AmiIptvPlayer.Application.Configuration.ExportedSettings!
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.Settings.init -> void
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.Theme.get -> AmiIptvPlayer.Application.Configuration.ExportedTheme?
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.Theme.init -> void
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.Version.get -> int
+AmiIptvPlayer.Application.Configuration.AppConfigurationExport.Version.init -> void
+AmiIptvPlayer.Application.Configuration.ConfigurationTransferService
+AmiIptvPlayer.Application.Configuration.ConfigurationTransferService.ConfigurationTransferService(AmiIptvPlayer.Application.Ports.IPlaylistStore! playlistStore, AmiIptvPlayer.Application.Ports.IFavouriteStore! favouriteStore, AmiIptvPlayer.Application.Ports.IHistoryStore! historyStore, AmiIptvPlayer.Application.Ports.IAppSettingsStore! appSettingsStore, AmiIptvPlayer.Application.Ports.IThemeStore! themeStore, System.TimeProvider! timeProvider, AmiIptvPlayer.Application.Ports.IPlaylistCacheStore? playlistCacheStore = null, AmiIptvPlayer.Application.Ports.IEpgGuideStore? epgGuideStore = null, AmiIptvPlayer.Application.Ports.IEpgMatchStore? epgMatchStore = null) -> void
+AmiIptvPlayer.Application.Configuration.ConfigurationTransferService.ExportJsonAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string!>!
+AmiIptvPlayer.Application.Configuration.ConfigurationTransferService.ImportAsync(AmiIptvPlayer.Application.Configuration.AppConfigurationExport! export, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Results.Result!>!
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.<Clone>$() -> AmiIptvPlayer.Application.Configuration.ExportedPlaylist!
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.Deconstruct(out string! Id, out string! Name, out string! Url, out string! UserAgent, out int TimeoutSeconds, out string! EpgMode, out string? EpgCustomUrl) -> void
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.EpgCustomUrl.get -> string?
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.EpgCustomUrl.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.EpgMode.get -> string!
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.EpgMode.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.Equals(AmiIptvPlayer.Application.Configuration.ExportedPlaylist? other) -> bool
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.ExportedPlaylist(string! Id, string! Name, string! Url, string! UserAgent, int TimeoutSeconds, string! EpgMode, string? EpgCustomUrl) -> void
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.Id.get -> string!
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.Id.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.Name.get -> string!
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.Name.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.TimeoutSeconds.get -> int
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.TimeoutSeconds.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.Url.get -> string!
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.Url.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.UserAgent.get -> string!
+AmiIptvPlayer.Application.Configuration.ExportedPlaylist.UserAgent.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings
+AmiIptvPlayer.Application.Configuration.ExportedSettings.<Clone>$() -> AmiIptvPlayer.Application.Configuration.ExportedSettings!
+AmiIptvPlayer.Application.Configuration.ExportedSettings.AutoPlayNextEpisode.get -> bool?
+AmiIptvPlayer.Application.Configuration.ExportedSettings.AutoPlayNextEpisode.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings.AutoPlayOnReturnHome.get -> bool?
+AmiIptvPlayer.Application.Configuration.ExportedSettings.AutoPlayOnReturnHome.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings.DebugLoggingEnabled.get -> bool
+AmiIptvPlayer.Application.Configuration.ExportedSettings.DebugLoggingEnabled.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings.Deconstruct(out bool ResetFiltersOnTabChange, out bool HideSeparators, out bool GroupChannels, out bool HideAdultContent, out int EpgRefreshIntervalHours, out int PlaylistRefreshIntervalHours, out bool RefreshPlaylistOnStartup, out bool DebugLoggingEnabled, out string? TmdbApiKey, out string? PreferredAudioLanguage, out string? PreferredSubtitleLanguage, out bool? AutoPlayOnReturnHome, out bool? AutoPlayNextEpisode) -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings.EpgRefreshIntervalHours.get -> int
+AmiIptvPlayer.Application.Configuration.ExportedSettings.EpgRefreshIntervalHours.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings.Equals(AmiIptvPlayer.Application.Configuration.ExportedSettings? other) -> bool
+AmiIptvPlayer.Application.Configuration.ExportedSettings.ExportedSettings(bool ResetFiltersOnTabChange, bool HideSeparators, bool GroupChannels, bool HideAdultContent, int EpgRefreshIntervalHours, int PlaylistRefreshIntervalHours, bool RefreshPlaylistOnStartup, bool DebugLoggingEnabled, string? TmdbApiKey, string? PreferredAudioLanguage = null, string? PreferredSubtitleLanguage = null, bool? AutoPlayOnReturnHome = null, bool? AutoPlayNextEpisode = null) -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings.GroupChannels.get -> bool
+AmiIptvPlayer.Application.Configuration.ExportedSettings.GroupChannels.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings.HideAdultContent.get -> bool
+AmiIptvPlayer.Application.Configuration.ExportedSettings.HideAdultContent.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings.HideSeparators.get -> bool
+AmiIptvPlayer.Application.Configuration.ExportedSettings.HideSeparators.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings.PlaylistRefreshIntervalHours.get -> int
+AmiIptvPlayer.Application.Configuration.ExportedSettings.PlaylistRefreshIntervalHours.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings.PreferredAudioLanguage.get -> string?
+AmiIptvPlayer.Application.Configuration.ExportedSettings.PreferredAudioLanguage.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings.PreferredSubtitleLanguage.get -> string?
+AmiIptvPlayer.Application.Configuration.ExportedSettings.PreferredSubtitleLanguage.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings.RefreshPlaylistOnStartup.get -> bool
+AmiIptvPlayer.Application.Configuration.ExportedSettings.RefreshPlaylistOnStartup.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings.ResetFiltersOnTabChange.get -> bool
+AmiIptvPlayer.Application.Configuration.ExportedSettings.ResetFiltersOnTabChange.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedSettings.TmdbApiKey.get -> string?
+AmiIptvPlayer.Application.Configuration.ExportedSettings.TmdbApiKey.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedTheme
+AmiIptvPlayer.Application.Configuration.ExportedTheme.<Clone>$() -> AmiIptvPlayer.Application.Configuration.ExportedTheme!
+AmiIptvPlayer.Application.Configuration.ExportedTheme.CustomHex.get -> string?
+AmiIptvPlayer.Application.Configuration.ExportedTheme.CustomHex.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedTheme.Deconstruct(out string! Preset, out string? CustomHex, out bool IsDark) -> void
+AmiIptvPlayer.Application.Configuration.ExportedTheme.Equals(AmiIptvPlayer.Application.Configuration.ExportedTheme? other) -> bool
+AmiIptvPlayer.Application.Configuration.ExportedTheme.ExportedTheme(string! Preset, string? CustomHex, bool IsDark) -> void
+AmiIptvPlayer.Application.Configuration.ExportedTheme.IsDark.get -> bool
+AmiIptvPlayer.Application.Configuration.ExportedTheme.IsDark.init -> void
+AmiIptvPlayer.Application.Configuration.ExportedTheme.Preset.get -> string!
+AmiIptvPlayer.Application.Configuration.ExportedTheme.Preset.init -> void
+AmiIptvPlayer.Application.DependencyInjection.ApplicationExtensions
+AmiIptvPlayer.Application.Options.PlaylistOptions
+AmiIptvPlayer.Application.Options.PlaylistOptions.DefaultTimeoutSeconds.get -> int
+AmiIptvPlayer.Application.Options.PlaylistOptions.DefaultTimeoutSeconds.init -> void
+AmiIptvPlayer.Application.Options.PlaylistOptions.DefaultUserAgent.get -> string!
+AmiIptvPlayer.Application.Options.PlaylistOptions.DefaultUserAgent.init -> void
+AmiIptvPlayer.Application.Options.PlaylistOptions.PlaylistOptions() -> void
+AmiIptvPlayer.Application.Options.PlaylistOptions.Validate() -> AmiIptvPlayer.Domain.Results.Result!
+AmiIptvPlayer.Application.Playlists.InvalidPlaylistFormatException
+AmiIptvPlayer.Application.Playlists.InvalidPlaylistFormatException.InvalidPlaylistFormatException(string! message) -> void
+AmiIptvPlayer.Application.Playlists.InvalidPlaylistFormatException.InvalidPlaylistFormatException(string! message, System.Exception! innerException) -> void
+AmiIptvPlayer.Application.Playlists.PlaylistService
+AmiIptvPlayer.Application.Playlists.PlaylistService.LoadAsync(System.Uri! playlistUri, AmiIptvParser.PlaylistCatalogOptions! catalogOptions, System.Threading.CancellationToken cancellationToken, System.TimeSpan? downloadTimeout = null) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Results.Result<AmiIptvParser.PlaylistCatalog!>!>!
+AmiIptvPlayer.Application.Playlists.PlaylistService.LoadSavedAsync(AmiIptvPlayer.Domain.Models.SavedPlaylist! playlist, AmiIptvParser.PlaylistCatalogOptions! catalogOptions, System.Threading.CancellationToken cancellationToken, System.TimeSpan? downloadTimeout = null) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Results.Result<AmiIptvParser.PlaylistCatalog!>!>!
+AmiIptvPlayer.Application.Playlists.PlaylistService.PlaylistService(AmiIptvPlayer.Application.Ports.IPlaylistLoader! loader, AmiIptvPlayer.Application.Options.PlaylistOptions! options, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.Application.Playlists.PlaylistService!>! logger) -> void
+AmiIptvPlayer.Application.Ports.IAppSettingsStore
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetAutoPlayNextEpisodeAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetAutoPlayOnReturnHomeAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetDebugLoggingEnabledAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetEpgRefreshIntervalHoursAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetEpgSourceModeAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Models.EpgSourceMode>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetGroupChannelsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetHideAdultContentAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetHideSeparatorsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetLastReadChangelogVersionAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string?>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetPlaylistRefreshIntervalHoursAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetPreferredAudioLanguageAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string!>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetPreferredSubtitleLanguageAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string!>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetRefreshPlaylistOnStartupAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetResetFiltersOnTabChangeAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.GetTmdbApiKeyAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string?>!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.SaveAutoPlayNextEpisodeAsync(bool value, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.SaveAutoPlayOnReturnHomeAsync(bool value, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.SaveDebugLoggingEnabledAsync(bool value, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.SaveEpgRefreshIntervalHoursAsync(int hours, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.SaveGroupChannelsAsync(bool value, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.SaveHideAdultContentAsync(bool value, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.SaveHideSeparatorsAsync(bool value, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.SaveLastReadChangelogVersionAsync(string! version, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.SavePlaylistRefreshIntervalHoursAsync(int hours, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.SavePreferredAudioLanguageAsync(string! languageCode, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.SavePreferredSubtitleLanguageAsync(string! languageCode, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.SaveRefreshPlaylistOnStartupAsync(bool value, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.SaveResetFiltersOnTabChangeAsync(bool value, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IAppSettingsStore.SaveTmdbApiKeyAsync(string? apiKey, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IChannelVariantPicker
+AmiIptvPlayer.Application.Ports.IChannelVariantPicker.PickVariantAsync(System.Collections.Generic.IReadOnlyList<string!>! variantLabels, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int?>!
+AmiIptvPlayer.Application.Ports.IEpgDiagnosticsStore
+AmiIptvPlayer.Application.Ports.IEpgDiagnosticsStore.ExistsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.Application.Ports.IEpgDiagnosticsStore.FilePath.get -> string!
+AmiIptvPlayer.Application.Ports.IEpgDiagnosticsStore.ReadAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string?>!
+AmiIptvPlayer.Application.Ports.IEpgDiagnosticsStore.SaveAsync(string! report, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IEpgGuideStore
+AmiIptvPlayer.Application.Ports.IEpgGuideStore.ClearLegacyAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IEpgGuideStore.DeleteAsync(string! playlistId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IEpgGuideStore.GetAsync(string! playlistId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Models.EpgGuide?>!
+AmiIptvPlayer.Application.Ports.IEpgGuideStore.GetLegacyAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Models.EpgGuide?>!
+AmiIptvPlayer.Application.Ports.IEpgGuideStore.SaveAsync(string! playlistId, AmiIptvPlayer.Domain.Models.EpgGuide! guide, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IEpgMatchStore
+AmiIptvPlayer.Application.Ports.IEpgMatchStore.DeleteAsync(string! playlistId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IEpgMatchStore.GetAsync(string! playlistId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Models.EpgMatchSet?>!
+AmiIptvPlayer.Application.Ports.IEpgMatchStore.SaveAsync(AmiIptvPlayer.Domain.Models.EpgMatchSet! matches, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IEpgService
+AmiIptvPlayer.Application.Ports.IEpgService.GetCachedGuideAsync(AmiIptvPlayer.Domain.Models.SavedPlaylist! playlist, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Models.EpgGuide?>!
+AmiIptvPlayer.Application.Ports.IEpgService.GetLastUpdatedAsync(AmiIptvPlayer.Domain.Models.SavedPlaylist! playlist, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.DateTimeOffset?>!
+AmiIptvPlayer.Application.Ports.IEpgService.RefreshAsync(AmiIptvPlayer.Domain.Models.SavedPlaylist! playlist, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Results.Result<AmiIptvPlayer.Domain.Models.EpgGuide!>!>!
+AmiIptvPlayer.Application.Ports.IExportedConfigurationFileStore
+AmiIptvPlayer.Application.Ports.IExportedConfigurationFileStore.DeleteAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IExportedConfigurationFileStore.FilePath.get -> string!
+AmiIptvPlayer.Application.Ports.IExportedConfigurationFileStore.SaveAsync(string! json, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IFavouriteStore
+AmiIptvPlayer.Application.Ports.IFavouriteStore.AddAsync(System.Uri! streamUrl, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IFavouriteStore.GetAllAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.Uri!>!>!
+AmiIptvPlayer.Application.Ports.IFavouriteStore.RemoveAsync(System.Uri! streamUrl, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IFavouriteStore.ReplaceAllAsync(System.Collections.Generic.IReadOnlyList<System.Uri!>! streamUrls, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IHistoryStore
+AmiIptvPlayer.Application.Ports.IHistoryStore.AddAsync(System.Uri! streamUrl, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IHistoryStore.ClearAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IHistoryStore.GetRecentAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.Uri!>!>!
+AmiIptvPlayer.Application.Ports.IHistoryStore.ReplaceAllAsync(System.Collections.Generic.IReadOnlyList<System.Uri!>! streamUrls, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.ILogService
+AmiIptvPlayer.Application.Ports.ILogService.ExistsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.Application.Ports.ILogService.FilePath.get -> string!
+AmiIptvPlayer.Application.Ports.ILogService.IsEnabled.get -> bool
+AmiIptvPlayer.Application.Ports.ILogService.LogError(string! tag, string! message, System.Exception? exception = null) -> void
+AmiIptvPlayer.Application.Ports.ILogService.LogInfo(string! tag, string! message) -> void
+AmiIptvPlayer.Application.Ports.ILogService.LogWarning(string! tag, string! message, System.Exception? exception = null) -> void
+AmiIptvPlayer.Application.Ports.ILogService.SetEnabled(bool enabled) -> void
+AmiIptvPlayer.Application.Ports.INotificationService
+AmiIptvPlayer.Application.Ports.INotificationService.Changed -> System.EventHandler?
+AmiIptvPlayer.Application.Ports.INotificationService.ClearAllAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.INotificationService.DismissAsync(System.Guid id, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.INotificationService.LoadAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.INotificationService.MarkAllReadAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.INotificationService.Notifications.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.AppNotification!>!
+AmiIptvPlayer.Application.Ports.INotificationService.Notify(AmiIptvPlayer.Domain.Models.NotificationLevel level, string! message) -> void
+AmiIptvPlayer.Application.Ports.INotificationService.UnreadCount.get -> int
+AmiIptvPlayer.Application.Ports.IPlaylistCacheStore
+AmiIptvPlayer.Application.Ports.IPlaylistCacheStore.DeleteAsync(System.Uri! sourceUrl, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IPlaylistCacheStore.GetAsync(System.Uri! sourceUrl, AmiIptvParser.PlaylistCatalogOptions! options, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvParser.PlaylistCatalog?>!
+AmiIptvPlayer.Application.Ports.IPlaylistCacheStore.GetEntryCountAsync(System.Uri! sourceUrl, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int?>!
+AmiIptvPlayer.Application.Ports.IPlaylistCacheStore.SaveAsync(System.Uri! sourceUrl, AmiIptvParser.PlaylistCatalog! catalog, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IPlaylistLoader
+AmiIptvPlayer.Application.Ports.IPlaylistLoader.LoadAsync(System.Uri! playlistUri, string! userAgent, AmiIptvParser.PlaylistCatalogOptions! options, System.Threading.CancellationToken cancellationToken, System.TimeSpan? downloadTimeout = null) -> System.Threading.Tasks.Task<AmiIptvParser.PlaylistCatalog!>!
+AmiIptvPlayer.Application.Ports.IPlaylistStore
+AmiIptvPlayer.Application.Ports.IPlaylistStore.DeleteAsync(string! id, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IPlaylistStore.GetActiveAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Models.SavedPlaylist?>!
+AmiIptvPlayer.Application.Ports.IPlaylistStore.GetAllAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.SavedPlaylist!>!>!
+AmiIptvPlayer.Application.Ports.IPlaylistStore.ReplaceAllAsync(System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.SavedPlaylist!>! playlists, string? activeId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IPlaylistStore.SaveAsync(AmiIptvPlayer.Domain.Models.SavedPlaylist! playlist, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IPlaylistStore.SetActiveAsync(string! id, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IThemeApplier
+AmiIptvPlayer.Application.Ports.IThemeApplier.ApplyAsync(AmiIptvPlayer.Domain.Models.ThemeChoice! choice, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IThemeStore
+AmiIptvPlayer.Application.Ports.IThemeStore.GetAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Models.ThemeChoice?>!
+AmiIptvPlayer.Application.Ports.IThemeStore.SaveAsync(AmiIptvPlayer.Domain.Models.ThemeChoice! choice, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.IXmlTvParser
+AmiIptvPlayer.Application.Ports.IXmlTvParser.Parse(System.IO.Stream! xmlStream, System.Threading.CancellationToken cancellationToken) -> AmiIptvPlayer.Domain.Models.EpgGuide!
+AmiIptvPlayer.Application.Ports.NullExportedConfigurationFileStore
+AmiIptvPlayer.Application.Ports.NullExportedConfigurationFileStore.DeleteAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.NullExportedConfigurationFileStore.FilePath.get -> string!
+AmiIptvPlayer.Application.Ports.NullExportedConfigurationFileStore.SaveAsync(string! json, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.NullLogService
+AmiIptvPlayer.Application.Ports.NullLogService.ExistsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.Application.Ports.NullLogService.FilePath.get -> string!
+AmiIptvPlayer.Application.Ports.NullLogService.IsEnabled.get -> bool
+AmiIptvPlayer.Application.Ports.NullLogService.LogError(string! tag, string! message, System.Exception? exception = null) -> void
+AmiIptvPlayer.Application.Ports.NullLogService.LogInfo(string! tag, string! message) -> void
+AmiIptvPlayer.Application.Ports.NullLogService.LogWarning(string! tag, string! message, System.Exception? exception = null) -> void
+AmiIptvPlayer.Application.Ports.NullLogService.SetEnabled(bool enabled) -> void
+AmiIptvPlayer.Application.Ports.NullNotificationService
+AmiIptvPlayer.Application.Ports.NullNotificationService.Changed -> System.EventHandler?
+AmiIptvPlayer.Application.Ports.NullNotificationService.ClearAllAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.NullNotificationService.DismissAsync(System.Guid id, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.NullNotificationService.LoadAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.NullNotificationService.MarkAllReadAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.NullNotificationService.Notifications.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.AppNotification!>!
+AmiIptvPlayer.Application.Ports.NullNotificationService.Notify(AmiIptvPlayer.Domain.Models.NotificationLevel level, string! message) -> void
+AmiIptvPlayer.Application.Ports.NullNotificationService.UnreadCount.get -> int
+AmiIptvPlayer.Application.Ports.NullPlaylistCacheStore
+AmiIptvPlayer.Application.Ports.NullPlaylistCacheStore.DeleteAsync(System.Uri! sourceUrl, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Ports.NullPlaylistCacheStore.GetAsync(System.Uri! sourceUrl, AmiIptvParser.PlaylistCatalogOptions! options, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvParser.PlaylistCatalog?>!
+AmiIptvPlayer.Application.Ports.NullPlaylistCacheStore.GetEntryCountAsync(System.Uri! sourceUrl, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int?>!
+AmiIptvPlayer.Application.Ports.NullPlaylistCacheStore.SaveAsync(System.Uri! sourceUrl, AmiIptvParser.PlaylistCatalog! catalog, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Application.Themes.ThemeService
+AmiIptvPlayer.Application.Themes.ThemeService.ApplyAsync(AmiIptvPlayer.Domain.Models.ThemeChoice! choice, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Results.Result<AmiIptvPlayer.Domain.Models.ThemeChoice!>!>!
+AmiIptvPlayer.Application.Themes.ThemeService.GetCurrentAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Results.Result<AmiIptvPlayer.Domain.Models.ThemeChoice!>!>!
+AmiIptvPlayer.Application.Themes.ThemeService.ResetAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Results.Result<AmiIptvPlayer.Domain.Models.ThemeChoice!>!>!
+AmiIptvPlayer.Application.Themes.ThemeService.ThemeService(AmiIptvPlayer.Application.Ports.IThemeStore! store, AmiIptvPlayer.Application.Ports.IThemeApplier! applier, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.Application.Themes.ThemeService!>! logger) -> void
+const AmiIptvPlayer.Application.Configuration.AppConfigurationExport.CurrentVersion = 1 -> int
+const AmiIptvPlayer.Application.Configuration.ConfigurationTransferService.MaxImportJsonLength = 10000000 -> int
+const AmiIptvPlayer.Application.Ports.IAppSettingsStore.DefaultAutoPlayNextEpisode = true -> bool
+const AmiIptvPlayer.Application.Ports.IAppSettingsStore.DefaultAutoPlayOnReturnHome = false -> bool
+const AmiIptvPlayer.Application.Ports.IAppSettingsStore.DefaultDebugLoggingEnabled = false -> bool
+const AmiIptvPlayer.Application.Ports.IAppSettingsStore.DefaultEpgRefreshIntervalHours = 24 -> int
+const AmiIptvPlayer.Application.Ports.IAppSettingsStore.DefaultEpgSourceMode = AmiIptvPlayer.Domain.Models.EpgSourceMode.Default -> AmiIptvPlayer.Domain.Models.EpgSourceMode
+const AmiIptvPlayer.Application.Ports.IAppSettingsStore.DefaultGroupChannels = true -> bool
+const AmiIptvPlayer.Application.Ports.IAppSettingsStore.DefaultHideAdultContent = false -> bool
+const AmiIptvPlayer.Application.Ports.IAppSettingsStore.DefaultHideSeparators = true -> bool
+const AmiIptvPlayer.Application.Ports.IAppSettingsStore.DefaultPlaylistRefreshIntervalHours = 5 -> int
+const AmiIptvPlayer.Application.Ports.IAppSettingsStore.DefaultPreferredAudioLanguage = "es" -> string!
+const AmiIptvPlayer.Application.Ports.IAppSettingsStore.DefaultPreferredSubtitleLanguage = "off" -> string!
+const AmiIptvPlayer.Application.Ports.IAppSettingsStore.DefaultRefreshPlaylistOnStartup = false -> bool
+override AmiIptvPlayer.Application.Configuration.AppConfigurationExport.Equals(object? obj) -> bool
+override AmiIptvPlayer.Application.Configuration.AppConfigurationExport.GetHashCode() -> int
+override AmiIptvPlayer.Application.Configuration.AppConfigurationExport.ToString() -> string!
+override AmiIptvPlayer.Application.Configuration.ExportedPlaylist.Equals(object? obj) -> bool
+override AmiIptvPlayer.Application.Configuration.ExportedPlaylist.GetHashCode() -> int
+override AmiIptvPlayer.Application.Configuration.ExportedPlaylist.ToString() -> string!
+override AmiIptvPlayer.Application.Configuration.ExportedSettings.Equals(object? obj) -> bool
+override AmiIptvPlayer.Application.Configuration.ExportedSettings.GetHashCode() -> int
+override AmiIptvPlayer.Application.Configuration.ExportedSettings.ToString() -> string!
+override AmiIptvPlayer.Application.Configuration.ExportedTheme.Equals(object? obj) -> bool
+override AmiIptvPlayer.Application.Configuration.ExportedTheme.GetHashCode() -> int
+override AmiIptvPlayer.Application.Configuration.ExportedTheme.ToString() -> string!
+static AmiIptvPlayer.Application.Configuration.AppConfigurationExport.operator !=(AmiIptvPlayer.Application.Configuration.AppConfigurationExport? left, AmiIptvPlayer.Application.Configuration.AppConfigurationExport? right) -> bool
+static AmiIptvPlayer.Application.Configuration.AppConfigurationExport.operator ==(AmiIptvPlayer.Application.Configuration.AppConfigurationExport? left, AmiIptvPlayer.Application.Configuration.AppConfigurationExport? right) -> bool
+static AmiIptvPlayer.Application.Configuration.ConfigurationTransferService.Parse(string! json) -> AmiIptvPlayer.Domain.Results.Result<AmiIptvPlayer.Application.Configuration.AppConfigurationExport!>!
+static AmiIptvPlayer.Application.Configuration.ExportedPlaylist.operator !=(AmiIptvPlayer.Application.Configuration.ExportedPlaylist? left, AmiIptvPlayer.Application.Configuration.ExportedPlaylist? right) -> bool
+static AmiIptvPlayer.Application.Configuration.ExportedPlaylist.operator ==(AmiIptvPlayer.Application.Configuration.ExportedPlaylist? left, AmiIptvPlayer.Application.Configuration.ExportedPlaylist? right) -> bool
+static AmiIptvPlayer.Application.Configuration.ExportedSettings.operator !=(AmiIptvPlayer.Application.Configuration.ExportedSettings? left, AmiIptvPlayer.Application.Configuration.ExportedSettings? right) -> bool
+static AmiIptvPlayer.Application.Configuration.ExportedSettings.operator ==(AmiIptvPlayer.Application.Configuration.ExportedSettings? left, AmiIptvPlayer.Application.Configuration.ExportedSettings? right) -> bool
+static AmiIptvPlayer.Application.Configuration.ExportedTheme.operator !=(AmiIptvPlayer.Application.Configuration.ExportedTheme? left, AmiIptvPlayer.Application.Configuration.ExportedTheme? right) -> bool
+static AmiIptvPlayer.Application.Configuration.ExportedTheme.operator ==(AmiIptvPlayer.Application.Configuration.ExportedTheme? left, AmiIptvPlayer.Application.Configuration.ExportedTheme? right) -> bool
+static AmiIptvPlayer.Application.DependencyInjection.ApplicationExtensions.AddApplication(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static AmiIptvPlayer.Application.Options.PlaylistOptions.Default.get -> AmiIptvPlayer.Application.Options.PlaylistOptions!
+static readonly AmiIptvPlayer.Application.Ports.NullExportedConfigurationFileStore.Instance -> AmiIptvPlayer.Application.Ports.NullExportedConfigurationFileStore!
+static readonly AmiIptvPlayer.Application.Ports.NullLogService.Instance -> AmiIptvPlayer.Application.Ports.NullLogService!
+static readonly AmiIptvPlayer.Application.Ports.NullNotificationService.Instance -> AmiIptvPlayer.Application.Ports.NullNotificationService!
+static readonly AmiIptvPlayer.Application.Ports.NullPlaylistCacheStore.Instance -> AmiIptvPlayer.Application.Ports.NullPlaylistCacheStore!

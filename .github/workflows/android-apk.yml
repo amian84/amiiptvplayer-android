@@ -173,6 +173,33 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Sección Changelog en inglés en la página de la release:
+      # los mismos cambios que Novedades, de
+      # changelog/<versión>.en.md, antepuestos a las notas
+      # generadas. Si falta el archivo, release sin esa sección.
+      - name: Prepare changelog section
+        id: changelog
+        shell: bash
+        env:
+          VERSION: ${{ needs.build-apk.outputs.version }}
+        run: |
+          file="changelog/${VERSION}.en.md"
+          if [[ -f "$file" ]]; then
+            {
+              echo "body<<CHANGELOG_EOF"
+              echo "## Changelog"
+              echo
+              tail -n +3 "$file"
+              echo
+              echo "CHANGELOG_EOF"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Download APK
         uses: actions/download-artifact@v4
         with:
@@ -184,5 +211,6 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: AmiIptvPlayer ${{ needs.build-apk.outputs.version }}
           files: AmiIptvPlayer-${{ needs.build-apk.outputs.version }}.apk
+          body: ${{ steps.changelog.outputs.body }}
           generate_release_notes: true
           fail_on_unmatched_files: true

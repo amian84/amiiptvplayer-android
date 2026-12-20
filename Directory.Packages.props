@@ -11,6 +11,7 @@
     <PackageVersion Include="Xamarin.AndroidX.Media3.Decoder" Version="1.8.0" />
     <PackageVersion Include="Xamarin.AndroidX.Media3.ExoPlayer" Version="1.8.0" />
     <PackageVersion Include="Xamarin.AndroidX.Media3.UI" Version="1.8.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />

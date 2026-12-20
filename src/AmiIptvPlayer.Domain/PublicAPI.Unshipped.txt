@@ -1,0 +1,288 @@
+#nullable enable
+AmiIptvPlayer.Domain.Epg.EpgSource
+AmiIptvPlayer.Domain.Errors.ConfigurationErrors
+AmiIptvPlayer.Domain.Errors.DomainError
+AmiIptvPlayer.Domain.Errors.DomainError.<Clone>$() -> AmiIptvPlayer.Domain.Errors.DomainError!
+AmiIptvPlayer.Domain.Errors.DomainError.Code.get -> string!
+AmiIptvPlayer.Domain.Errors.DomainError.Code.init -> void
+AmiIptvPlayer.Domain.Errors.DomainError.Deconstruct(out string! Code, out string! Message) -> void
+AmiIptvPlayer.Domain.Errors.DomainError.DomainError(string! Code, string! Message) -> void
+AmiIptvPlayer.Domain.Errors.DomainError.Equals(AmiIptvPlayer.Domain.Errors.DomainError? other) -> bool
+AmiIptvPlayer.Domain.Errors.DomainError.Message.get -> string!
+AmiIptvPlayer.Domain.Errors.DomainError.Message.init -> void
+AmiIptvPlayer.Domain.Errors.EpgErrors
+AmiIptvPlayer.Domain.Errors.PlaylistErrors
+AmiIptvPlayer.Domain.Errors.ThemeErrors
+AmiIptvPlayer.Domain.Models.AppNotification
+AmiIptvPlayer.Domain.Models.AppNotification.<Clone>$() -> AmiIptvPlayer.Domain.Models.AppNotification!
+AmiIptvPlayer.Domain.Models.AppNotification.AppNotification(System.Guid Id, System.DateTimeOffset Timestamp, AmiIptvPlayer.Domain.Models.NotificationLevel Level, string! Message, bool IsRead) -> void
+AmiIptvPlayer.Domain.Models.AppNotification.Deconstruct(out System.Guid Id, out System.DateTimeOffset Timestamp, out AmiIptvPlayer.Domain.Models.NotificationLevel Level, out string! Message, out bool IsRead) -> void
+AmiIptvPlayer.Domain.Models.AppNotification.Equals(AmiIptvPlayer.Domain.Models.AppNotification? other) -> bool
+AmiIptvPlayer.Domain.Models.AppNotification.Id.get -> System.Guid
+AmiIptvPlayer.Domain.Models.AppNotification.Id.init -> void
+AmiIptvPlayer.Domain.Models.AppNotification.IsRead.get -> bool
+AmiIptvPlayer.Domain.Models.AppNotification.IsRead.init -> void
+AmiIptvPlayer.Domain.Models.AppNotification.Level.get -> AmiIptvPlayer.Domain.Models.NotificationLevel
+AmiIptvPlayer.Domain.Models.AppNotification.Level.init -> void
+AmiIptvPlayer.Domain.Models.AppNotification.Message.get -> string!
+AmiIptvPlayer.Domain.Models.AppNotification.Message.init -> void
+AmiIptvPlayer.Domain.Models.AppNotification.Timestamp.get -> System.DateTimeOffset
+AmiIptvPlayer.Domain.Models.AppNotification.Timestamp.init -> void
+AmiIptvPlayer.Domain.Models.Channel
+AmiIptvPlayer.Domain.Models.Channel.<Clone>$() -> AmiIptvPlayer.Domain.Models.Channel!
+AmiIptvPlayer.Domain.Models.Channel.Channel(int Number, string! Title, System.Uri! StreamUrl, string? LogoUrl, string? Group, AmiIptvPlayer.Domain.Models.ContentKind Kind, string? TvgId, System.TimeSpan? Duration) -> void
+AmiIptvPlayer.Domain.Models.Channel.Deconstruct(out int Number, out string! Title, out System.Uri! StreamUrl, out string? LogoUrl, out string? Group, out AmiIptvPlayer.Domain.Models.ContentKind Kind, out string? TvgId, out System.TimeSpan? Duration) -> void
+AmiIptvPlayer.Domain.Models.Channel.Duration.get -> System.TimeSpan?
+AmiIptvPlayer.Domain.Models.Channel.Duration.init -> void
+AmiIptvPlayer.Domain.Models.Channel.Equals(AmiIptvPlayer.Domain.Models.Channel? other) -> bool
+AmiIptvPlayer.Domain.Models.Channel.Group.get -> string?
+AmiIptvPlayer.Domain.Models.Channel.Group.init -> void
+AmiIptvPlayer.Domain.Models.Channel.Kind.get -> AmiIptvPlayer.Domain.Models.ContentKind
+AmiIptvPlayer.Domain.Models.Channel.Kind.init -> void
+AmiIptvPlayer.Domain.Models.Channel.LogoUrl.get -> string?
+AmiIptvPlayer.Domain.Models.Channel.LogoUrl.init -> void
+AmiIptvPlayer.Domain.Models.Channel.Number.get -> int
+AmiIptvPlayer.Domain.Models.Channel.Number.init -> void
+AmiIptvPlayer.Domain.Models.Channel.StreamUrl.get -> System.Uri!
+AmiIptvPlayer.Domain.Models.Channel.StreamUrl.init -> void
+AmiIptvPlayer.Domain.Models.Channel.Title.get -> string!
+AmiIptvPlayer.Domain.Models.Channel.Title.init -> void
+AmiIptvPlayer.Domain.Models.Channel.TvgId.get -> string?
+AmiIptvPlayer.Domain.Models.Channel.TvgId.init -> void
+AmiIptvPlayer.Domain.Models.ContentKind
+AmiIptvPlayer.Domain.Models.ContentKind.Episode = 2 -> AmiIptvPlayer.Domain.Models.ContentKind
+AmiIptvPlayer.Domain.Models.ContentKind.Live = 0 -> AmiIptvPlayer.Domain.Models.ContentKind
+AmiIptvPlayer.Domain.Models.ContentKind.Movie = 1 -> AmiIptvPlayer.Domain.Models.ContentKind
+AmiIptvPlayer.Domain.Models.EntryTitle
+AmiIptvPlayer.Domain.Models.EpgChannelMatch
+AmiIptvPlayer.Domain.Models.EpgChannelMatch.<Clone>$() -> AmiIptvPlayer.Domain.Models.EpgChannelMatch!
+AmiIptvPlayer.Domain.Models.EpgChannelMatch.Deconstruct(out string! StreamUrl, out string! EpgChannelId) -> void
+AmiIptvPlayer.Domain.Models.EpgChannelMatch.EpgChannelId.get -> string!
+AmiIptvPlayer.Domain.Models.EpgChannelMatch.EpgChannelId.init -> void
+AmiIptvPlayer.Domain.Models.EpgChannelMatch.EpgChannelMatch(string! StreamUrl, string! EpgChannelId) -> void
+AmiIptvPlayer.Domain.Models.EpgChannelMatch.Equals(AmiIptvPlayer.Domain.Models.EpgChannelMatch? other) -> bool
+AmiIptvPlayer.Domain.Models.EpgChannelMatch.StreamUrl.get -> string!
+AmiIptvPlayer.Domain.Models.EpgChannelMatch.StreamUrl.init -> void
+AmiIptvPlayer.Domain.Models.EpgGuide
+AmiIptvPlayer.Domain.Models.EpgGuide.<Clone>$() -> AmiIptvPlayer.Domain.Models.EpgGuide!
+AmiIptvPlayer.Domain.Models.EpgGuide.ComputeChannelIdsHash() -> string!
+AmiIptvPlayer.Domain.Models.EpgGuide.Deconstruct(out System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.EpgProgramme!>!>! ProgrammesByChannel, out System.DateTimeOffset LoadedAt, out string? SourceHash, out string? SourceHost) -> void
+AmiIptvPlayer.Domain.Models.EpgGuide.EpgGuide(System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.EpgProgramme!>!>! ProgrammesByChannel, System.DateTimeOffset LoadedAt, string? SourceHash = null, string? SourceHost = null) -> void
+AmiIptvPlayer.Domain.Models.EpgGuide.Equals(AmiIptvPlayer.Domain.Models.EpgGuide? other) -> bool
+AmiIptvPlayer.Domain.Models.EpgGuide.GetCurrent(string! channelId, System.DateTimeOffset moment) -> AmiIptvPlayer.Domain.Models.EpgProgramme?
+AmiIptvPlayer.Domain.Models.EpgGuide.GetProgrammes(string! channelId) -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.EpgProgramme!>!
+AmiIptvPlayer.Domain.Models.EpgGuide.HasChannel(string! channelId) -> bool
+AmiIptvPlayer.Domain.Models.EpgGuide.LoadedAt.get -> System.DateTimeOffset
+AmiIptvPlayer.Domain.Models.EpgGuide.LoadedAt.init -> void
+AmiIptvPlayer.Domain.Models.EpgGuide.ProgrammesByChannel.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.EpgProgramme!>!>!
+AmiIptvPlayer.Domain.Models.EpgGuide.ProgrammesByChannel.init -> void
+AmiIptvPlayer.Domain.Models.EpgGuide.SourceHash.get -> string?
+AmiIptvPlayer.Domain.Models.EpgGuide.SourceHash.init -> void
+AmiIptvPlayer.Domain.Models.EpgGuide.SourceHost.get -> string?
+AmiIptvPlayer.Domain.Models.EpgGuide.SourceHost.init -> void
+AmiIptvPlayer.Domain.Models.EpgMatchSet
+AmiIptvPlayer.Domain.Models.EpgMatchSet.<Clone>$() -> AmiIptvPlayer.Domain.Models.EpgMatchSet!
+AmiIptvPlayer.Domain.Models.EpgMatchSet.ChannelIdsHash.get -> string?
+AmiIptvPlayer.Domain.Models.EpgMatchSet.ChannelIdsHash.init -> void
+AmiIptvPlayer.Domain.Models.EpgMatchSet.Deconstruct(out string! PlaylistId, out System.DateTimeOffset EpgLoadedAt, out System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.EpgChannelMatch!>! Matches, out string? SourceHash, out string? ChannelIdsHash) -> void
+AmiIptvPlayer.Domain.Models.EpgMatchSet.EpgLoadedAt.get -> System.DateTimeOffset
+AmiIptvPlayer.Domain.Models.EpgMatchSet.EpgLoadedAt.init -> void
+AmiIptvPlayer.Domain.Models.EpgMatchSet.EpgMatchSet(string! PlaylistId, System.DateTimeOffset EpgLoadedAt, System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.EpgChannelMatch!>! Matches, string? SourceHash = null, string? ChannelIdsHash = null) -> void
+AmiIptvPlayer.Domain.Models.EpgMatchSet.Equals(AmiIptvPlayer.Domain.Models.EpgMatchSet? other) -> bool
+AmiIptvPlayer.Domain.Models.EpgMatchSet.Matches.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.EpgChannelMatch!>!
+AmiIptvPlayer.Domain.Models.EpgMatchSet.Matches.init -> void
+AmiIptvPlayer.Domain.Models.EpgMatchSet.PlaylistId.get -> string!
+AmiIptvPlayer.Domain.Models.EpgMatchSet.PlaylistId.init -> void
+AmiIptvPlayer.Domain.Models.EpgMatchSet.SourceHash.get -> string?
+AmiIptvPlayer.Domain.Models.EpgMatchSet.SourceHash.init -> void
+AmiIptvPlayer.Domain.Models.EpgProgramme
+AmiIptvPlayer.Domain.Models.EpgProgramme.<Clone>$() -> AmiIptvPlayer.Domain.Models.EpgProgramme!
+AmiIptvPlayer.Domain.Models.EpgProgramme.Category.get -> string?
+AmiIptvPlayer.Domain.Models.EpgProgramme.Category.init -> void
+AmiIptvPlayer.Domain.Models.EpgProgramme.ChannelId.get -> string!
+AmiIptvPlayer.Domain.Models.EpgProgramme.ChannelId.init -> void
+AmiIptvPlayer.Domain.Models.EpgProgramme.Deconstruct(out string! ChannelId, out string! Title, out System.DateTimeOffset Start, out System.DateTimeOffset End, out string? Description, out string? Category, out string? IconUrl) -> void
+AmiIptvPlayer.Domain.Models.EpgProgramme.Description.get -> string?
+AmiIptvPlayer.Domain.Models.EpgProgramme.Description.init -> void
+AmiIptvPlayer.Domain.Models.EpgProgramme.End.get -> System.DateTimeOffset
+AmiIptvPlayer.Domain.Models.EpgProgramme.End.init -> void
+AmiIptvPlayer.Domain.Models.EpgProgramme.EpgProgramme(string! ChannelId, string! Title, System.DateTimeOffset Start, System.DateTimeOffset End, string? Description, string? Category, string? IconUrl) -> void
+AmiIptvPlayer.Domain.Models.EpgProgramme.Equals(AmiIptvPlayer.Domain.Models.EpgProgramme? other) -> bool
+AmiIptvPlayer.Domain.Models.EpgProgramme.IconUrl.get -> string?
+AmiIptvPlayer.Domain.Models.EpgProgramme.IconUrl.init -> void
+AmiIptvPlayer.Domain.Models.EpgProgramme.IsLiveAt(System.DateTimeOffset moment) -> bool
+AmiIptvPlayer.Domain.Models.EpgProgramme.ProgressAt(System.DateTimeOffset moment) -> double?
+AmiIptvPlayer.Domain.Models.EpgProgramme.Start.get -> System.DateTimeOffset
+AmiIptvPlayer.Domain.Models.EpgProgramme.Start.init -> void
+AmiIptvPlayer.Domain.Models.EpgProgramme.Title.get -> string!
+AmiIptvPlayer.Domain.Models.EpgProgramme.Title.init -> void
+AmiIptvPlayer.Domain.Models.EpgSourceMode
+AmiIptvPlayer.Domain.Models.EpgSourceMode.Custom = 1 -> AmiIptvPlayer.Domain.Models.EpgSourceMode
+AmiIptvPlayer.Domain.Models.EpgSourceMode.Default = 0 -> AmiIptvPlayer.Domain.Models.EpgSourceMode
+AmiIptvPlayer.Domain.Models.NotificationLevel
+AmiIptvPlayer.Domain.Models.NotificationLevel.Error = 2 -> AmiIptvPlayer.Domain.Models.NotificationLevel
+AmiIptvPlayer.Domain.Models.NotificationLevel.Info = 0 -> AmiIptvPlayer.Domain.Models.NotificationLevel
+AmiIptvPlayer.Domain.Models.NotificationLevel.Success = 1 -> AmiIptvPlayer.Domain.Models.NotificationLevel
+AmiIptvPlayer.Domain.Models.SavedPlaylist
+AmiIptvPlayer.Domain.Models.SavedPlaylist.<Clone>$() -> AmiIptvPlayer.Domain.Models.SavedPlaylist!
+AmiIptvPlayer.Domain.Models.SavedPlaylist.Deconstruct(out string! Id, out string! Name, out System.Uri! Url, out string! UserAgent, out int TimeoutSeconds, out System.DateTimeOffset? LastUpdatedUtc, out AmiIptvPlayer.Domain.Models.EpgSourceMode? EpgMode, out string? EpgCustomUrl) -> void
+AmiIptvPlayer.Domain.Models.SavedPlaylist.EpgCustomUrl.get -> string?
+AmiIptvPlayer.Domain.Models.SavedPlaylist.EpgCustomUrl.init -> void
+AmiIptvPlayer.Domain.Models.SavedPlaylist.EpgMode.get -> AmiIptvPlayer.Domain.Models.EpgSourceMode?
+AmiIptvPlayer.Domain.Models.SavedPlaylist.EpgMode.init -> void
+AmiIptvPlayer.Domain.Models.SavedPlaylist.Equals(AmiIptvPlayer.Domain.Models.SavedPlaylist? other) -> bool
+AmiIptvPlayer.Domain.Models.SavedPlaylist.Id.get -> string!
+AmiIptvPlayer.Domain.Models.SavedPlaylist.Id.init -> void
+AmiIptvPlayer.Domain.Models.SavedPlaylist.LastUpdatedUtc.get -> System.DateTimeOffset?
+AmiIptvPlayer.Domain.Models.SavedPlaylist.LastUpdatedUtc.init -> void
+AmiIptvPlayer.Domain.Models.SavedPlaylist.Name.get -> string!
+AmiIptvPlayer.Domain.Models.SavedPlaylist.Name.init -> void
+AmiIptvPlayer.Domain.Models.SavedPlaylist.SavedPlaylist(string! Id, string! Name, System.Uri! Url, string! UserAgent, int TimeoutSeconds, System.DateTimeOffset? LastUpdatedUtc, AmiIptvPlayer.Domain.Models.EpgSourceMode? EpgMode = null, string? EpgCustomUrl = null) -> void
+AmiIptvPlayer.Domain.Models.SavedPlaylist.TimeoutSeconds.get -> int
+AmiIptvPlayer.Domain.Models.SavedPlaylist.TimeoutSeconds.init -> void
+AmiIptvPlayer.Domain.Models.SavedPlaylist.Url.get -> System.Uri!
+AmiIptvPlayer.Domain.Models.SavedPlaylist.Url.init -> void
+AmiIptvPlayer.Domain.Models.SavedPlaylist.UserAgent.get -> string!
+AmiIptvPlayer.Domain.Models.SavedPlaylist.UserAgent.init -> void
+AmiIptvPlayer.Domain.Models.SourceUrlHash
+AmiIptvPlayer.Domain.Models.ThemeChoice
+AmiIptvPlayer.Domain.Models.ThemeChoice.<Clone>$() -> AmiIptvPlayer.Domain.Models.ThemeChoice!
+AmiIptvPlayer.Domain.Models.ThemeChoice.AccentHex.get -> string!
+AmiIptvPlayer.Domain.Models.ThemeChoice.CustomHex.get -> string?
+AmiIptvPlayer.Domain.Models.ThemeChoice.CustomHex.init -> void
+AmiIptvPlayer.Domain.Models.ThemeChoice.Deconstruct(out AmiIptvPlayer.Domain.Models.ThemePreset Preset, out string? CustomHex, out bool IsDark) -> void
+AmiIptvPlayer.Domain.Models.ThemeChoice.Equals(AmiIptvPlayer.Domain.Models.ThemeChoice? other) -> bool
+AmiIptvPlayer.Domain.Models.ThemeChoice.IsDark.get -> bool
+AmiIptvPlayer.Domain.Models.ThemeChoice.IsDark.init -> void
+AmiIptvPlayer.Domain.Models.ThemeChoice.Preset.get -> AmiIptvPlayer.Domain.Models.ThemePreset
+AmiIptvPlayer.Domain.Models.ThemeChoice.Preset.init -> void
+AmiIptvPlayer.Domain.Models.ThemeChoice.ThemeChoice(AmiIptvPlayer.Domain.Models.ThemePreset Preset, string? CustomHex, bool IsDark) -> void
+AmiIptvPlayer.Domain.Models.ThemePreset
+AmiIptvPlayer.Domain.Models.ThemePreset.Blue = 1 -> AmiIptvPlayer.Domain.Models.ThemePreset
+AmiIptvPlayer.Domain.Models.ThemePreset.Custom = 6 -> AmiIptvPlayer.Domain.Models.ThemePreset
+AmiIptvPlayer.Domain.Models.ThemePreset.Green = 5 -> AmiIptvPlayer.Domain.Models.ThemePreset
+AmiIptvPlayer.Domain.Models.ThemePreset.Orange = 4 -> AmiIptvPlayer.Domain.Models.ThemePreset
+AmiIptvPlayer.Domain.Models.ThemePreset.Purple = 2 -> AmiIptvPlayer.Domain.Models.ThemePreset
+AmiIptvPlayer.Domain.Models.ThemePreset.Red = 3 -> AmiIptvPlayer.Domain.Models.ThemePreset
+AmiIptvPlayer.Domain.Models.ThemePreset.Teal = 0 -> AmiIptvPlayer.Domain.Models.ThemePreset
+AmiIptvPlayer.Domain.Models.ThemePresetDefinition
+AmiIptvPlayer.Domain.Models.ThemePresetDefinition.<Clone>$() -> AmiIptvPlayer.Domain.Models.ThemePresetDefinition!
+AmiIptvPlayer.Domain.Models.ThemePresetDefinition.Deconstruct(out AmiIptvPlayer.Domain.Models.ThemePreset Preset, out string! DisplayName, out string! Hex) -> void
+AmiIptvPlayer.Domain.Models.ThemePresetDefinition.DisplayName.get -> string!
+AmiIptvPlayer.Domain.Models.ThemePresetDefinition.DisplayName.init -> void
+AmiIptvPlayer.Domain.Models.ThemePresetDefinition.Equals(AmiIptvPlayer.Domain.Models.ThemePresetDefinition? other) -> bool
+AmiIptvPlayer.Domain.Models.ThemePresetDefinition.Hex.get -> string!
+AmiIptvPlayer.Domain.Models.ThemePresetDefinition.Hex.init -> void
+AmiIptvPlayer.Domain.Models.ThemePresetDefinition.Preset.get -> AmiIptvPlayer.Domain.Models.ThemePreset
+AmiIptvPlayer.Domain.Models.ThemePresetDefinition.Preset.init -> void
+AmiIptvPlayer.Domain.Models.ThemePresetDefinition.ThemePresetDefinition(AmiIptvPlayer.Domain.Models.ThemePreset Preset, string! DisplayName, string! Hex) -> void
+AmiIptvPlayer.Domain.Models.ThemePresets
+AmiIptvPlayer.Domain.Models.TrackLanguageOption
+AmiIptvPlayer.Domain.Models.TrackLanguageOption.<Clone>$() -> AmiIptvPlayer.Domain.Models.TrackLanguageOption!
+AmiIptvPlayer.Domain.Models.TrackLanguageOption.Code.get -> string!
+AmiIptvPlayer.Domain.Models.TrackLanguageOption.Code.init -> void
+AmiIptvPlayer.Domain.Models.TrackLanguageOption.Deconstruct(out string! Code, out string! Label) -> void
+AmiIptvPlayer.Domain.Models.TrackLanguageOption.Equals(AmiIptvPlayer.Domain.Models.TrackLanguageOption? other) -> bool
+AmiIptvPlayer.Domain.Models.TrackLanguageOption.Label.get -> string!
+AmiIptvPlayer.Domain.Models.TrackLanguageOption.Label.init -> void
+AmiIptvPlayer.Domain.Models.TrackLanguageOption.TrackLanguageOption(string! Code, string! Label) -> void
+AmiIptvPlayer.Domain.Models.TrackLanguages
+AmiIptvPlayer.Domain.Results.Result
+AmiIptvPlayer.Domain.Results.Result.DomainError.get -> AmiIptvPlayer.Domain.Errors.DomainError?
+AmiIptvPlayer.Domain.Results.Result.IsFailure.get -> bool
+AmiIptvPlayer.Domain.Results.Result.IsSuccess.get -> bool
+AmiIptvPlayer.Domain.Results.Result.Result(bool isSuccess, AmiIptvPlayer.Domain.Errors.DomainError? error) -> void
+AmiIptvPlayer.Domain.Results.Result<T>
+AmiIptvPlayer.Domain.Results.Result<T>.Value.get -> T?
+const AmiIptvPlayer.Domain.Models.ThemePresets.DefaultHex = "#0F766E" -> string!
+const AmiIptvPlayer.Domain.Models.TrackLanguages.DefaultAudioCode = "es" -> string!
+const AmiIptvPlayer.Domain.Models.TrackLanguages.SubtitlesOffCode = "off" -> string!
+override AmiIptvPlayer.Domain.Errors.DomainError.Equals(object? obj) -> bool
+override AmiIptvPlayer.Domain.Errors.DomainError.GetHashCode() -> int
+override AmiIptvPlayer.Domain.Errors.DomainError.ToString() -> string!
+override AmiIptvPlayer.Domain.Models.AppNotification.Equals(object? obj) -> bool
+override AmiIptvPlayer.Domain.Models.AppNotification.GetHashCode() -> int
+override AmiIptvPlayer.Domain.Models.AppNotification.ToString() -> string!
+override AmiIptvPlayer.Domain.Models.Channel.Equals(object? obj) -> bool
+override AmiIptvPlayer.Domain.Models.Channel.GetHashCode() -> int
+override AmiIptvPlayer.Domain.Models.Channel.ToString() -> string!
+override AmiIptvPlayer.Domain.Models.EpgChannelMatch.Equals(object? obj) -> bool
+override AmiIptvPlayer.Domain.Models.EpgChannelMatch.GetHashCode() -> int
+override AmiIptvPlayer.Domain.Models.EpgChannelMatch.ToString() -> string!
+override AmiIptvPlayer.Domain.Models.EpgGuide.Equals(object? obj) -> bool
+override AmiIptvPlayer.Domain.Models.EpgGuide.GetHashCode() -> int
+override AmiIptvPlayer.Domain.Models.EpgGuide.ToString() -> string!
+override AmiIptvPlayer.Domain.Models.EpgMatchSet.Equals(object? obj) -> bool
+override AmiIptvPlayer.Domain.Models.EpgMatchSet.GetHashCode() -> int
+override AmiIptvPlayer.Domain.Models.EpgMatchSet.ToString() -> string!
+override AmiIptvPlayer.Domain.Models.EpgProgramme.Equals(object? obj) -> bool
+override AmiIptvPlayer.Domain.Models.EpgProgramme.GetHashCode() -> int
+override AmiIptvPlayer.Domain.Models.EpgProgramme.ToString() -> string!
+override AmiIptvPlayer.Domain.Models.SavedPlaylist.Equals(object? obj) -> bool
+override AmiIptvPlayer.Domain.Models.SavedPlaylist.GetHashCode() -> int
+override AmiIptvPlayer.Domain.Models.SavedPlaylist.ToString() -> string!
+override AmiIptvPlayer.Domain.Models.ThemeChoice.Equals(object? obj) -> bool
+override AmiIptvPlayer.Domain.Models.ThemeChoice.GetHashCode() -> int
+override AmiIptvPlayer.Domain.Models.ThemeChoice.ToString() -> string!
+override AmiIptvPlayer.Domain.Models.ThemePresetDefinition.Equals(object? obj) -> bool
+override AmiIptvPlayer.Domain.Models.ThemePresetDefinition.GetHashCode() -> int
+override AmiIptvPlayer.Domain.Models.ThemePresetDefinition.ToString() -> string!
+override AmiIptvPlayer.Domain.Models.TrackLanguageOption.Equals(object? obj) -> bool
+override AmiIptvPlayer.Domain.Models.TrackLanguageOption.GetHashCode() -> int
+override AmiIptvPlayer.Domain.Models.TrackLanguageOption.ToString() -> string!
+static AmiIptvPlayer.Domain.Epg.EpgSource.ComputeSourceHash(string! url) -> string!
+static AmiIptvPlayer.Domain.Epg.EpgSource.CustomUrlFor(AmiIptvPlayer.Domain.Models.SavedPlaylist! playlist) -> string?
+static AmiIptvPlayer.Domain.Epg.EpgSource.DeriveDefaultUrl(System.Uri? playlistUrl) -> string?
+static AmiIptvPlayer.Domain.Epg.EpgSource.ModeFor(AmiIptvPlayer.Domain.Models.SavedPlaylist! playlist) -> AmiIptvPlayer.Domain.Models.EpgSourceMode
+static AmiIptvPlayer.Domain.Errors.ConfigurationErrors.InvalidFile.get -> AmiIptvPlayer.Domain.Errors.DomainError!
+static AmiIptvPlayer.Domain.Errors.ConfigurationErrors.UnsupportedVersion.get -> AmiIptvPlayer.Domain.Errors.DomainError!
+static AmiIptvPlayer.Domain.Errors.DomainError.operator !=(AmiIptvPlayer.Domain.Errors.DomainError? left, AmiIptvPlayer.Domain.Errors.DomainError? right) -> bool
+static AmiIptvPlayer.Domain.Errors.DomainError.operator ==(AmiIptvPlayer.Domain.Errors.DomainError? left, AmiIptvPlayer.Domain.Errors.DomainError? right) -> bool
+static AmiIptvPlayer.Domain.Errors.EpgErrors.DefaultNotAvailable.get -> AmiIptvPlayer.Domain.Errors.DomainError!
+static AmiIptvPlayer.Domain.Errors.EpgErrors.DownloadFailed(string! detail) -> AmiIptvPlayer.Domain.Errors.DomainError!
+static AmiIptvPlayer.Domain.Errors.EpgErrors.InvalidFormat(string! detail) -> AmiIptvPlayer.Domain.Errors.DomainError!
+static AmiIptvPlayer.Domain.Errors.EpgErrors.InvalidUrl.get -> AmiIptvPlayer.Domain.Errors.DomainError!
+static AmiIptvPlayer.Domain.Errors.EpgErrors.NotConfigured.get -> AmiIptvPlayer.Domain.Errors.DomainError!
+static AmiIptvPlayer.Domain.Errors.PlaylistErrors.Cancelled.get -> AmiIptvPlayer.Domain.Errors.DomainError!
+static AmiIptvPlayer.Domain.Errors.PlaylistErrors.DownloadFailed(string! detail) -> AmiIptvPlayer.Domain.Errors.DomainError!
+static AmiIptvPlayer.Domain.Errors.PlaylistErrors.InvalidFormat(string! detail) -> AmiIptvPlayer.Domain.Errors.DomainError!
+static AmiIptvPlayer.Domain.Errors.PlaylistErrors.InvalidUrl.get -> AmiIptvPlayer.Domain.Errors.DomainError!
+static AmiIptvPlayer.Domain.Errors.ThemeErrors.InvalidHex(string! value) -> AmiIptvPlayer.Domain.Errors.DomainError!
+static AmiIptvPlayer.Domain.Errors.ThemeErrors.InvalidPreset.get -> AmiIptvPlayer.Domain.Errors.DomainError!
+static AmiIptvPlayer.Domain.Models.AppNotification.operator !=(AmiIptvPlayer.Domain.Models.AppNotification? left, AmiIptvPlayer.Domain.Models.AppNotification? right) -> bool
+static AmiIptvPlayer.Domain.Models.AppNotification.operator ==(AmiIptvPlayer.Domain.Models.AppNotification? left, AmiIptvPlayer.Domain.Models.AppNotification? right) -> bool
+static AmiIptvPlayer.Domain.Models.Channel.operator !=(AmiIptvPlayer.Domain.Models.Channel? left, AmiIptvPlayer.Domain.Models.Channel? right) -> bool
+static AmiIptvPlayer.Domain.Models.Channel.operator ==(AmiIptvPlayer.Domain.Models.Channel? left, AmiIptvPlayer.Domain.Models.Channel? right) -> bool
+static AmiIptvPlayer.Domain.Models.EntryTitle.HasRealTitle(string? title) -> bool
+static AmiIptvPlayer.Domain.Models.EpgChannelMatch.operator !=(AmiIptvPlayer.Domain.Models.EpgChannelMatch? left, AmiIptvPlayer.Domain.Models.EpgChannelMatch? right) -> bool
+static AmiIptvPlayer.Domain.Models.EpgChannelMatch.operator ==(AmiIptvPlayer.Domain.Models.EpgChannelMatch? left, AmiIptvPlayer.Domain.Models.EpgChannelMatch? right) -> bool
+static AmiIptvPlayer.Domain.Models.EpgGuide.operator !=(AmiIptvPlayer.Domain.Models.EpgGuide? left, AmiIptvPlayer.Domain.Models.EpgGuide? right) -> bool
+static AmiIptvPlayer.Domain.Models.EpgGuide.operator ==(AmiIptvPlayer.Domain.Models.EpgGuide? left, AmiIptvPlayer.Domain.Models.EpgGuide? right) -> bool
+static AmiIptvPlayer.Domain.Models.EpgMatchSet.operator !=(AmiIptvPlayer.Domain.Models.EpgMatchSet? left, AmiIptvPlayer.Domain.Models.EpgMatchSet? right) -> bool
+static AmiIptvPlayer.Domain.Models.EpgMatchSet.operator ==(AmiIptvPlayer.Domain.Models.EpgMatchSet? left, AmiIptvPlayer.Domain.Models.EpgMatchSet? right) -> bool
+static AmiIptvPlayer.Domain.Models.EpgProgramme.operator !=(AmiIptvPlayer.Domain.Models.EpgProgramme? left, AmiIptvPlayer.Domain.Models.EpgProgramme? right) -> bool
+static AmiIptvPlayer.Domain.Models.EpgProgramme.operator ==(AmiIptvPlayer.Domain.Models.EpgProgramme? left, AmiIptvPlayer.Domain.Models.EpgProgramme? right) -> bool
+static AmiIptvPlayer.Domain.Models.SavedPlaylist.operator !=(AmiIptvPlayer.Domain.Models.SavedPlaylist? left, AmiIptvPlayer.Domain.Models.SavedPlaylist? right) -> bool
+static AmiIptvPlayer.Domain.Models.SavedPlaylist.operator ==(AmiIptvPlayer.Domain.Models.SavedPlaylist? left, AmiIptvPlayer.Domain.Models.SavedPlaylist? right) -> bool
+static AmiIptvPlayer.Domain.Models.SourceUrlHash.Compute(System.Uri! sourceUrl) -> string!
+static AmiIptvPlayer.Domain.Models.SourceUrlHash.IsFileNameSafe(string? hash) -> bool
+static AmiIptvPlayer.Domain.Models.ThemeChoice.Default.get -> AmiIptvPlayer.Domain.Models.ThemeChoice!
+static AmiIptvPlayer.Domain.Models.ThemeChoice.operator !=(AmiIptvPlayer.Domain.Models.ThemeChoice? left, AmiIptvPlayer.Domain.Models.ThemeChoice? right) -> bool
+static AmiIptvPlayer.Domain.Models.ThemeChoice.operator ==(AmiIptvPlayer.Domain.Models.ThemeChoice? left, AmiIptvPlayer.Domain.Models.ThemeChoice? right) -> bool
+static AmiIptvPlayer.Domain.Models.ThemePresetDefinition.operator !=(AmiIptvPlayer.Domain.Models.ThemePresetDefinition? left, AmiIptvPlayer.Domain.Models.ThemePresetDefinition? right) -> bool
+static AmiIptvPlayer.Domain.Models.ThemePresetDefinition.operator ==(AmiIptvPlayer.Domain.Models.ThemePresetDefinition? left, AmiIptvPlayer.Domain.Models.ThemePresetDefinition? right) -> bool
+static AmiIptvPlayer.Domain.Models.ThemePresets.All.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.ThemePresetDefinition!>!
+static AmiIptvPlayer.Domain.Models.ThemePresets.HexFor(AmiIptvPlayer.Domain.Models.ThemePreset preset) -> string!
+static AmiIptvPlayer.Domain.Models.TrackLanguageOption.operator !=(AmiIptvPlayer.Domain.Models.TrackLanguageOption? left, AmiIptvPlayer.Domain.Models.TrackLanguageOption? right) -> bool
+static AmiIptvPlayer.Domain.Models.TrackLanguageOption.operator ==(AmiIptvPlayer.Domain.Models.TrackLanguageOption? left, AmiIptvPlayer.Domain.Models.TrackLanguageOption? right) -> bool
+static AmiIptvPlayer.Domain.Models.TrackLanguages.AudioOptionFor(string? code) -> AmiIptvPlayer.Domain.Models.TrackLanguageOption!
+static AmiIptvPlayer.Domain.Models.TrackLanguages.AudioOptions.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.TrackLanguageOption!>!
+static AmiIptvPlayer.Domain.Models.TrackLanguages.LabelForTrackLanguage(string? language) -> string!
+static AmiIptvPlayer.Domain.Models.TrackLanguages.NormalizeAudioCode(string? code) -> string!
+static AmiIptvPlayer.Domain.Models.TrackLanguages.NormalizeSubtitleCode(string? code) -> string!
+static AmiIptvPlayer.Domain.Models.TrackLanguages.SubtitleOptionFor(string? code) -> AmiIptvPlayer.Domain.Models.TrackLanguageOption!
+static AmiIptvPlayer.Domain.Models.TrackLanguages.SubtitleOptions.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.TrackLanguageOption!>!
+static AmiIptvPlayer.Domain.Results.Result.Failure(AmiIptvPlayer.Domain.Errors.DomainError! error) -> AmiIptvPlayer.Domain.Results.Result!
+static AmiIptvPlayer.Domain.Results.Result.Failure<T>(AmiIptvPlayer.Domain.Errors.DomainError! error) -> AmiIptvPlayer.Domain.Results.Result<T>!
+static AmiIptvPlayer.Domain.Results.Result.Success() -> AmiIptvPlayer.Domain.Results.Result!
+static AmiIptvPlayer.Domain.Results.Result.Success<T>(T value) -> AmiIptvPlayer.Domain.Results.Result<T>!

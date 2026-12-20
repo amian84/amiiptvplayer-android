@@ -17,14 +17,17 @@ namespace AmiIptvPlayer.Infrastructure.DependencyInjection;
 
 public static class InfrastructureExtensions
 {
+    // Internos a propósito: solo los usan los tests (vía
+    // InternalsVisibleTo); fuera del paquete AmiIptv.Core no se
+    // expone ni esto ni el tipo Polly del predicado de reintento.
     // Resiliencia de la descarga EPG (pauta 71): xmltv.php puede
     // tardar generando la guía antes de responder, así que el intento
     // tiene 60 s y el total 120 s, con un solo reintento: antes el
     // estándar (total 30 s, intento 10 s, 3 reintentos) mataba la
     // descarga y reintentaba sin parar contra el servidor.
-    public const int EpgAttemptTimeoutSeconds = 60;
-    public const int EpgTotalTimeoutSeconds = 120;
-    public const int EpgMaxRetryAttempts = 1;
+    internal const int EpgAttemptTimeoutSeconds = 60;
+    internal const int EpgTotalTimeoutSeconds = 120;
+    internal const int EpgMaxRetryAttempts = 1;
 
     // Resiliencia de la descarga de lista (decisión OQ-4 de David):
     // intento de 60 s como la EPG (un servidor Xtream puede tardar
@@ -33,9 +36,9 @@ public static class InfrastructureExtensions
     // circuit breaker (el de un servidor caído no debe bloquear otra
     // lista sana). El total es el máximo del timeout por lista
     // (300 s): el plazo real de cada lista lo impone su timeout.
-    public const int PlaylistAttemptTimeoutSeconds = 60;
-    public const int PlaylistTotalTimeoutSeconds = 300;
-    public const int PlaylistMaxRetryAttempts = 3;
+    internal const int PlaylistAttemptTimeoutSeconds = 60;
+    internal const int PlaylistTotalTimeoutSeconds = 300;
+    internal const int PlaylistMaxRetryAttempts = 3;
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
@@ -141,7 +144,7 @@ public static class InfrastructureExtensions
 
     // Reintento de lista: fallos transitorios sí, HTTP 429 nunca
     // (el servidor ya ha pedido que paremos).
-    public static bool ShouldRetryPlaylistRequest(Outcome<HttpResponseMessage> outcome) =>
+    internal static bool ShouldRetryPlaylistRequest(Outcome<HttpResponseMessage> outcome) =>
         outcome is not { Result.StatusCode: HttpStatusCode.TooManyRequests }
         && HttpClientResiliencePredicates.IsTransient(outcome);
 

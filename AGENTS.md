@@ -4,6 +4,20 @@
 
 - .NET 10, C# con `Nullable` activado y avisos como errores.
 - .NET MAUI 10, solo Android en la v1 (`net10.0-android`).
+- Núcleo `AmiIptv.Core` (2026-12-20): Domain + Application +
+  Infrastructure son `net10.0` sin MAUI ni Android y están listos
+  para mudarse a su propio repositorio y publicarse en NuGet.
+  Un solo paquete con los tres ensamblados (empaqueta
+  Infrastructure, `PackageId=AmiIptv.Core`, versión 0.1.0 en
+  `src/AmiIptvPlayer.Core.props`, README y changelog en
+  `docs/core/`); la app lo consume por referencia de proyecto en
+  local, sin publicar aún. API pública controlada con
+  PublicApiAnalyzers: todo símbolo público nuevo va a
+  `PublicAPI.Unshipped.txt` de su proyecto o el build falla
+  (RS0016). Nada de referencias a plataforma en el núcleo: lo
+  vigila `CorePackagingTests`. El contrato del reproductor
+  (Player.Abstractions) y los ViewModels quedan para pasos
+  posteriores; no moverlos en la extracción.
 - AmiIptvParser 1.1.0 (NuGet), el motor común de las apps IPTV de
   David: `PlaylistLoader` carga la lista por URL o desde el path del
   JSON local ya procesado, `PlaylistCatalog` exporta ese JSON para la
@@ -655,6 +669,11 @@
   y se compara con la versión de novedades del build (no con el
   hash, para que cada build de la misma próxima versión no lo
   reencienda; la siguiente versión sí).
+  Cada versión tiene además su gemelo en inglés
+  `changelog/<versión>.en.md` (mismos cambios, mismo estilo),
+  excluido del embebido: es la sección «Changelog» de la página
+  de la release en GitHub, que el workflow recoge de ese archivo
+  y antepone a las notas generadas.
 - Ajustes: sin botón «Cuenta Xtream» (eliminado); campo «Clave API de TMDB
   (opcional)» con guardado por botón (`IAppSettingsStore`, clave
   `TmdbApiKey`, vacía por defecto). Refrescar la EPG y la lista va por
