@@ -1,0 +1,161 @@
+#nullable enable
+AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions
+AmiIptvPlayer.Infrastructure.Epg.EpgService
+AmiIptvPlayer.Infrastructure.Epg.EpgService.Dispose() -> void
+AmiIptvPlayer.Infrastructure.Epg.EpgService.EpgService(System.Net.Http.IHttpClientFactory! httpClientFactory, AmiIptvPlayer.Application.Ports.IXmlTvParser! parser, AmiIptvPlayer.Application.Ports.IEpgGuideStore! guideStore, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.Infrastructure.Epg.EpgService!>! logger, AmiIptvPlayer.Application.Ports.ILogService! logService, AmiIptvPlayer.Application.Options.PlaylistOptions? options = null, long maxGuideBytes = 209715200) -> void
+AmiIptvPlayer.Infrastructure.Epg.EpgService.GetCachedGuideAsync(AmiIptvPlayer.Domain.Models.SavedPlaylist! playlist, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Models.EpgGuide?>!
+AmiIptvPlayer.Infrastructure.Epg.EpgService.GetLastUpdatedAsync(AmiIptvPlayer.Domain.Models.SavedPlaylist! playlist, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.DateTimeOffset?>!
+AmiIptvPlayer.Infrastructure.Epg.EpgService.RefreshAsync(AmiIptvPlayer.Domain.Models.SavedPlaylist! playlist, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Results.Result<AmiIptvPlayer.Domain.Models.EpgGuide!>!>!
+AmiIptvPlayer.Infrastructure.Epg.XmlTvParser
+AmiIptvPlayer.Infrastructure.Epg.XmlTvParser.Parse(System.IO.Stream! xmlStream, System.Threading.CancellationToken cancellationToken) -> AmiIptvPlayer.Domain.Models.EpgGuide!
+AmiIptvPlayer.Infrastructure.Epg.XmlTvParser.XmlTvParser(System.TimeProvider! timeProvider, long maxDecompressedBytes = 209715200) -> void
+AmiIptvPlayer.Infrastructure.Logging.AppLogService
+AmiIptvPlayer.Infrastructure.Logging.AppLogService.AppLogService(string! filePath, System.TimeProvider! timeProvider, long maxFileSizeBytes = 1048576) -> void
+AmiIptvPlayer.Infrastructure.Logging.AppLogService.ExistsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.Infrastructure.Logging.AppLogService.FilePath.get -> string!
+AmiIptvPlayer.Infrastructure.Logging.AppLogService.IsEnabled.get -> bool
+AmiIptvPlayer.Infrastructure.Logging.AppLogService.LogError(string! tag, string! message, System.Exception? exception = null) -> void
+AmiIptvPlayer.Infrastructure.Logging.AppLogService.LogInfo(string! tag, string! message) -> void
+AmiIptvPlayer.Infrastructure.Logging.AppLogService.LogWarning(string! tag, string! message, System.Exception? exception = null) -> void
+AmiIptvPlayer.Infrastructure.Logging.AppLogService.SetEnabled(bool enabled) -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgDiagnosticsFileStore
+AmiIptvPlayer.Infrastructure.Persistence.EpgDiagnosticsFileStore.EpgDiagnosticsFileStore(string! filePath) -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgDiagnosticsFileStore.ExistsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.Infrastructure.Persistence.EpgDiagnosticsFileStore.FilePath.get -> string!
+AmiIptvPlayer.Infrastructure.Persistence.EpgDiagnosticsFileStore.ReadAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string?>!
+AmiIptvPlayer.Infrastructure.Persistence.EpgDiagnosticsFileStore.SaveAsync(string! report, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.<Clone>$() -> AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile!
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.Deconstruct(out System.Collections.Generic.List<AmiIptvPlayer.Domain.Models.EpgProgramme!>! Programmes, out System.DateTimeOffset LoadedAt, out string? SourceHash, out string? SourceHost) -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.EpgGuideFile(System.Collections.Generic.List<AmiIptvPlayer.Domain.Models.EpgProgramme!>! Programmes, System.DateTimeOffset LoadedAt, string? SourceHash = null, string? SourceHost = null) -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.Equals(AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile? other) -> bool
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.LoadedAt.get -> System.DateTimeOffset
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.LoadedAt.init -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.Programmes.get -> System.Collections.Generic.List<AmiIptvPlayer.Domain.Models.EpgProgramme!>!
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.Programmes.init -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.SourceHash.get -> string?
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.SourceHash.init -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.SourceHost.get -> string?
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.SourceHost.init -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideStore
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideStore.ClearLegacyAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideStore.DeleteAsync(string! playlistId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideStore.EpgGuideStore(AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile!>! store) -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideStore.EpgGuideStore(string! folderPath, AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile!>! legacyStore) -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideStore.GetAsync(string! playlistId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Models.EpgGuide?>!
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideStore.GetLegacyAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Models.EpgGuide?>!
+AmiIptvPlayer.Infrastructure.Persistence.EpgGuideStore.SaveAsync(string! playlistId, AmiIptvPlayer.Domain.Models.EpgGuide! guide, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.<Clone>$() -> AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile!
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.ChannelIdsHash.get -> string?
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.ChannelIdsHash.init -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.Deconstruct(out string! PlaylistId, out System.DateTimeOffset EpgLoadedAt, out System.Collections.Generic.List<AmiIptvPlayer.Domain.Models.EpgChannelMatch!>! Matches, out string? SourceHash, out string? ChannelIdsHash) -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.EpgLoadedAt.get -> System.DateTimeOffset
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.EpgLoadedAt.init -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.EpgMatchFile(string! PlaylistId, System.DateTimeOffset EpgLoadedAt, System.Collections.Generic.List<AmiIptvPlayer.Domain.Models.EpgChannelMatch!>! Matches, string? SourceHash = null, string? ChannelIdsHash = null) -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.Equals(AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile? other) -> bool
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.Matches.get -> System.Collections.Generic.List<AmiIptvPlayer.Domain.Models.EpgChannelMatch!>!
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.Matches.init -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.PlaylistId.get -> string!
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.PlaylistId.init -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.SourceHash.get -> string?
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.SourceHash.init -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchStore
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchStore.DeleteAsync(string! playlistId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchStore.EpgMatchStore(AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile!>! store) -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchStore.EpgMatchStore(string! folderPath, AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile!>! legacyStore) -> void
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchStore.GetAsync(string! playlistId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Models.EpgMatchSet?>!
+AmiIptvPlayer.Infrastructure.Persistence.EpgMatchStore.SaveAsync(AmiIptvPlayer.Domain.Models.EpgMatchSet! matches, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.ExportedConfigurationFileStore
+AmiIptvPlayer.Infrastructure.Persistence.ExportedConfigurationFileStore.DeleteAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.ExportedConfigurationFileStore.ExportedConfigurationFileStore(string! filePath, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.Infrastructure.Persistence.ExportedConfigurationFileStore!>? logger = null) -> void
+AmiIptvPlayer.Infrastructure.Persistence.ExportedConfigurationFileStore.FilePath.get -> string!
+AmiIptvPlayer.Infrastructure.Persistence.ExportedConfigurationFileStore.SaveAsync(string! json, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.FavouriteStore
+AmiIptvPlayer.Infrastructure.Persistence.FavouriteStore.AddAsync(System.Uri! streamUrl, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.FavouriteStore.FavouriteStore(AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<System.Collections.Generic.List<string!>!>! store) -> void
+AmiIptvPlayer.Infrastructure.Persistence.FavouriteStore.GetAllAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.Uri!>!>!
+AmiIptvPlayer.Infrastructure.Persistence.FavouriteStore.RemoveAsync(System.Uri! streamUrl, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.FavouriteStore.ReplaceAllAsync(System.Collections.Generic.IReadOnlyList<System.Uri!>! streamUrls, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.HistoryStore
+AmiIptvPlayer.Infrastructure.Persistence.HistoryStore.AddAsync(System.Uri! streamUrl, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.HistoryStore.ClearAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.HistoryStore.GetRecentAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.Uri!>!>!
+AmiIptvPlayer.Infrastructure.Persistence.HistoryStore.HistoryStore(AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<System.Collections.Generic.List<string!>!>! store) -> void
+AmiIptvPlayer.Infrastructure.Persistence.HistoryStore.ReplaceAllAsync(System.Collections.Generic.IReadOnlyList<System.Uri!>! streamUrls, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<T>
+AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<T>.FilePath.get -> string!
+AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<T>.JsonFileStore(string! filePath) -> void
+AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<T>.ReadAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<T?>!
+AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<T>.WriteAsync(T value, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.NotificationService
+AmiIptvPlayer.Infrastructure.Persistence.NotificationService.Changed -> System.EventHandler?
+AmiIptvPlayer.Infrastructure.Persistence.NotificationService.ClearAllAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.NotificationService.DismissAsync(System.Guid id, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.NotificationService.LoadAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.NotificationService.MarkAllReadAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.NotificationService.NotificationService(AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<System.Collections.Generic.List<AmiIptvPlayer.Domain.Models.AppNotification!>!>! store, System.TimeProvider! timeProvider, System.Func<System.Guid>? idGenerator = null) -> void
+AmiIptvPlayer.Infrastructure.Persistence.NotificationService.Notifications.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.AppNotification!>!
+AmiIptvPlayer.Infrastructure.Persistence.NotificationService.Notify(AmiIptvPlayer.Domain.Models.NotificationLevel level, string! message) -> void
+AmiIptvPlayer.Infrastructure.Persistence.NotificationService.UnreadCount.get -> int
+AmiIptvPlayer.Infrastructure.Persistence.PlaylistCacheStore
+AmiIptvPlayer.Infrastructure.Persistence.PlaylistCacheStore.DeleteAsync(System.Uri! sourceUrl, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.PlaylistCacheStore.GetAsync(System.Uri! sourceUrl, AmiIptvParser.PlaylistCatalogOptions! options, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvParser.PlaylistCatalog?>!
+AmiIptvPlayer.Infrastructure.Persistence.PlaylistCacheStore.GetEntryCountAsync(System.Uri! sourceUrl, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int?>!
+AmiIptvPlayer.Infrastructure.Persistence.PlaylistCacheStore.PlaylistCacheStore(string! folderPath) -> void
+AmiIptvPlayer.Infrastructure.Persistence.PlaylistCacheStore.SaveAsync(System.Uri! sourceUrl, AmiIptvParser.PlaylistCatalog! catalog, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistStore
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistStore.DeleteAsync(string! id, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistStore.Dispose() -> void
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistStore.GetActiveAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Models.SavedPlaylist?>!
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistStore.GetAllAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.SavedPlaylist!>!>!
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistStore.ReplaceAllAsync(System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.SavedPlaylist!>! playlists, string? activeId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistStore.SaveAsync(AmiIptvPlayer.Domain.Models.SavedPlaylist! playlist, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistStore.SavedPlaylistStore(System.TimeProvider! timeProvider, AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile!>! store, AmiIptvPlayer.Application.Ports.IAppSettingsStore? legacySettingsStore = null, AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<string!>? legacyEpgUrlStore = null) -> void
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistStore.SetActiveAsync(string! id, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.<Clone>$() -> AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile!
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.ActiveId.get -> string?
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.ActiveId.init -> void
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.Deconstruct(out System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.SavedPlaylist!>! Playlists, out string? ActiveId) -> void
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.Equals(AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile? other) -> bool
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.Playlists.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.SavedPlaylist!>!
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.Playlists.init -> void
+AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.SavedPlaylistsFile(System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.SavedPlaylist!>! Playlists, string? ActiveId) -> void
+AmiIptvPlayer.Infrastructure.Persistence.ThemeStore
+AmiIptvPlayer.Infrastructure.Persistence.ThemeStore.GetAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.Domain.Models.ThemeChoice?>!
+AmiIptvPlayer.Infrastructure.Persistence.ThemeStore.SaveAsync(AmiIptvPlayer.Domain.Models.ThemeChoice! choice, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.Infrastructure.Persistence.ThemeStore.ThemeStore(AmiIptvPlayer.Infrastructure.Persistence.JsonFileStore<AmiIptvPlayer.Domain.Models.ThemeChoice!>! store) -> void
+AmiIptvPlayer.Infrastructure.Playlists.PlaylistClientAdapter
+AmiIptvPlayer.Infrastructure.Playlists.PlaylistClientAdapter.LoadAsync(System.Uri! playlistUri, string! userAgent, AmiIptvParser.PlaylistCatalogOptions! options, System.Threading.CancellationToken cancellationToken, System.TimeSpan? downloadTimeout = null) -> System.Threading.Tasks.Task<AmiIptvParser.PlaylistCatalog!>!
+AmiIptvPlayer.Infrastructure.Playlists.PlaylistClientAdapter.PlaylistClientAdapter(System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILogger<AmiIptvParser.PlaylistLoader!>! logger, System.TimeProvider? timeProvider = null) -> void
+const AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.EpgAttemptTimeoutSeconds = 60 -> int
+const AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.EpgMaxRetryAttempts = 1 -> int
+const AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.EpgTotalTimeoutSeconds = 120 -> int
+const AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.PlaylistAttemptTimeoutSeconds = 60 -> int
+const AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.PlaylistMaxRetryAttempts = 3 -> int
+const AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.PlaylistTotalTimeoutSeconds = 300 -> int
+const AmiIptvPlayer.Infrastructure.Epg.XmlTvParser.MaxDecompressedBytes = 209715200 -> long
+const AmiIptvPlayer.Infrastructure.Logging.AppLogService.MaxFileSizeBytes = 1048576 -> long
+const AmiIptvPlayer.Infrastructure.Persistence.EpgDiagnosticsFileStore.MaxReportLength = 64000 -> int
+const AmiIptvPlayer.Infrastructure.Persistence.ExportedConfigurationFileStore.FileName = "amiptvplayer-configuracion.json" -> string!
+const AmiIptvPlayer.Infrastructure.Persistence.NotificationService.MaxNotifications = 100 -> int
+override AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.Equals(object? obj) -> bool
+override AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.GetHashCode() -> int
+override AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.ToString() -> string!
+override AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.Equals(object? obj) -> bool
+override AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.GetHashCode() -> int
+override AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.ToString() -> string!
+override AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.Equals(object? obj) -> bool
+override AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.GetHashCode() -> int
+override AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.ToString() -> string!
+static AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.AddApplication(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.AddInfrastructure(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static AmiIptvPlayer.Infrastructure.DependencyInjection.InfrastructureExtensions.ShouldRetryPlaylistRequest(Polly.Outcome<System.Net.Http.HttpResponseMessage!> outcome) -> bool
+static AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.operator !=(AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile? left, AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile? right) -> bool
+static AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile.operator ==(AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile? left, AmiIptvPlayer.Infrastructure.Persistence.EpgGuideFile? right) -> bool
+static AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.operator !=(AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile? left, AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile? right) -> bool
+static AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile.operator ==(AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile? left, AmiIptvPlayer.Infrastructure.Persistence.EpgMatchFile? right) -> bool
+static AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.operator !=(AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile? left, AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile? right) -> bool
+static AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile.operator ==(AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile? left, AmiIptvPlayer.Infrastructure.Persistence.SavedPlaylistsFile? right) -> bool
+static readonly AmiIptvPlayer.Infrastructure.Persistence.NotificationService.MaxAge -> System.TimeSpan

@@ -1,10 +1,23 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\AmiIptvPlayer.Core.props" />
   <PropertyGroup>
     <AssemblyName>AmiIptvPlayer.Infrastructure</AssemblyName>
     <RootNamespace>AmiIptvPlayer.Infrastructure</RootNamespace>
+    <!-- Único proyecto packable del núcleo: el paquete AmiIptv.Core
+         lleva Domain, Application e Infrastructure juntos. -->
+    <IsPackable>true</IsPackable>
+    <PackageId>AmiIptv.Core</PackageId>
+    <Title>AmiIptv.Core</Title>
+    <Description>Shared core of the AmiIptv apps: saved playlists, EPG guide and matching, favourites, history, settings, configuration export/import and internal notifications, over AmiIptvParser. Platform-free net10.0; each app plugs in its own storage paths, HttpClient and player.</Description>
+    <PackageTags>iptv;epg;playlist;core</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>0.1.0: first packable core extracted from AmiIptvPlayer Android, no behaviour change. See docs/core/CHANGELOG.md in the repository.</PackageReleaseNotes>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeCoreAssembliesInPackage</TargetsForTfmSpecificBuildOutput>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\AmiIptvPlayer.Application\AmiIptvPlayer.Application.csproj" />
+    <!-- PrivateAssets: Domain y Application no son dependencias del
+         paquete, sus ensamblados van dentro (target de abajo). -->
+    <ProjectReference Include="..\AmiIptvPlayer.Application\AmiIptvPlayer.Application.csproj" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="AmiIptvParser" />
@@ -12,4 +25,16 @@
     <PackageReference Include="Microsoft.Extensions.Http.Resilience" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\docs\core\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\docs\core\CHANGELOG.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+  <Target Name="IncludeCoreAssembliesInPackage">
+    <ItemGroup>
+      <!-- Rutas de salida conocidas: TFM fijo net10.0 en
+           Directory.Build.props y sin OutputPath propio. -->
+      <BuildOutputInPackage Include="..\AmiIptvPlayer.Domain\bin\$(Configuration)\net10.0\AmiIptvPlayer.Domain.dll" />
+      <BuildOutputInPackage Include="..\AmiIptvPlayer.Application\bin\$(Configuration)\net10.0\AmiIptvPlayer.Application.dll" />
+    </ItemGroup>
+  </Target>
 </Project>
