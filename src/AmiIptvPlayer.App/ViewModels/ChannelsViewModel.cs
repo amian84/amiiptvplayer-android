@@ -139,7 +139,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // Refiltro asíncrono (pauta 59): secuencia del último refiltro
     // lanzado y su tarea; solo aplica el último cambio.
     private int _filterSequence;
-    private Task _pendingFilterTask = Task.CompletedTask;
+    private readonly List<Task> _pendingFilterTasks = [];
 
     // Enriquecimiento EPG en segundo plano (pautas 58 y 71): una sola
     // tarea en vuelo por lista+fuente (clave = hash de lista y
@@ -2762,15 +2762,24 @@ public sealed partial class ChannelsViewModel : ObservableObject
 
     public Task WhenFilterAppliedAsync() => WaitForPendingFilterAsync();
 
+    // Espera a TODOS los refiltros lanzados, no solo al último:
+    // los descartados por secuencia también cuentan en el
+    // contador del spinner hasta que terminan, y esperar solo
+    // el último dejaba IsBusy a true al comprobar (flake del
+    // CI #20 en Cine, mismo patrón aquí y en Series).
     private async Task WaitForPendingFilterAsync()
     {
-        Task pending;
-        do
+        while (true)
         {
-            pending = _pendingFilterTask;
+            Task[] pending = [.. _pendingFilterTasks.Where(task => !task.IsCompleted)];
+            if (pending.Length == 0)
+            {
+                break;
+            }
+
             try
             {
-                await pending;
+                await Task.WhenAll(pending);
             }
             catch (Exception ex)
             {
@@ -2779,7 +2788,8 @@ public sealed partial class ChannelsViewModel : ObservableObject
                 LogFilterFailed(ex);
             }
         }
-        while (!ReferenceEquals(pending, _pendingFilterTask));
+
+        _pendingFilterTasks.RemoveAll(task => task.IsCompleted);
     }
 
     private void ScheduleApplyFilter(FilterApplyMode mode) =>
@@ -2808,7 +2818,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         FilterSignature signature = BuildFilterSignature();
         if (mode == FilterApplyMode.SkipIfUnchanged
             && signature == _lastAppliedSignature
-            && _pendingFilterTask.IsCompleted)
+            && _pendingFilterTasks.All(task => task.IsCompleted))
         {
             return Task.CompletedTask;
         }
@@ -2816,7 +2826,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         int sequence = ++_filterSequence;
         BeginBusy();
         Task task = RebuildVisibleChannelsAsync(sequence, signature);
-        _pendingFilterTask = task;
+        _pendingFilterTasks.Add(task);
         return task;
     }
 
