@@ -42,6 +42,7 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
     // carga hacia abajo y hacia arriba desde ahí.
     private int _windowStart;
     private int _windowEnd;
+    private int _currentIndex = -1;
 
     public PlayerSidebarViewModel(
         ChannelsViewModel channelsViewModel,
@@ -62,9 +63,14 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
     public ObservableCollection<PlayerSidebarRowViewModel> Rows { get; } = [];
 
     // Fila de lo que suena dentro de la ventana cargada, para
-    // que la vista la posicione al abrir el panel.
+    // que la vista la posicione al abrir el panel. Respaldo
+    // por índice: si la marca IsCurrent no casa (variante),
+    // la posición calculada al abrir sigue valiendo.
     public PlayerSidebarRowViewModel? CurrentRow =>
-        Rows.FirstOrDefault(row => row.IsCurrent);
+        Rows.FirstOrDefault(row => row.IsCurrent)
+        ?? (_currentIndex >= _windowStart && _currentIndex < _windowEnd
+            ? Rows[_currentIndex - _windowStart]
+            : null);
 
     [ObservableProperty]
     private bool _isOpen;
@@ -255,9 +261,10 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
         try
         {
             await Task.Yield();
-            (List<PlayerSidebarRowViewModel> rows, int total, int start) = await Task.Run(
-                () => LoadFirstWindow(current),
-                cancellationToken);
+            (List<PlayerSidebarRowViewModel> rows, int total, int start, int index) =
+                await Task.Run(
+                    () => LoadFirstWindow(current),
+                    cancellationToken);
             if (sequence != _loadSequence)
             {
                 return;
@@ -266,6 +273,10 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
             _total = total;
             _windowStart = start;
             _windowEnd = start + rows.Count;
+            _currentIndex = index;
+            string modeName = _mode.ToString();
+            bool currentMarked = rows.Any(row => row.IsCurrent);
+            LogSidebarOpened(modeName, GroupName, index, total, start, currentMarked);
             Rows.Clear();
             foreach (PlayerSidebarRowViewModel row in rows)
             {
@@ -293,17 +304,18 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
     // librería (Take debe ser positivo), la excepción se tragaba
     // al cargar y el panel quedaba vacío con solo el encabezado
     // (prueba en el móvil de la PR #7).
-    private (List<PlayerSidebarRowViewModel> Rows, int Total, int Start) LoadFirstWindow(
-        ChannelItemViewModel? current)
+    private (List<PlayerSidebarRowViewModel> Rows, int Total, int Start, int Index)
+        LoadFirstWindow(ChannelItemViewModel? current)
     {
         if (_mode is DomainContentKind.Episode && current is not null)
         {
             _seriesSeasons = _channelsViewModel.SeriesSidebarSeasons(current);
             int seriesTotal = _seriesSeasons.Sum(season => season.Episodes.Count + 1);
-            int start = WindowStartFor(SeriesIndexOf(current), seriesTotal);
+            int index = SeriesIndexOf(current);
+            int start = WindowStartFor(index, seriesTotal);
             (List<PlayerSidebarRowViewModel> seriesRows, _) =
                 QueryRows(start, ChannelsViewModel.WindowSize);
-            return (seriesRows, seriesTotal, start);
+            return (seriesRows, seriesTotal, start, index);
         }
 
         if (current is not null
@@ -313,12 +325,12 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
             int start = WindowStartFor(index, total);
             (List<PlayerSidebarRowViewModel> rows, int queryTotal) =
                 QueryRows(start, ChannelsViewModel.WindowSize);
-            return (rows, queryTotal, start);
+            return (rows, queryTotal, start, index);
         }
 
         (List<PlayerSidebarRowViewModel> firstRows, int firstTotal) =
             QueryRows(0, ChannelsViewModel.WindowSize);
-        return (firstRows, firstTotal, 0);
+        return (firstRows, firstTotal, 0, -1);
     }
 
     // Inicio de la ventana de apertura: lo que suena queda a
@@ -422,4 +434,20 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the player sidebar.")]
     private partial void LogLoadFailed(Exception exception);
+
+    // Diagnóstico del posicionado al abrir (prueba en el móvil
+    // del 2027-01-01: se veía incrementar la lista sin quedar
+    // en lo que suena): modo, grupo, índice de lo que suena,
+    // total, inicio de ventana y si la fila quedó marcada.
+    [LoggerMessage(
+        EventId = 2,
+        Level = LogLevel.Information,
+        Message = "Player sidebar opened: mode {Mode}, group {Group}, current index {Index} of {Total}, window starts at {Start}, current row marked {CurrentMarked}.")]
+    private partial void LogSidebarOpened(
+        string mode,
+        string group,
+        int index,
+        int total,
+        int start,
+        bool currentMarked);
 }

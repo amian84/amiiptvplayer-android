@@ -285,6 +285,10 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
             await _sidebarViewModel.OpenForAsync(current, CancellationToken.None);
             SidebarView.ScrollToCurrent();
             await slide;
+            // Otra vez con el panel ya en su sitio y la lista
+            // medida: el primer posicionado puede caer antes de
+            // que la CollectionView tenga tamaño.
+            SidebarView.ScrollToCurrent();
         }
         else
         {
