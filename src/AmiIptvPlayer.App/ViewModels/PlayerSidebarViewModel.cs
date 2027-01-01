@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using AmiIptvParser;
+using AmiIptvPlayer.Application.Ports;
 using AmiIptvPlayer.Domain.Models;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -26,6 +27,7 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
 {
     private readonly ChannelsViewModel _channelsViewModel;
     private readonly ILogger<PlayerSidebarViewModel> _logger;
+    private readonly ILogService? _logService;
 
     // Serie en curso cuando suena un episodio: temporadas ya
     // ordenadas con sus episodios visibles, para crear solo las
@@ -46,12 +48,14 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
 
     public PlayerSidebarViewModel(
         ChannelsViewModel channelsViewModel,
-        ILogger<PlayerSidebarViewModel> logger)
+        ILogger<PlayerSidebarViewModel> logger,
+        ILogService? logService = null)
     {
         ArgumentNullException.ThrowIfNull(channelsViewModel);
         ArgumentNullException.ThrowIfNull(logger);
         _channelsViewModel = channelsViewModel;
         _logger = logger;
+        _logService = logService;
     }
 
     // Al reproducir una fila el panel se cierra: la página escucha
@@ -71,6 +75,29 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
         ?? (_currentIndex >= _windowStart && _currentIndex < _windowEnd
             ? Rows[_currentIndex - _windowStart]
             : null);
+
+    // Índice de lo que suena dentro de la ventana cargada,
+    // para posicionar por índice: el scroll por item no
+    // siempre aterriza si la fila aún no está realizada
+    // (prueba en el móvil del 2027-01-01: se quedó unas filas
+    // antes de Aladdín).
+    public int CurrentRowIndex
+    {
+        get
+        {
+            for (int i = 0; i < Rows.Count; i++)
+            {
+                if (Rows[i].IsCurrent)
+                {
+                    return i;
+                }
+            }
+
+            return _currentIndex >= _windowStart && _currentIndex < _windowEnd
+                ? _currentIndex - _windowStart
+                : -1;
+        }
+    }
 
     [ObservableProperty]
     private bool _isOpen;
@@ -277,6 +304,15 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
             string modeName = _mode.ToString();
             bool currentMarked = rows.Any(row => row.IsCurrent);
             LogSidebarOpened(modeName, GroupName, index, total, start, currentMarked);
+            // Al fichero de depuración va por ILogService, como
+            // el resto de la app: el ILogger de este ViewModel
+            // no llegaba al fichero (log de David del
+            // 2027-01-01 sin ni una línea del panel).
+            _logService?.LogInfo(
+                "Panel lateral",
+                $"Abierto: modo {modeName}, grupo {GroupName}, "
+                + $"índice de lo que suena {index} de {total}, "
+                + $"ventana desde {start}, fila marcada {currentMarked}.");
             Rows.Clear();
             foreach (PlayerSidebarRowViewModel row in rows)
             {
@@ -336,11 +372,16 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
     // Inicio de la ventana de apertura: lo que suena queda a
     // unas filas del principio de la ventana, para verlo con
     // contexto sin cargar todo lo anterior.
+    // La ventana arranca solo dos filas antes de lo que
+    // suena: así queda visible al abrir aunque el scroll de
+    // posicionado no aterrice, y lo anterior se carga al
+    // subir (con diez filas antes quedaba bajo el pliegue,
+    // prueba en el móvil del 2027-01-01).
     private static int WindowStartFor(int index, int total) =>
         index < 0
             ? 0
             : Math.Clamp(
-                index - 10,
+                index - 2,
                 0,
                 Math.Max(0, total - ChannelsViewModel.WindowSize));
 

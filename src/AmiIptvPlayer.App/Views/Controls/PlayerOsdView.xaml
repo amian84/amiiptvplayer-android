@@ -242,6 +242,37 @@
       </VerticalStackLayout>
     </Border>
   </Grid>
+  <!-- Símbolo del doble toque: a su lado, con los segundos
+       configurados, y se desvanece (code-behind). Fuera del
+       OSD para verse también con él oculto. -->
+  <Border x:Name="SeekFeedbackLeft"
+          IsVisible="{Binding ShowSeekFeedbackLeft}"
+          HorizontalOptions="Start"
+          VerticalOptions="Center"
+          Margin="48,0,0,0"
+          Padding="16,10"
+          BackgroundColor="#99000000"
+          StrokeShape="RoundRectangle 24,24,24,24"
+          InputTransparent="True">
+    <Label Text="{Binding SeekFeedbackText}"
+           TextColor="White"
+           FontAttributes="Bold"
+           FontSize="22" />
+  </Border>
+  <Border x:Name="SeekFeedbackRight"
+          IsVisible="{Binding ShowSeekFeedbackRight}"
+          HorizontalOptions="End"
+          VerticalOptions="Center"
+          Margin="0,0,48,0"
+          Padding="16,10"
+          BackgroundColor="#99000000"
+          StrokeShape="RoundRectangle 24,24,24,24"
+          InputTransparent="True">
+    <Label Text="{Binding SeekFeedbackText}"
+           TextColor="White"
+           FontAttributes="Bold"
+           FontSize="22" />
+  </Border>
   <!-- «Siguiente capítulo» fuera del OSD: visible en los últimos
        10 s aunque el OSD esté oculto (decisión de David en la
        revisión de la PR #7), para no tener que tocar el vídeo.

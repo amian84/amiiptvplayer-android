@@ -74,8 +74,14 @@
                 <Setter Property="BackgroundColor" Value="#33FFFFFF" />
               </DataTrigger>
             </Grid.Triggers>
+            <!-- Sin Source enlazado: al reciclar la celda, la
+                 imagen anterior se quedaba mientras cargaba la
+                 nueva (cartel de Aladdín en la fila de otra
+                 película, captura de David del 2027-01-01). El
+                 code-behind la limpia y la pone al cambiar la
+                 fila. -->
             <Image Grid.Column="0"
-                   Source="{Binding LogoUrl}"
+                   BindingContextChanged="OnRowImageBindingContextChanged"
                    WidthRequest="56"
                    HeightRequest="36"
                    Aspect="AspectFit"

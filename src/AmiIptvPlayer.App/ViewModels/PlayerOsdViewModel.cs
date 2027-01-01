@@ -41,6 +41,8 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
     // aplica directamente en vez de reventar.
     private readonly Action<Action> _uiDispatcher;
     private ITimer? _autoHideTimer;
+    private ITimer? _seekFeedbackTimer;
+    private int _seekFeedbackGeneration;
 
     // Generación del auto-hide: cada rearme la avanza, así un
     // callback ya en vuelo de un temporizador anterior no oculta
@@ -101,6 +103,27 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _isVisible;
+
+    // Símbolo de avance/retroceso del doble toque (petición de
+    // David del 2027-01-01): «▶▶ 10 s» a la derecha o
+    // «◀◀ 10 s» a la izquierda, con el intervalo de Ajustes,
+    // un momento y se desvanece.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSeekFeedbackRight))]
+    [NotifyPropertyChangedFor(nameof(ShowSeekFeedbackLeft))]
+    private bool _isSeekFeedbackVisible;
+
+    [ObservableProperty]
+    private string? _seekFeedbackText;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSeekFeedbackRight))]
+    [NotifyPropertyChangedFor(nameof(ShowSeekFeedbackLeft))]
+    private bool _seekFeedbackOnRight;
+
+    public bool ShowSeekFeedbackRight => IsSeekFeedbackVisible && SeekFeedbackOnRight;
+
+    public bool ShowSeekFeedbackLeft => IsSeekFeedbackVisible && !SeekFeedbackOnRight;
 
     // Pauta 82: audio y subtítulos van por separado, cada icono
     // abre solo su lista y nunca las dos a la vez.
@@ -420,8 +443,33 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
             0,
             DurationSeconds);
         SeekRequested?.Invoke(this, TimeSpan.FromSeconds(PositionSeconds));
+        SeekFeedbackOnRight = delta > TimeSpan.Zero;
+        SeekFeedbackText =
+            $"{(SeekFeedbackOnRight ? "▶▶" : "◀◀")} {(int)Math.Abs(delta.TotalSeconds)} s";
+        IsSeekFeedbackVisible = true;
+        int generation = ++_seekFeedbackGeneration;
+        _seekFeedbackTimer?.Dispose();
+        _seekFeedbackTimer = _timeProvider.CreateTimer(
+            static state =>
+            {
+                (PlayerOsdViewModel viewModel, int armedGeneration) =
+                    ((PlayerOsdViewModel, int))state!;
+                viewModel.OnSeekFeedbackTimerExpired(armedGeneration);
+            },
+            (this, generation),
+            TimeSpan.FromMilliseconds(800),
+            Timeout.InfiniteTimeSpan);
         Show();
     }
+
+    private void OnSeekFeedbackTimerExpired(int generation) =>
+        _uiDispatcher(() =>
+        {
+            if (generation == _seekFeedbackGeneration)
+            {
+                IsSeekFeedbackVisible = false;
+            }
+        });
 
     public static string FormatTime(TimeSpan time)
     {

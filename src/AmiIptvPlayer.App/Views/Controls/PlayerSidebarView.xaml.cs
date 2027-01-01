@@ -23,13 +23,44 @@ public sealed partial class PlayerSidebarView : ContentView
         InitializeComponent();
     }
 
+    private void OnRowImageBindingContextChanged(object? sender, EventArgs e)
+    {
+        if (sender is Image image)
+        {
+            image.Source = null;
+            if (image.BindingContext is PlayerSidebarRowViewModel row
+                && !string.IsNullOrWhiteSpace(row.LogoUrl))
+            {
+                image.Source = row.LogoUrl;
+            }
+        }
+    }
+
     public void ScrollToCurrent()
     {
         _suppressLoadPreviousUntil = _timeProvider.GetUtcNow().AddSeconds(1);
+        ScrollToCurrentIndex();
+        // Reintentos tras la animación y la primera medida de
+        // la lista: el primer scroll puede caer antes de que
+        // la CollectionView tenga tamaño o filas realizadas.
+        Dispatcher.DispatchDelayed(
+            TimeSpan.FromMilliseconds(150),
+            ScrollToCurrentIndex);
+        Dispatcher.DispatchDelayed(
+            TimeSpan.FromMilliseconds(450),
+            ScrollToCurrentIndex);
+    }
+
+    private void ScrollToCurrentIndex()
+    {
         if (BindingContext is PlayerSidebarViewModel viewModel
-            && viewModel.CurrentRow is { } current)
+            && viewModel.CurrentRowIndex >= 0)
         {
-            RowsList.ScrollTo(current, position: ScrollToPosition.Center, animate: false);
+            _suppressLoadPreviousUntil = _timeProvider.GetUtcNow().AddSeconds(1);
+            RowsList.ScrollTo(
+                viewModel.CurrentRowIndex,
+                position: ScrollToPosition.Center,
+                animate: false);
         }
     }
 

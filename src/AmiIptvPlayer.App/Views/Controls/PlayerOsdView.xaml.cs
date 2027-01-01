@@ -93,9 +93,25 @@ public sealed partial class PlayerOsdView : ContentView
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(PlayerOsdViewModel.IsVisible) && ViewModel is { } viewModel)
+        if (ViewModel is not { } viewModel)
+        {
+            return;
+        }
+
+        if (e.PropertyName == nameof(PlayerOsdViewModel.IsVisible))
         {
             InputTransparent = !viewModel.IsVisible;
+        }
+        else if (e.PropertyName == nameof(PlayerOsdViewModel.IsSeekFeedbackVisible)
+            && viewModel.IsSeekFeedbackVisible)
+        {
+            // Aparece de golpe y se desvanece; el ViewModel lo
+            // oculta al vencer su temporizador.
+            Border feedback = viewModel.SeekFeedbackOnRight
+                ? SeekFeedbackRight
+                : SeekFeedbackLeft;
+            feedback.Opacity = 1;
+            _ = feedback.FadeToAsync(0, 700, Easing.CubicOut);
         }
     }
 

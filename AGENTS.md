@@ -573,8 +573,10 @@
   retrocede el intervalo de Ajustes «Reproductor» —10 s por
   defecto, opciones 10/20/30/60, ajuste solo de la app en
   `IPlayerSettingsStore`, no del núcleo— enseñando el OSD
-  para ver el salto; `VideoTapHandler` en las dos páginas,
-  decisión de David del 2027-01-01). Controles:
+  para ver el salto y un símbolo «▶▶ 10 s» / «◀◀ 10 s» a su
+  lado, con los segundos configurados, que se desvanece;
+  `VideoTapHandler` en las dos páginas, decisión de David
+  del 2027-01-01). Controles:
   play/pausa (la pausa se dibuja con dos barras `BoxView`, el
   glifo ❚❚ salía recortado a una sola barra y el CC a una
   sola C por el padding del botón, que va a cero en los

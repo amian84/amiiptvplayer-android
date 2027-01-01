@@ -293,6 +293,9 @@ public sealed class PlayerOsdTests
         osd.SeekBy(TimeSpan.FromSeconds(10));
         osd.SeekBy(TimeSpan.FromSeconds(-60));
 
+        osd.IsSeekFeedbackVisible.Should().BeTrue();
+        osd.ShowSeekFeedbackLeft.Should().BeTrue();
+        osd.SeekFeedbackText.Should().Be("◀◀ 60 s");
         seeks.Should().Equal(TimeSpan.FromSeconds(40), TimeSpan.Zero);
         osd.IsVisible.Should().BeTrue();
     }
