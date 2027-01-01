@@ -1,3 +1,4 @@
+using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Configuration;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
@@ -41,4 +42,8 @@ public sealed record SettingsViewModelDependencies(
     // privada: opcional, sin él exportar no está disponible y la
     // limpieza al abrir Ajustes no hace nada (decisión de
     // David del 2026-12-16, OQ-2).
-    IExportedConfigurationFileStore? ExportedConfigurationFile = null);
+    IExportedConfigurationFileStore? ExportedConfigurationFile = null,
+    // Intervalo del doble toque en el vídeo (ajuste solo de la
+    // app): opcional, sin él Ajustes enseña el defecto y no
+    // guarda nada.
+    IPlayerSettingsStore? PlayerSettingsStore = null);

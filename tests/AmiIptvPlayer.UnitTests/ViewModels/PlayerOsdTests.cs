@@ -278,6 +278,25 @@ public sealed class PlayerOsdTests
         seeks.Should().BeEmpty();
     }
 
+    // Doble toque (decisión de David del 2027-01-01): avanza
+    // y retrocede el intervalo sin salir de la duración, y
+    // enseña el OSD para que se vea el salto.
+    [Fact]
+    public void Should_SeekByIntervalClamped_When_DoubleTapSeekIsRequested()
+    {
+        var osd = new PlayerOsdViewModel();
+        var seeks = new List<TimeSpan>();
+        osd.SeekRequested += (_, position) => seeks.Add(position);
+        osd.SetSelection("Peli", isLive: false, isPlaying: true, entryNumber: 2);
+        osd.UpdatePosition(TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(90));
+
+        osd.SeekBy(TimeSpan.FromSeconds(10));
+        osd.SeekBy(TimeSpan.FromSeconds(-60));
+
+        seeks.Should().Equal(TimeSpan.FromSeconds(40), TimeSpan.Zero);
+        osd.IsVisible.Should().BeTrue();
+    }
+
     [Fact]
     public void Should_ReturnNextInSeason_When_EpisodeIsNotLast()
     {

@@ -7,9 +7,12 @@
   <!-- Panel lateral del reproductor a pantalla completa (pauta
        51): se abre deslizándose desde la izquierda con su
        flechita (la página lo anima). Arriba, flechas para cambiar
-       de grupo en canales y películas (defecto «Todos») o el
-       título de la serie; debajo, la lista por ventana con scroll
-       (solo objetos visibles) y spinner mientras carga. -->
+       de grupo en canales y películas (abre en el grupo de lo
+       que suena, posicionado en su fila) o el título de la
+       serie con solo sus temporadas y episodios; debajo, la
+       lista por ventana con scroll (solo objetos visibles,
+       carga hacia abajo y hacia arriba) y spinner mientras
+       carga. -->
   <Grid RowDefinitions="Auto,*" BackgroundColor="#E6121212">
     <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Padding="8" ColumnSpacing="4">
       <Button Grid.Column="0"
@@ -50,10 +53,13 @@
               WidthRequest="48" />
     </Grid>
     <CollectionView Grid.Row="1"
+                    x:Name="RowsList"
                     ItemsSource="{Binding Rows}"
                     SelectionMode="None"
+                    ItemsUpdatingScrollMode="KeepScrollOffset"
                     RemainingItemsThreshold="5"
-                    RemainingItemsThresholdReachedCommand="{Binding LoadMoreCommand}">
+                    RemainingItemsThresholdReachedCommand="{Binding LoadMoreCommand}"
+                    Scrolled="OnRowsScrolled">
       <CollectionView.ItemTemplate>
         <DataTemplate x:DataType="viewmodels:PlayerSidebarRowViewModel">
           <Grid ColumnDefinitions="Auto,*" Padding="10,8" ColumnSpacing="10">

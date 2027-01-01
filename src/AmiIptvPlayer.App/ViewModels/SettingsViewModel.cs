@@ -25,6 +25,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IFavouriteStore _favouriteStore;
     private readonly IHistoryStore _historyStore;
     private readonly IAppSettingsStore _appSettingsStore;
+    private readonly IPlayerSettingsStore? _playerSettingsStore;
     private readonly ILogger<SettingsViewModel> _logger;
     private readonly IEpgService _epgService;
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore;
@@ -82,6 +83,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _favouriteStore = dependencies.FavouriteStore;
         _historyStore = dependencies.HistoryStore;
         _appSettingsStore = dependencies.AppSettingsStore;
+        _playerSettingsStore = dependencies.PlayerSettingsStore;
         _logger = dependencies.Logger;
         _appVersion = dependencies.AppVersion;
         _epgService = dependencies.EpgService;
@@ -295,6 +297,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool _autoPlayNextEpisode = IAppSettingsStore.DefaultAutoPlayNextEpisode;
 
+    // Intervalo del doble toque en el vídeo (avance a la
+    // derecha, retroceso a la izquierda), en segundos:
+    // opciones que ofrece Ajustes, 10 por defecto.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Bound from XAML as an instance property.")]
+    public IReadOnlyList<int> SeekIntervalOptions => IPlayerSettingsStore.SeekIntervalOptions;
+
+    [ObservableProperty]
+    private int _seekIntervalSeconds = IPlayerSettingsStore.DefaultSeekIntervalSeconds;
+
     [ObservableProperty]
     private string? _debugLogStatusMessage;
 
@@ -382,6 +393,9 @@ public sealed partial class SettingsViewModel : ObservableObject
             string preferredSubtitle = await _appSettingsStore.GetPreferredSubtitleLanguageAsync(cancellationToken);
             bool autoPlayOnReturnHome = await _appSettingsStore.GetAutoPlayOnReturnHomeAsync(cancellationToken);
             bool autoPlayNextEpisode = await _appSettingsStore.GetAutoPlayNextEpisodeAsync(cancellationToken);
+            int seekIntervalSeconds = _playerSettingsStore is null
+                ? IPlayerSettingsStore.DefaultSeekIntervalSeconds
+                : await _playerSettingsStore.GetSeekIntervalSecondsAsync(cancellationToken);
             _loadingSettings = true;
             try
             {
@@ -397,6 +411,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 PreferredSubtitleLanguage = TrackLanguages.SubtitleOptionFor(preferredSubtitle);
                 AutoPlayOnReturnHome = autoPlayOnReturnHome;
                 AutoPlayNextEpisode = autoPlayNextEpisode;
+                SeekIntervalSeconds = seekIntervalSeconds;
             }
             finally
             {
@@ -1115,6 +1130,19 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         _ = SafeFireAndForget.RunAsync(
             _appSettingsStore.SaveAutoPlayNextEpisodeAsync(value, CancellationToken.None),
+            _logger,
+            _ => StatusMessage = "No se pudo guardar el ajuste.");
+    }
+
+    partial void OnSeekIntervalSecondsChanged(int value)
+    {
+        if (_loadingSettings || _playerSettingsStore is null)
+        {
+            return;
+        }
+
+        _ = SafeFireAndForget.RunAsync(
+            _playerSettingsStore.SaveSeekIntervalSecondsAsync(value, CancellationToken.None),
             _logger,
             _ => StatusMessage = "No se pudo guardar el ajuste.");
     }

@@ -3,7 +3,7 @@ using AmiIptvPlayer.Domain.Models;
 
 namespace AmiIptvPlayer.App.Services;
 
-public sealed class PreferenceAppSettingsStore : IAppSettingsStore
+public sealed class PreferenceAppSettingsStore : IAppSettingsStore, IPlayerSettingsStore
 {
     private const string ResetFiltersOnTabChangeKey = "app_reset_filters_on_tab_change";
     private const string EpgSourceModeKey = "app_epg_source_mode";
@@ -18,6 +18,7 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     private const string PreferredSubtitleLanguageKey = "app_preferred_subtitle_language";
     private const string AutoPlayOnReturnHomeKey = "app_autoplay_on_return_home";
     private const string AutoPlayNextEpisodeKey = "app_autoplay_next_episode";
+    private const string SeekIntervalSecondsKey = "app_seek_interval_seconds";
     private const string LastReadChangelogVersionKey = "app_last_read_changelog_version";
 
     // Clave del interruptor de registros de depuración (pauta 47):
@@ -239,6 +240,27 @@ public sealed class PreferenceAppSettingsStore : IAppSettingsStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         Preferences.Set(AutoPlayNextEpisodeKey, value);
+        return Task.CompletedTask;
+    }
+
+    // Doble toque en el vídeo (IPlayerSettingsStore): intervalo
+    // de avance/retroceso en segundos, normalizado a las
+    // opciones de Ajustes.
+    public Task<int> GetSeekIntervalSecondsAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        int stored = Preferences.Get(
+            SeekIntervalSecondsKey,
+            IPlayerSettingsStore.DefaultSeekIntervalSeconds);
+        return Task.FromResult(IPlayerSettingsStore.NormalizeSeekInterval(stored));
+    }
+
+    public Task SaveSeekIntervalSecondsAsync(int seconds, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Preferences.Set(
+            SeekIntervalSecondsKey,
+            IPlayerSettingsStore.NormalizeSeekInterval(seconds));
         return Task.CompletedTask;
     }
 

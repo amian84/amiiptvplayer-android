@@ -125,6 +125,7 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PlayPauseGlyph))]
+    [NotifyPropertyChangedFor(nameof(ShowPlayGlyph))]
     private bool _isPlaying;
 
     [ObservableProperty]
@@ -156,6 +157,12 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
     public bool IsVod => !IsLive;
 
     public string PlayPauseGlyph => IsPlaying ? "❚❚" : "▶";
+
+    // El play se dibuja con el glifo ▶ y la pausa con dos
+    // barras (BoxView en la vista): el glifo ❚❚ salía
+    // recortado a una sola barra en el móvil (captura de
+    // David del 2027-01-01).
+    public bool ShowPlayGlyph => !IsPlaying;
 
     // Seek solo en VOD con duración conocida: en directo no hay
     // barra, va el puntito rojo con «EN VIVO».
@@ -394,6 +401,26 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
         }
 
         RestartAutoHide();
+    }
+
+    // Doble toque en el vídeo (decisión de David del
+    // 2027-01-01): avanza o retrocede el intervalo de Ajustes
+    // desde la posición actual, sin salir de la duración, y
+    // enseña el OSD para que se vea el salto de tiempo. En
+    // directo o sin duración conocida no hace nada.
+    public void SeekBy(TimeSpan delta)
+    {
+        if (!IsSeekEnabled)
+        {
+            return;
+        }
+
+        PositionSeconds = Math.Clamp(
+            PositionSeconds + delta.TotalSeconds,
+            0,
+            DurationSeconds);
+        SeekRequested?.Invoke(this, TimeSpan.FromSeconds(PositionSeconds));
+        Show();
     }
 
     public static string FormatTime(TimeSpan time)

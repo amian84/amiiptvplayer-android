@@ -42,6 +42,7 @@ public sealed class SettingsViewModelTests
     private readonly ILogService _logService = Substitute.For<ILogService>();
     private readonly INotificationService _notificationService = Substitute.For<INotificationService>();
     private readonly IExportedConfigurationFileStore _exportedConfigurationFile = Substitute.For<IExportedConfigurationFileStore>();
+    private readonly IPlayerSettingsStore _playerSettingsStore = Substitute.For<IPlayerSettingsStore>();
 
     private SettingsViewModel CreateViewModel(ChannelsViewModel? channelsViewModel = null, IPlaylistCacheStore? cacheStore = null, bool withConfigurationTransfer = false)
     {
@@ -61,6 +62,7 @@ public sealed class SettingsViewModelTests
         _appSettingsStore.GetGroupChannelsAsync(Arg.Any<CancellationToken>()).Returns(true);
         _appSettingsStore.GetTmdbApiKeyAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
         _appSettingsStore.GetDebugLoggingEnabledAsync(Arg.Any<CancellationToken>()).Returns(false);
+        _playerSettingsStore.GetSeekIntervalSecondsAsync(Arg.Any<CancellationToken>()).Returns(10);
         _epgService.GetLastUpdatedAsync(Arg.Any<SavedPlaylist>(), Arg.Any<CancellationToken>()).Returns((DateTimeOffset?)null);
         return new SettingsViewModel(new SettingsViewModelDependencies(
             service,
@@ -86,7 +88,8 @@ public sealed class SettingsViewModelTests
                     new FakeTimeProvider(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero)))
                 : null,
             null,
-            _exportedConfigurationFile));
+            _exportedConfigurationFile,
+            _playerSettingsStore));
     }
 
     private ChannelsViewModel CreateChannelsViewModel(IPlaylistLoader? playlistLoader = null)
@@ -262,6 +265,46 @@ public sealed class SettingsViewModelTests
     [Fact]
     public void Should_BeDisabled_When_DefaultRefreshPlaylistOnStartupIsRead() =>
         IAppSettingsStore.DefaultRefreshPlaylistOnStartup.Should().BeFalse();
+
+    // Doble toque en el vídeo (decisión de David del
+    // 2027-01-01): intervalo 10 s por defecto, opciones
+    // 10/20/30/60, se carga y se guarda al cambiarlo.
+    [Fact]
+    public async Task Should_LoadAndSaveSeekInterval_When_SettingsAreLoadedAndChanged()
+    {
+        SettingsViewModel viewModel = CreateViewModel();
+        _playerSettingsStore.GetSeekIntervalSecondsAsync(Arg.Any<CancellationToken>()).Returns(30);
+
+        await viewModel.LoadCommand.ExecuteAsync(null);
+
+        viewModel.SeekIntervalSeconds.Should().Be(30);
+        viewModel.SeekIntervalOptions.Should().Equal(10, 20, 30, 60);
+
+        viewModel.SeekIntervalSeconds = 60;
+
+        for (int i = 0; i < 100; i++)
+        {
+            try
+            {
+                await _playerSettingsStore.Received(1).SaveSeekIntervalSecondsAsync(60, Arg.Any<CancellationToken>());
+                return;
+            }
+            catch (NSubstitute.Exceptions.ReceivedCallsException)
+            {
+                await Task.Yield();
+            }
+        }
+
+        throw new InvalidOperationException("No se guardó el intervalo del doble toque.");
+    }
+
+    [Fact]
+    public void Should_NormalizeSeekIntervalToDefault_When_ValueIsNotAnOption()
+    {
+        IPlayerSettingsStore.DefaultSeekIntervalSeconds.Should().Be(10);
+        IPlayerSettingsStore.NormalizeSeekInterval(45).Should().Be(10);
+        IPlayerSettingsStore.NormalizeSeekInterval(20).Should().Be(20);
+    }
 
     [Fact]
     public async Task Should_LoadPlaylistRefreshSettings_When_SettingsAreLoaded()

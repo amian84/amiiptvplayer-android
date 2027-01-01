@@ -9,6 +9,7 @@ public sealed partial class HomePage : ContentPage
 {
     private readonly ChannelsViewModel _viewModel;
     private readonly ILogger<HomePage> _logger;
+    private readonly VideoTapHandler _videoTapHandler;
     private bool _landscape;
 
     // Inicio se ha visto en vertical en esta aparición: rotar a
@@ -35,6 +36,13 @@ public sealed partial class HomePage : ContentPage
         InitializeComponent();
         _viewModel = viewModel;
         _logger = logger;
+        // Toque simple: enseña/oculta el OSD. Doble toque:
+        // avance/retroceso según el lado (decisión de David
+        // del 2027-01-01).
+        _videoTapHandler = new VideoTapHandler(
+            () => _viewModel.Osd.ToggleVisible(),
+            isRightSide => _viewModel.DoubleTapSeekAsync(isRightSide),
+            logger);
         BindingContext = viewModel;
         // El reproductor en línea aún no escuchaba MediaFailed (hueco
         // conocido, pauta 37): un fallo del stream en Inicio no llegaba
@@ -89,8 +97,17 @@ public sealed partial class HomePage : ContentPage
         _viewModel.Osd.SubtitleTrackSelected -= OnInlineSubtitleTrackSelected;
     }
 
-    private void OnInlineVideoTapped(object? sender, TappedEventArgs e) =>
-        _viewModel.Osd.ToggleVisible();
+    private void OnInlineVideoTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is View video && e.GetPosition(video) is { } point && video.Width > 0)
+        {
+            _videoTapHandler.OnTap(point.X >= video.Width / 2);
+        }
+        else
+        {
+            _viewModel.Osd.ToggleVisible();
+        }
+    }
 
     private void OnInlinePositionChanged(object? sender, ExoPlayerPositionChangedEventArgs e) =>
         _viewModel.ReportInlinePosition(e.Position, e.Duration);

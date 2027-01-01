@@ -82,15 +82,35 @@
             ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto"
             ColumnSpacing="2"
             VerticalOptions="Center">
-        <Button Grid.Column="0"
-                Text="{Binding PlayPauseGlyph}"
-                Command="{Binding PlayPauseCommand}"
-                BackgroundColor="Transparent"
-                TextColor="White"
-                FontSize="20"
-                WidthRequest="48" />
+        <!-- Play/pausa: la pausa se dibuja con dos barras; el
+             glifo ❚❚ salía recortado a una sola barra en el
+             móvil (captura de David del 2027-01-01), igual que
+             el CC salía con una sola C por el padding del
+             botón, que ahora va a cero en los iconos. -->
+        <Grid Grid.Column="0"
+              WidthRequest="48"
+              HeightRequest="48"
+              SemanticProperties.Description="Reproducir o pausar">
+          <Grid.GestureRecognizers>
+            <TapGestureRecognizer Command="{Binding PlayPauseCommand}" />
+          </Grid.GestureRecognizers>
+          <Label Text="▶"
+                 IsVisible="{Binding ShowPlayGlyph}"
+                 TextColor="White"
+                 FontSize="20"
+                 HorizontalOptions="Center"
+                 VerticalOptions="Center" />
+          <HorizontalStackLayout IsVisible="{Binding IsPlaying}"
+                                 Spacing="5"
+                                 HorizontalOptions="Center"
+                                 VerticalOptions="Center">
+            <BoxView Color="White" WidthRequest="6" HeightRequest="20" />
+            <BoxView Color="White" WidthRequest="6" HeightRequest="20" />
+          </HorizontalStackLayout>
+        </Grid>
         <Button Grid.Column="1"
                 Text="■"
+                Padding="0"
                 Command="{Binding StopCommand}"
                 BackgroundColor="Transparent"
                 TextColor="White"
@@ -98,6 +118,7 @@
                 WidthRequest="48" />
         <Button Grid.Column="3"
                 Text="♪"
+                Padding="0"
                 Command="{Binding ToggleAudioListCommand}"
                 IsVisible="{Binding HasAudioChoice}"
                 SemanticProperties.Description="Audio"
@@ -107,6 +128,7 @@
                 WidthRequest="48" />
         <Button Grid.Column="4"
                 Text="CC"
+                Padding="0"
                 Command="{Binding ToggleSubtitleListCommand}"
                 IsVisible="{Binding HasSubtitleChoice}"
                 SemanticProperties.Description="Subtítulos"
@@ -117,6 +139,7 @@
                 WidthRequest="48" />
         <Button Grid.Column="5"
                 Text="⛶"
+                Padding="0"
                 Command="{Binding FullscreenCommand}"
                 BackgroundColor="Transparent"
                 TextColor="White"

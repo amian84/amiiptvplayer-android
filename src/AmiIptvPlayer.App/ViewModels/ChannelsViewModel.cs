@@ -34,6 +34,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private readonly IHistoryStore _historyStore;
     private readonly PlayerViewModel _playerViewModel;
     private readonly IAppSettingsStore _appSettingsStore;
+    private readonly IPlayerSettingsStore? _playerSettingsStore;
     private readonly ILogger<ChannelsViewModel> _logger;
     private readonly IEpgService _epgService;
     private readonly IEpgMatchStore _epgMatchStore;
@@ -181,6 +182,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _historyStore = dependencies.HistoryStore;
         _playerViewModel = dependencies.PlayerViewModel;
         _appSettingsStore = dependencies.AppSettingsStore;
+        _playerSettingsStore = dependencies.PlayerSettingsStore;
         _logger = dependencies.Logger;
         _epgService = dependencies.EpgService;
         _epgMatchStore = dependencies.EpgMatchStore;
@@ -1104,6 +1106,59 @@ public sealed partial class ChannelsViewModel : ObservableObject
             take,
             PlaylistSortOrder.PlaylistOrder,
             ungrouped: false);
+
+    // Posición de lo que suena dentro de su grupo en el panel
+    // lateral (decisión de David del 2027-01-01: el panel se
+    // abre en el grupo desde el que se abrió, posicionado en el
+    // canal o la película en reproducción). Misma consulta que
+    // la ventana del panel (grupo, orden y filtro de título
+    // real), pero sin crear items: solo el índice y el total.
+    // -1 si no está en ese grupo (oculto por adultos, sin
+    // título real o catálogo cambiado).
+    public (int Index, int Total) SidebarIndexOf(ChannelItemViewModel current)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        if (_catalog is null || current.Channel.Kind is DomainContentKind.Episode)
+        {
+            return (-1, 0);
+        }
+
+        DomainContentKind kind = current.Channel.Kind;
+        PlaylistCatalog kindCatalog = kind is DomainContentKind.Live
+            ? _catalog
+            : UngroupedCatalog(_catalog);
+        PlaylistQuery MakeQuery(int take) => new()
+        {
+            Kind = MapKind(kind),
+            Group = string.IsNullOrWhiteSpace(current.Group) ? null : current.Group,
+            Filter = entry => EntryTitle.HasRealTitle(entry.Title),
+            Skip = 0,
+            Take = take,
+            SortOrder = kind is DomainContentKind.Movie
+                ? PlaylistSortOrder.Title
+                : PlaylistSortOrder.PlaylistOrder,
+        };
+        int total = kindCatalog.Query(MakeQuery(1)).TotalCount;
+        if (total == 0)
+        {
+            return (-1, 0);
+        }
+
+        PlaylistPage page = kindCatalog.Query(MakeQuery(total));
+        int index = 0;
+        foreach (PlaylistItem item in page.Items)
+        {
+            if (item.Variants.Any(
+                    variant => variant.Number == current.Channel.Number))
+            {
+                return (index, total);
+            }
+
+            index++;
+        }
+
+        return (-1, total);
+    }
 
     // Ventana de series agrupadas para la lista de Series, ordenadas
     // alfabéticamente por la librería. Solo se devuelven las series de
@@ -2251,6 +2306,19 @@ public sealed partial class ChannelsViewModel : ObservableObject
         {
             _playbackCoordinator.ResumePlayback(PlaybackTarget.Inline);
         }
+    }
+
+    // Doble toque en el vídeo en línea (decisión de David del
+    // 2027-01-01): lado derecho avanza y lado izquierdo
+    // retrocede el intervalo de Ajustes (10 s por defecto).
+    // El intervalo se lee en cada doble toque para que un
+    // cambio en Ajustes valga sin reiniciar.
+    public async Task DoubleTapSeekAsync(bool forward, CancellationToken cancellationToken = default)
+    {
+        int seconds = _playerSettingsStore is null
+            ? IPlayerSettingsStore.DefaultSeekIntervalSeconds
+            : await _playerSettingsStore.GetSeekIntervalSecondsAsync(cancellationToken);
+        Osd.SeekBy(TimeSpan.FromSeconds(forward ? seconds : -seconds));
     }
 
     // Play/pausa del OSD en línea (pauta 51): pausa mantiene lo

@@ -26,4 +26,7 @@ public sealed record ChannelsViewModelDependencies(
     // Registro de notificaciones internas (pauta 73): opcional, sin él
     // los eventos de lista/EPG no se apuntan en la sección
     // «Notificaciones».
-    INotificationService? NotificationService = null);
+    INotificationService? NotificationService = null,
+    // Intervalo del doble toque en el vídeo en línea: opcional,
+    // sin él se usa el defecto de 10 s.
+    IPlayerSettingsStore? PlayerSettingsStore = null);

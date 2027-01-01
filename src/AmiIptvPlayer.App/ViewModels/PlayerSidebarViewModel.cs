@@ -13,11 +13,15 @@ namespace AmiIptvPlayer.App.ViewModels;
 // flechita como tirador; al darle, el panel se abre deslizándose
 // hacia la derecha (la transición la hace la página) y permite
 // cambiar sin salir: si suena un canal, canales con flechas de
-// grupo arriba (defecto «Todos») y variantes como en Canales; si
-// suena una película, grupos y películas igual; si suena un
-// episodio, solo las temporadas y episodios de esa serie. Solo
+// grupo arriba y variantes como en Canales; si suena una
+// película, grupos y películas igual; si suena un episodio,
+// solo las temporadas y episodios de esa serie, nada más. Se
+// abre en el grupo desde el que se abrió lo que suena y
+// posicionado en su fila (también en series), no en «Todos»
+// desde el principio (decisión de David del 2027-01-01). Solo
 // se crean los objetos de la ventana visible y al hacer scroll
-// se piden los siguientes (pauta 70), nunca todo el catálogo.
+// se piden los siguientes o los anteriores (pauta 70), nunca
+// todo el catálogo.
 public sealed partial class PlayerSidebarViewModel : ObservableObject
 {
     private readonly ChannelsViewModel _channelsViewModel;
@@ -31,6 +35,13 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
     private int _total;
     private int _loadSequence;
     private bool _loadingMore;
+    private bool _loadingPrevious;
+
+    // Ventana cargada [inicio, fin) dentro del total: al abrir
+    // posicionado en lo que suena no empieza en 0, y el scroll
+    // carga hacia abajo y hacia arriba desde ahí.
+    private int _windowStart;
+    private int _windowEnd;
 
     public PlayerSidebarViewModel(
         ChannelsViewModel channelsViewModel,
@@ -50,15 +61,20 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
 
     public ObservableCollection<PlayerSidebarRowViewModel> Rows { get; } = [];
 
+    // Fila de lo que suena dentro de la ventana cargada, para
+    // que la vista la posicione al abrir el panel.
+    public PlayerSidebarRowViewModel? CurrentRow =>
+        Rows.FirstOrDefault(row => row.IsCurrent);
+
     [ObservableProperty]
     private bool _isOpen;
 
     [ObservableProperty]
     private bool _isBusy;
 
-    // Grupo marcado arriba (canales y películas); «Todos» por
-    // defecto al abrir. En serie no hay grupos: el encabezado es
-    // el título de la serie.
+    // Grupo marcado arriba (canales y películas): al abrir, el
+    // grupo de lo que suena. En serie no hay grupos: el
+    // encabezado es el título de la serie.
     [ObservableProperty]
     private string _groupName = ChannelsViewModel.AllGroupsLabel;
 
@@ -74,13 +90,22 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
     public void Close() => IsOpen = false;
 
     // Prepara y abre el panel para lo que suena: modo según el
-    // tipo, grupo a «Todos» y primera ventana con spinner.
+    // tipo, grupo desde el que se abrió (el de lo que suena, si
+    // sigue existiendo) y ventana posicionada en su fila.
     public async Task OpenForAsync(ChannelItemViewModel current, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(current);
         _mode = current.Channel.Kind;
         HasGroups = _mode is not DomainContentKind.Episode;
         GroupName = ChannelsViewModel.AllGroupsLabel;
+        if (HasGroups && !string.IsNullOrWhiteSpace(current.Group))
+        {
+            IReadOnlyList<string> groups = await Task.Run(GroupNames, cancellationToken);
+            if (groups.Contains(current.Group))
+            {
+                GroupName = current.Group;
+            }
+        }
         HeaderTitle = _mode switch
         {
             DomainContentKind.Movie => "Películas",
@@ -104,7 +129,7 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
     [RelayCommand]
     private async Task LoadMoreAsync(CancellationToken cancellationToken)
     {
-        if (_loadingMore || !SidebarWindow.HasMore(_total, Rows.Count))
+        if (_loadingMore || !SidebarWindow.HasMore(_total, _windowEnd))
         {
             return;
         }
@@ -113,7 +138,7 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
         try
         {
             int sequence = _loadSequence;
-            int skip = SidebarWindow.NextSkip(_total, Rows.Count);
+            int skip = _windowEnd;
             (List<PlayerSidebarRowViewModel> rows, _) = await Task.Run(
                 () => QueryRows(skip, ChannelsViewModel.WindowSize),
                 cancellationToken);
@@ -126,6 +151,8 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
             {
                 Rows.Add(row);
             }
+
+            _windowEnd += rows.Count;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -134,6 +161,48 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
         finally
         {
             _loadingMore = false;
+        }
+    }
+
+    // Ventana anterior al hacer scroll hacia arriba desde la
+    // posición de apertura: sin ella, lo anterior a lo que
+    // suena no se podría ver.
+    [RelayCommand]
+    private async Task LoadPreviousAsync(CancellationToken cancellationToken)
+    {
+        if (_loadingPrevious || _windowStart <= 0)
+        {
+            return;
+        }
+
+        _loadingPrevious = true;
+        try
+        {
+            int sequence = _loadSequence;
+            int skip = Math.Max(0, _windowStart - ChannelsViewModel.WindowSize);
+            int take = _windowStart - skip;
+            (List<PlayerSidebarRowViewModel> rows, _) = await Task.Run(
+                () => QueryRows(skip, take),
+                cancellationToken);
+            if (sequence != _loadSequence || !IsOpen)
+            {
+                return;
+            }
+
+            for (int i = rows.Count - 1; i >= 0; i--)
+            {
+                Rows.Insert(0, rows[i]);
+            }
+
+            _windowStart = skip;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogLoadFailed(ex);
+        }
+        finally
+        {
+            _loadingPrevious = false;
         }
     }
 
@@ -186,7 +255,7 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
         try
         {
             await Task.Yield();
-            (List<PlayerSidebarRowViewModel> rows, int total) = await Task.Run(
+            (List<PlayerSidebarRowViewModel> rows, int total, int start) = await Task.Run(
                 () => LoadFirstWindow(current),
                 cancellationToken);
             if (sequence != _loadSequence)
@@ -195,6 +264,8 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
             }
 
             _total = total;
+            _windowStart = start;
+            _windowEnd = start + rows.Count;
             Rows.Clear();
             foreach (PlayerSidebarRowViewModel row in rows)
             {
@@ -222,15 +293,65 @@ public sealed partial class PlayerSidebarViewModel : ObservableObject
     // librería (Take debe ser positivo), la excepción se tragaba
     // al cargar y el panel quedaba vacío con solo el encabezado
     // (prueba en el móvil de la PR #7).
-    private (List<PlayerSidebarRowViewModel> Rows, int Total) LoadFirstWindow(
+    private (List<PlayerSidebarRowViewModel> Rows, int Total, int Start) LoadFirstWindow(
         ChannelItemViewModel? current)
     {
         if (_mode is DomainContentKind.Episode && current is not null)
         {
             _seriesSeasons = _channelsViewModel.SeriesSidebarSeasons(current);
+            int seriesTotal = _seriesSeasons.Sum(season => season.Episodes.Count + 1);
+            int start = WindowStartFor(SeriesIndexOf(current), seriesTotal);
+            (List<PlayerSidebarRowViewModel> seriesRows, _) =
+                QueryRows(start, ChannelsViewModel.WindowSize);
+            return (seriesRows, seriesTotal, start);
         }
 
-        return QueryRows(0, ChannelsViewModel.WindowSize);
+        if (current is not null
+            && string.Equals(GroupName, current.Group, StringComparison.Ordinal))
+        {
+            (int index, int total) = _channelsViewModel.SidebarIndexOf(current);
+            int start = WindowStartFor(index, total);
+            (List<PlayerSidebarRowViewModel> rows, int queryTotal) =
+                QueryRows(start, ChannelsViewModel.WindowSize);
+            return (rows, queryTotal, start);
+        }
+
+        (List<PlayerSidebarRowViewModel> firstRows, int firstTotal) =
+            QueryRows(0, ChannelsViewModel.WindowSize);
+        return (firstRows, firstTotal, 0);
+    }
+
+    // Inicio de la ventana de apertura: lo que suena queda a
+    // unas filas del principio de la ventana, para verlo con
+    // contexto sin cargar todo lo anterior.
+    private static int WindowStartFor(int index, int total) =>
+        index < 0
+            ? 0
+            : Math.Clamp(
+                index - 10,
+                0,
+                Math.Max(0, total - ChannelsViewModel.WindowSize));
+
+    // Posición del episodio que suena en las filas de su serie
+    // (encabezados de temporada incluidos).
+    private int SeriesIndexOf(ChannelItemViewModel current)
+    {
+        int index = 0;
+        foreach ((string _, IReadOnlyList<PlaylistEntry> episodes) in _seriesSeasons)
+        {
+            index++;
+            foreach (PlaylistEntry episode in episodes)
+            {
+                if (episode.Number == current.Channel.Number)
+                {
+                    return index;
+                }
+
+                index++;
+            }
+        }
+
+        return -1;
     }
 
     private (List<PlayerSidebarRowViewModel> Rows, int Total) QueryRows(int skip, int take)

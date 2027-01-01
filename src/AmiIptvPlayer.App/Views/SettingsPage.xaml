@@ -71,6 +71,13 @@
               <Label Grid.Column="0" Text="Pasar automáticamente al siguiente capítulo" VerticalOptions="Center" />
               <Switch Grid.Column="1" IsToggled="{Binding AutoPlayNextEpisode}" />
             </Grid>
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <Label Grid.Column="0" Text="Doble toque en el vídeo: avance/retroceso" VerticalOptions="Center" />
+              <Picker Grid.Column="1"
+                      ItemsSource="{Binding SeekIntervalOptions}"
+                      SelectedItem="{Binding SeekIntervalSeconds}" />
+              <Label Grid.Column="2" Text="segundos" VerticalOptions="Center" />
+            </Grid>
           </VerticalStackLayout>
         </Border>
         <Border Padding="12" BackgroundColor="{DynamicResource CardBackgroundColor}" StrokeShape="RoundRectangle 12,12,12,12">

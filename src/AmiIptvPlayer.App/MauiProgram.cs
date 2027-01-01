@@ -44,7 +44,11 @@ public static class MauiProgram
         builder.Services.AddApplication();
         // Antes que Infrastructure: EpgService depende del ajuste de
         // fuente EPG (pauta 60) que vive en IAppSettingsStore.
-        builder.Services.AddSingleton<IAppSettingsStore, PreferenceAppSettingsStore>();
+        builder.Services.AddSingleton<PreferenceAppSettingsStore>();
+        builder.Services.AddSingleton<IAppSettingsStore>(sp =>
+            sp.GetRequiredService<PreferenceAppSettingsStore>());
+        builder.Services.AddSingleton<IPlayerSettingsStore>(sp =>
+            sp.GetRequiredService<PreferenceAppSettingsStore>());
         builder.Services.AddInfrastructure();
         // Fichero temporal de la configuración exportada: vive en la
         // caché privada (FileSystem.CacheDirectory es de MAUI, por eso
@@ -77,7 +81,8 @@ public static class MauiProgram
             sp.GetRequiredService<INotificationService>(),
             sp.GetRequiredService<ConfigurationTransferService>(),
             sp.GetRequiredService<ThemeService>(),
-            sp.GetRequiredService<IExportedConfigurationFileStore>()));
+            sp.GetRequiredService<IExportedConfigurationFileStore>(),
+            sp.GetRequiredService<IPlayerSettingsStore>()));
         builder.Services.AddSingleton<ChannelsViewModel>();
         builder.Services.AddSingleton<PlayerViewModel>();
         builder.Services.AddTransient<SeriesDetailViewModel>();

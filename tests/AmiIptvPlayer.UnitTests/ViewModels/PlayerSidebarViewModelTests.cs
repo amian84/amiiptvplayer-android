@@ -65,10 +65,90 @@ public sealed class PlayerSidebarViewModelTests
             .Should().ContainInOrder("Águila", "Zorro");
     }
 
+    // Decisión de David del 2027-01-01: en cine/canales el
+    // panel se abre en el grupo desde el que se abrió lo que
+    // suena, posicionado en su fila, no en «Todos» desde el
+    // principio.
+    [Fact]
+    public async Task Should_OpenInCurrentGroupPositionedAtMovie_When_SidebarOpensForMovie()
+    {
+        PlaylistEntry[] entries =
+        [
+            .. Enumerable.Range(0, 60).Select(i => TestCatalog.Entry(
+                i + 1,
+                $"M{i:00}",
+                new Uri($"https://example.test/m{i}.mp4"),
+                null,
+                "Cine",
+                AmiIptvParser.ContentKind.Movie,
+                null,
+                null)),
+            TestCatalog.Entry(100, "Otra", new Uri("https://example.test/otra.mp4"), null, "Drama", AmiIptvParser.ContentKind.Movie, null, null),
+        ];
+        ChannelsViewModel channels = await CreateChannelsAsync(entries);
+        var sidebar = new PlayerSidebarViewModel(
+            channels,
+            NullLogger<PlayerSidebarViewModel>.Instance);
+
+        await sidebar.OpenForAsync(
+            CurrentItem(51, "M50", DomainContentKind.Movie, "Cine"),
+            TestContext.Current.CancellationToken);
+
+        sidebar.GroupName.Should().Be("Cine");
+        sidebar.Rows.Select(row => row.Label).Should().Contain("M50");
+        sidebar.Rows[0].Label.Should().NotBe("M00");
+        sidebar.Rows.Select(row => row.Label).Should().NotContain("Otra");
+    }
+
+    // En series: todo lo que tenga esa serie y nada más,
+    // posicionado en el episodio que suena.
+    [Fact]
+    public async Task Should_ListOnlyThatSeriesPositionedAtEpisode_When_SidebarOpensForEpisode()
+    {
+        PlaylistEntry[] entries =
+        [
+            .. Enumerable.Range(1, 30).Select(i => TestCatalog.Entry(
+                i,
+                $"Mi Serie S01E{i:00}",
+                new Uri($"https://example.test/s1e{i}.mp4"),
+                null,
+                "Series",
+                AmiIptvParser.ContentKind.Episode,
+                null,
+                null)),
+            .. Enumerable.Range(1, 30).Select(i => TestCatalog.Entry(
+                100 + i,
+                $"Mi Serie S02E{i:00}",
+                new Uri($"https://example.test/s2e{i}.mp4"),
+                null,
+                "Series",
+                AmiIptvParser.ContentKind.Episode,
+                null,
+                null)),
+            TestCatalog.Entry(200, "Otra Serie S01E01", new Uri("https://example.test/otra.mp4"), null, "Series", AmiIptvParser.ContentKind.Episode, null, null),
+        ];
+        ChannelsViewModel channels = await CreateChannelsAsync(entries);
+        var sidebar = new PlayerSidebarViewModel(
+            channels,
+            NullLogger<PlayerSidebarViewModel>.Instance);
+
+        await sidebar.OpenForAsync(
+            CurrentItem(125, "Mi Serie S02E25", DomainContentKind.Episode, "Series"),
+            TestContext.Current.CancellationToken);
+
+        sidebar.HasGroups.Should().BeFalse();
+        sidebar.HeaderTitle.Should().Be("Mi Serie");
+        sidebar.Rows.Select(row => row.Label).Should().Contain("Mi Serie S02E25");
+        sidebar.Rows.Select(row => row.Label)
+            .Should().NotContain(label => label.Contains("Otra Serie"));
+        sidebar.Rows[0].Label.Should().NotBe("Temporada 1");
+    }
+
     private static ChannelItemViewModel CurrentItem(
         int number,
         string title,
-        DomainContentKind kind)
+        DomainContentKind kind,
+        string? group = null)
     {
         ICommand command = new RelayCommand(() => { });
         return new ChannelItemViewModel(
@@ -77,7 +157,7 @@ public sealed class PlayerSidebarViewModelTests
                 title,
                 new Uri("https://example.test/current.m3u8"),
                 LogoUrl: null,
-                Group: null,
+                Group: group,
                 kind,
                 TvgId: null,
                 Duration: null),

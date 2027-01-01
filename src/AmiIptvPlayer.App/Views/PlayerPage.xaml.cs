@@ -30,6 +30,7 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
     private readonly ChannelsViewModel _channelsViewModel;
     private readonly PlayerSidebarViewModel _sidebarViewModel;
     private readonly ILogger<PlayerPage> _logger;
+    private readonly VideoTapHandler _videoTapHandler;
     private string? _originRoute;
     private string? _originPageName;
     private bool _exiting;
@@ -63,6 +64,13 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
         _channelsViewModel = channelsViewModel;
         _sidebarViewModel = sidebarViewModel;
         _logger = logger;
+        // Toque simple: enseña/oculta el OSD (o cierra el
+        // panel). Doble toque: avance/retroceso según el lado
+        // (decisión de David del 2027-01-01).
+        _videoTapHandler = new VideoTapHandler(
+            OnVideoSingleTapped,
+            isRightSide => _viewModel.DoubleTapSeekAsync(isRightSide),
+            logger);
         BindingContext = viewModel;
         SidebarView.BindingContext = sidebarViewModel;
         SidebarContainer.TranslationX = -SidebarWidth;
@@ -225,8 +233,21 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
 
     // Tocar cualquier parte del vídeo enseña el OSD (con su
     // flechita lateral) o lo oculta; con el panel abierto, el
-    // toque lo cierra.
+    // toque lo cierra. El doble toque avanza/retrocede según
+    // el lado y no toca la visibilidad del OSD.
     private void OnVideoTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is View video && e.GetPosition(video) is { } point && video.Width > 0)
+        {
+            _videoTapHandler.OnTap(point.X >= video.Width / 2);
+        }
+        else
+        {
+            OnVideoSingleTapped();
+        }
+    }
+
+    private void OnVideoSingleTapped()
     {
         if (_sidebarViewModel.IsOpen)
         {
@@ -262,6 +283,7 @@ public sealed partial class PlayerPage : ContentPage, IQueryAttributable
                 250,
                 Easing.CubicOut);
             await _sidebarViewModel.OpenForAsync(current, CancellationToken.None);
+            SidebarView.ScrollToCurrent();
             await slide;
         }
         else

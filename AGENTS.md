@@ -567,8 +567,18 @@
   app superpone `PlayerOsdView` + `PlayerOsdViewModel` en Inicio
   (en línea) y en `PlayerPage` (pantalla completa). Tocar el
   vídeo enseña/oculta el OSD (se oculta solo a los 4 s sonando,
-  no en pausa ni con una lista de pistas o el panel abiertos). Controles:
-  play/pausa (pausa mantiene lo seleccionado en pausa por donde
+  no en pausa ni con una lista de pistas o el panel abiertos;
+  el toque simple espera la ventana del doble, 350 ms, porque
+  el doble toque en el lado derecho avanza y en el izquierdo
+  retrocede el intervalo de Ajustes «Reproductor» —10 s por
+  defecto, opciones 10/20/30/60, ajuste solo de la app en
+  `IPlayerSettingsStore`, no del núcleo— enseñando el OSD
+  para ver el salto; `VideoTapHandler` en las dos páginas,
+  decisión de David del 2027-01-01). Controles:
+  play/pausa (la pausa se dibuja con dos barras `BoxView`, el
+  glifo ❚❚ salía recortado a una sola barra y el CC a una
+  sola C por el padding del botón, que va a cero en los
+  iconos; pausa mantiene lo seleccionado en pausa por donde
   iba), STOP (ningún canal seleccionado: «Canal no seleccionado»
   en Inicio; a pantalla completa además sale a la vista de
   origen), directo con puntito rojo y «EN VIVO» sin barra, VOD
@@ -607,9 +617,13 @@
   Panel lateral solo a pantalla completa: la flechita del borde
   izquierdo (visible con el OSD) abre `PlayerSidebarView`
   deslizándose hacia la derecha con transición; canal →
-  canales con flechas ◀ ▶ de grupo arriba (defecto «Todos»,
+  canales con flechas ◀ ▶ de grupo arriba (abre en el grupo
+  desde el que se abrió lo que suena y posicionado en su fila,
+  con carga de ventana hacia arriba y hacia abajo desde ahí;
   variantes como en Canales), película → grupos y películas
-  igual, episodio → solo temporadas y episodios de esa serie;
+  igual, episodio → solo temporadas y episodios de esa serie,
+  nada más, posicionado en el episodio que suena (decisión de
+  David del 2027-01-01);
   ventana de objetos visibles (40 y siguientes al scroll, pauta
   70), películas de la A a la Z como en Cine
   (`QueryMoviesWindow`, orden por título), spinner overlay si
