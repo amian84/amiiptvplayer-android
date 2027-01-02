@@ -9,7 +9,7 @@
      amiptv_logo.png) va como imagen, sin texto aparte. -->
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
+             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels;assembly=AmiIptvPlayer.Presentation"
              x:Class="AmiIptvPlayer.App.Views.StartupPage"
              x:DataType="viewmodels:StartupViewModel"
              BackgroundColor="#0C141F">

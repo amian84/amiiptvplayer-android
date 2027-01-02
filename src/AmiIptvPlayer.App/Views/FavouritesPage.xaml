@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:controls="clr-namespace:AmiIptvPlayer.App.Views.Controls"
              xmlns:domain="clr-namespace:AmiIptvPlayer.Domain.Models;assembly=AmiIptvPlayer.Domain"
-             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
+             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels;assembly=AmiIptvPlayer.Presentation"
              x:Class="AmiIptvPlayer.App.Views.FavouritesPage"
              x:DataType="viewmodels:ChannelsViewModel"
              Title="Favoritos">

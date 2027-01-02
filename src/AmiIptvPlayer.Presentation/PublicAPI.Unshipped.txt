@@ -1,0 +1,595 @@
+#nullable enable
+AmiIptvPlayer.App.Services.BackNavigationAction
+AmiIptvPlayer.App.Services.BackNavigationAction.ConfirmExit = 2 -> AmiIptvPlayer.App.Services.BackNavigationAction
+AmiIptvPlayer.App.Services.BackNavigationAction.Default = 0 -> AmiIptvPlayer.App.Services.BackNavigationAction
+AmiIptvPlayer.App.Services.BackNavigationAction.GoHome = 1 -> AmiIptvPlayer.App.Services.BackNavigationAction
+AmiIptvPlayer.App.Services.BackNavigationPolicy
+AmiIptvPlayer.App.Services.EpgMatchingService
+AmiIptvPlayer.App.Services.EpgMatchingService.BuildMatchesAndDiagnostics(string! playlistName, System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.Channel!>! liveChannels, AmiIptvPlayer.Domain.Models.EpgGuide? guide, AmiIptvPlayer.Domain.Models.EpgMatchSet? saved, System.DateTimeOffset now) -> AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult!
+AmiIptvPlayer.App.Services.EpgMatchingService.EpgMatchingService() -> void
+AmiIptvPlayer.App.Services.EpgMatchingService.FindCurrentProgramme(AmiIptvPlayer.Domain.Models.EpgGuide! guide, AmiIptvPlayer.Domain.Models.Channel! channel, System.DateTimeOffset now) -> AmiIptvPlayer.Domain.Models.EpgProgramme?
+AmiIptvPlayer.App.Services.EpgMatchingService.FindEpgChannelId(AmiIptvPlayer.Domain.Models.EpgGuide! guide, AmiIptvPlayer.Domain.Models.Channel! channel) -> string?
+AmiIptvPlayer.App.Services.EpgMatchingService.FindProgrammes(AmiIptvPlayer.Domain.Models.EpgGuide! guide, AmiIptvPlayer.Domain.Models.Channel! channel) -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.EpgProgramme!>!
+AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult
+AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.<Clone>$() -> AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult!
+AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.Deconstruct(out System.Collections.Generic.Dictionary<string!, string!>! Matches, out string! Report, out int MatchedCount) -> void
+AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.Equals(AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult? other) -> bool
+AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.MatchedCount.get -> int
+AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.MatchedCount.init -> void
+AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.Matches.get -> System.Collections.Generic.Dictionary<string!, string!>!
+AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.Matches.init -> void
+AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.MatchingResult(System.Collections.Generic.Dictionary<string!, string!>! Matches, string! Report, int MatchedCount) -> void
+AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.Report.get -> string!
+AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.Report.init -> void
+AmiIptvPlayer.App.Services.INavigationService
+AmiIptvPlayer.App.Services.INavigationService.ConfirmAsync(string! title, string! message, string! accept, string! cancel) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.App.Services.INavigationService.CurrentPageName.get -> string?
+AmiIptvPlayer.App.Services.INavigationService.DisplayAlertAsync(string! title, string! message, string! accept, string! cancel) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.App.Services.INavigationService.GoToAsync(string! route) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.Services.IPlatformFileService
+AmiIptvPlayer.App.Services.IPlatformFileService.PickFileAsync(string! title) -> System.Threading.Tasks.Task<System.IO.Stream?>!
+AmiIptvPlayer.App.Services.IPlatformFileService.ShareFileAsync(string! title, string! path) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.Services.IPlaybackCoordinator
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.ActiveTarget.get -> AmiIptvPlayer.App.Services.PlaybackTarget
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.ConsumeInlineTransfer() -> bool
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.CurrentChannel.get -> AmiIptvPlayer.App.ViewModels.ChannelItemViewModel?
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.IsPlaying.get -> bool
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.Pause(AmiIptvPlayer.App.Services.PlaybackTarget target) -> void
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.PauseOnTarget(AmiIptvPlayer.App.Services.PlaybackTarget target) -> void
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.Play(AmiIptvPlayer.App.Services.PlaybackTarget target, AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! channel) -> void
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.PlaybackChanged -> System.EventHandler?
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.ReportNativePlaybackState(AmiIptvPlayer.App.Services.PlaybackTarget target, bool playWhenReady) -> void
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.ReportPosition(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! channel, System.TimeSpan position) -> void
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.ResumePlayback(AmiIptvPlayer.App.Services.PlaybackTarget target) -> void
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.SavedPosition.get -> System.TimeSpan?
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.StopAll() -> void
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.StopAndClearSelection() -> void
+AmiIptvPlayer.App.Services.IPlaybackCoordinator.TransferTo(AmiIptvPlayer.App.Services.PlaybackTarget target) -> void
+AmiIptvPlayer.App.Services.IPlayerSettingsStore
+AmiIptvPlayer.App.Services.IPlayerSettingsStore.GetSeekIntervalSecondsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+AmiIptvPlayer.App.Services.IPlayerSettingsStore.NormalizeSeekInterval(int seconds) -> int
+AmiIptvPlayer.App.Services.IPlayerSettingsStore.SaveSeekIntervalSecondsAsync(int seconds, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.Services.IPlayerSettingsStore.SeekIntervalOptions.get -> System.Collections.Generic.IReadOnlyList<int>!
+AmiIptvPlayer.App.Services.IUiDispatcher
+AmiIptvPlayer.App.Services.IUiDispatcher.Dispatch(System.Action! action) -> void
+AmiIptvPlayer.App.Services.NullNavigationService
+AmiIptvPlayer.App.Services.NullNavigationService.ConfirmAsync(string! title, string! message, string! accept, string! cancel) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.App.Services.NullNavigationService.CurrentPageName.get -> string?
+AmiIptvPlayer.App.Services.NullNavigationService.DisplayAlertAsync(string! title, string! message, string! accept, string! cancel) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.App.Services.NullNavigationService.GoToAsync(string! route) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.Services.NullNavigationService.NullNavigationService() -> void
+AmiIptvPlayer.App.Services.NullPlatformFileService
+AmiIptvPlayer.App.Services.NullPlatformFileService.NullPlatformFileService() -> void
+AmiIptvPlayer.App.Services.NullPlatformFileService.PickFileAsync(string! title) -> System.Threading.Tasks.Task<System.IO.Stream?>!
+AmiIptvPlayer.App.Services.NullPlatformFileService.ShareFileAsync(string! title, string! path) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.Services.PlaybackCoordinator
+AmiIptvPlayer.App.Services.PlaybackCoordinator.ActiveTarget.get -> AmiIptvPlayer.App.Services.PlaybackTarget
+AmiIptvPlayer.App.Services.PlaybackCoordinator.ConsumeInlineTransfer() -> bool
+AmiIptvPlayer.App.Services.PlaybackCoordinator.CurrentChannel.get -> AmiIptvPlayer.App.ViewModels.ChannelItemViewModel?
+AmiIptvPlayer.App.Services.PlaybackCoordinator.IsPlaying.get -> bool
+AmiIptvPlayer.App.Services.PlaybackCoordinator.Pause(AmiIptvPlayer.App.Services.PlaybackTarget target) -> void
+AmiIptvPlayer.App.Services.PlaybackCoordinator.PauseOnTarget(AmiIptvPlayer.App.Services.PlaybackTarget target) -> void
+AmiIptvPlayer.App.Services.PlaybackCoordinator.Play(AmiIptvPlayer.App.Services.PlaybackTarget target, AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! channel) -> void
+AmiIptvPlayer.App.Services.PlaybackCoordinator.PlaybackChanged -> System.EventHandler?
+AmiIptvPlayer.App.Services.PlaybackCoordinator.PlaybackCoordinator(AmiIptvPlayer.Application.Ports.ILogService? logService = null) -> void
+AmiIptvPlayer.App.Services.PlaybackCoordinator.ReportNativePlaybackState(AmiIptvPlayer.App.Services.PlaybackTarget target, bool playWhenReady) -> void
+AmiIptvPlayer.App.Services.PlaybackCoordinator.ReportPosition(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! channel, System.TimeSpan position) -> void
+AmiIptvPlayer.App.Services.PlaybackCoordinator.ResumePlayback(AmiIptvPlayer.App.Services.PlaybackTarget target) -> void
+AmiIptvPlayer.App.Services.PlaybackCoordinator.SavedPosition.get -> System.TimeSpan?
+AmiIptvPlayer.App.Services.PlaybackCoordinator.StopAll() -> void
+AmiIptvPlayer.App.Services.PlaybackCoordinator.StopAndClearSelection() -> void
+AmiIptvPlayer.App.Services.PlaybackCoordinator.TransferTo(AmiIptvPlayer.App.Services.PlaybackTarget target) -> void
+AmiIptvPlayer.App.Services.PlaybackTarget
+AmiIptvPlayer.App.Services.PlaybackTarget.Fullscreen = 2 -> AmiIptvPlayer.App.Services.PlaybackTarget
+AmiIptvPlayer.App.Services.PlaybackTarget.Inline = 1 -> AmiIptvPlayer.App.Services.PlaybackTarget
+AmiIptvPlayer.App.Services.PlaybackTarget.None = 0 -> AmiIptvPlayer.App.Services.PlaybackTarget
+AmiIptvPlayer.App.Services.SafeFireAndForget
+AmiIptvPlayer.App.ViewModels.AddPlaylistViewModel
+AmiIptvPlayer.App.ViewModels.AddPlaylistViewModel.AddPlaylistViewModel(AmiIptvPlayer.Application.Playlists.PlaylistService! playlistService, AmiIptvPlayer.Application.Ports.IPlaylistStore! playlistStore, AmiIptvPlayer.App.ViewModels.ChannelsViewModel! channelsViewModel, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.AddPlaylistViewModel!>! logger, AmiIptvPlayer.Application.Ports.ILogService? logService = null, AmiIptvPlayer.Application.Ports.IPlaylistCacheStore? playlistCacheStore = null, AmiIptvPlayer.Application.Ports.IEpgGuideStore? epgGuideStore = null, AmiIptvPlayer.Application.Ports.IEpgMatchStore? epgMatchStore = null, AmiIptvPlayer.App.Services.INavigationService? navigation = null) -> void
+AmiIptvPlayer.App.ViewModels.AddPlaylistViewModel.ConfirmDeleteAsync.get -> System.Func<string!, string!, System.Threading.Tasks.Task<bool>!>!
+AmiIptvPlayer.App.ViewModels.AddPlaylistViewModel.ConfirmDeleteAsync.set -> void
+AmiIptvPlayer.App.ViewModels.AddPlaylistViewModel.EpgSourceModeOptions.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AmiIptvPlayer.App.ViewModels.AddPlaylistViewModel.FormTitle.get -> string!
+AmiIptvPlayer.App.ViewModels.AddPlaylistViewModel.IsDefaultEpgSource.get -> bool
+AmiIptvPlayer.App.ViewModels.AddPlaylistViewModel.IsEditing.get -> bool
+AmiIptvPlayer.App.ViewModels.AddPlaylistViewModel.IsNotBusy.get -> bool
+AmiIptvPlayer.App.ViewModels.AddPlaylistViewModel.SaveButtonText.get -> string!
+AmiIptvPlayer.App.ViewModels.AddPlaylistViewModel.SavedPlaylists.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvPlayer.App.ViewModels.SavedPlaylistItemViewModel!>!
+AmiIptvPlayer.App.ViewModels.AddPlaylistViewModel.ShowEpgDefaultUnavailableWarning.get -> bool
+AmiIptvPlayer.App.ViewModels.ChangelogSelector
+AmiIptvPlayer.App.ViewModels.ChangelogViewModel
+AmiIptvPlayer.App.ViewModels.ChangelogViewModel.ChangelogVersion.get -> string?
+AmiIptvPlayer.App.ViewModels.ChangelogViewModel.ChangelogViewModel(string! runningVersion, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! filesByVersion, AmiIptvPlayer.Application.Ports.IAppSettingsStore? appSettingsStore = null, string? publishedVersion = null) -> void
+AmiIptvPlayer.App.ViewModels.ChangelogViewModel.MarkReadAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChangelogViewModel.RefreshUnreadStateAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChangelogViewModel.RunningVersion.get -> string!
+AmiIptvPlayer.App.ViewModels.ChangelogViewModel.UnreadStateChanged -> System.EventHandler?
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.Channel.get -> AmiIptvPlayer.Domain.Models.Channel!
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.ChannelItemViewModel(AmiIptvPlayer.Domain.Models.Channel! channel, System.Windows.Input.ICommand! toggleFavouriteCommand, System.Windows.Input.ICommand? showInfoCommand = null, System.Windows.Input.ICommand? playInlineCommand = null, System.Windows.Input.ICommand? playHomeInlineCommand = null) -> void
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.FavouriteStarGlyph.get -> string!
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.Group.get -> string?
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.HasEpgIcon.get -> bool
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.HasMultipleVariants.get -> bool
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.IsLive.get -> bool
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.KindLabel.get -> string!
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.LogoUrl.get -> string?
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.PlayHomeInlineCommand.get -> System.Windows.Input.ICommand?
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.PlayInlineCommand.get -> System.Windows.Input.ICommand?
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.ShowInfoCommand.get -> System.Windows.Input.ICommand?
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.Title.get -> string!
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.ToggleFavouriteCommand.get -> System.Windows.Input.ICommand!
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.VariantLabels.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.VariantLabels.set -> void
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.Variants.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!>?
+AmiIptvPlayer.App.ViewModels.ChannelItemViewModel.Variants.set -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.ActivePlaylist.get -> AmiIptvPlayer.Domain.Models.SavedPlaylist?
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.Catalog.get -> AmiIptvParser.PlaylistCatalog?
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.CatalogueGeneration.get -> int
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.ChannelsViewModel(AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies! dependencies) -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.CreateItem(AmiIptvParser.PlaylistEntry! entry) -> AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.CurrentPlaybackEntryNumber.get -> int
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.DoubleTapSeekAsync(bool forward, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.EnsureDisplaySettingsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.EnterChannelsTabAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.EnterFavouritesTabAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.EnterHomeTabAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.EnterMoviesTabAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.EnterSeriesTabAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.FindItemByStreamUrl(System.Uri! streamUrl) -> AmiIptvPlayer.App.ViewModels.ChannelItemViewModel?
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.FindProgrammesFor(AmiIptvPlayer.Domain.Models.EpgGuide! guide, AmiIptvPlayer.Domain.Models.Channel! channel) -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.EpgProgramme!>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.FindSeries(string! seriesKey) -> AmiIptvParser.SeriesItem?
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.GroupNames.get -> System.Collections.ObjectModel.ObservableCollection<string!>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.HandleInlinePlaybackEndedAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.HandlePlaybackEndedAsync(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! current, AmiIptvPlayer.App.Services.PlaybackTarget target, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AmiIptvPlayer.App.ViewModels.PlaybackEndedOutcome>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.HasInlineChannel.get -> bool
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.HasNoInlineChannel.get -> bool
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.HasNoMovieSections.get -> bool
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.HideAdultContent.get -> bool
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.InitializeAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.InlineResumePosition.get -> System.TimeSpan?
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.LiveGroupNames() -> System.Collections.Generic.IReadOnlyList<string!>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.MovieGroupNames() -> System.Collections.Generic.IReadOnlyList<string!>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.MovieSections.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvPlayer.App.ViewModels.ContentSection!>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.NavigateToPlayerAsync.get -> System.Func<string?, System.Threading.CancellationToken, System.Threading.Tasks.Task!>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.NavigateToPlayerAsync.set -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.NowPlayingItems.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.Osd.get -> AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.PauseInline() -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.PlayFromPlayerSidebarAsync(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! item, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.PlayNextInlineEpisodeAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.PreferredAudioLanguage.get -> string!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.PreferredSubtitleLanguage.get -> string!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.QueryLiveWindow(string? groupName, int skip, int take) -> (System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!>! Items, int Total)
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.QueryMoviesWindow(string? groupName, string? searchText, int skip, int take) -> (System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!>! Items, int Total)
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.QuerySeriesWindow(string? groupName, string? searchText, int skip, int take) -> (System.Collections.Generic.IReadOnlyList<AmiIptvParser.SeriesItem!>! Items, int Total)
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.RefreshCreatedItemState(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! item) -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.RefreshPlaylistAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.RefreshPlaylistInBackgroundAsync() -> System.Threading.Tasks.Task<string?>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.ReloadAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.ReportInlineNativePlaybackState(bool playWhenReady) -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.ReportInlinePlaybackFailure() -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.ReportInlinePosition(System.TimeSpan position, System.TimeSpan duration) -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.ReportInlineTracks(System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.PlayerTrackOption!>! audioTracks, System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.PlayerTrackOption!>! subtitleTracks) -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.ResetFilter() -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.ResolveNextEpisodeItemAsync(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! current, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<AmiIptvPlayer.App.ViewModels.ChannelItemViewModel?>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.ResumeInline() -> bool
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.ScheduleEpgRefresh() -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.SeriesGroupNames() -> System.Collections.Generic.IReadOnlyList<string!>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.SeriesSidebarSeasons(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! current) -> System.Collections.Generic.IReadOnlyList<(string! Label, System.Collections.Generic.IReadOnlyList<AmiIptvParser.PlaylistEntry!>! Episodes)>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.SetHomeVisible(bool visible) -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.SidebarIndexOf(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! current) -> (int Index, int Total)
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.StopInlineSelection() -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.ToggleInlinePlayPause() -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.TopMovies.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.TopSeries.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.TryPlayNextEpisodeAsync(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! current, AmiIptvPlayer.App.Services.PlaybackTarget target, bool onlyIfAutoPlayEnabled, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.VisibleChannels.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.WhenCarouselsBuiltAsync() -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.WhenEpgEnrichedAsync() -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.WhenFilterAppliedAsync() -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModel.WhenPlaylistRefreshedAsync() -> System.Threading.Tasks.Task<string?>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.<Clone>$() -> AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.AppSettingsStore.get -> AmiIptvPlayer.Application.Ports.IAppSettingsStore!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.AppSettingsStore.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.ChannelsViewModelDependencies(AmiIptvPlayer.Application.Playlists.PlaylistService! PlaylistService, AmiIptvPlayer.Application.Ports.IPlaylistStore! PlaylistStore, AmiIptvPlayer.Application.Ports.IFavouriteStore! FavouriteStore, AmiIptvPlayer.Application.Ports.IHistoryStore! HistoryStore, AmiIptvPlayer.App.ViewModels.PlayerViewModel! PlayerViewModel, AmiIptvPlayer.Application.Ports.IAppSettingsStore! AppSettingsStore, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.ChannelsViewModel!>! Logger, AmiIptvPlayer.Application.Ports.IEpgService! EpgService, AmiIptvPlayer.Application.Ports.IEpgMatchStore! EpgMatchStore, System.TimeProvider! TimeProvider, AmiIptvPlayer.Application.Ports.IEpgDiagnosticsStore! EpgDiagnosticsStore, AmiIptvPlayer.Application.Ports.IChannelVariantPicker! VariantPicker, AmiIptvPlayer.App.Services.IPlaybackCoordinator! PlaybackCoordinator, AmiIptvPlayer.Application.Ports.ILogService! LogService, AmiIptvPlayer.Application.Ports.IPlaylistCacheStore? PlaylistCacheStore = null, AmiIptvPlayer.Application.Ports.INotificationService? NotificationService = null, AmiIptvPlayer.App.Services.IPlayerSettingsStore? PlayerSettingsStore = null, AmiIptvPlayer.App.Services.INavigationService? NavigationService = null, AmiIptvPlayer.App.Services.IUiDispatcher? UiDispatcher = null) -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.Deconstruct(out AmiIptvPlayer.Application.Playlists.PlaylistService! PlaylistService, out AmiIptvPlayer.Application.Ports.IPlaylistStore! PlaylistStore, out AmiIptvPlayer.Application.Ports.IFavouriteStore! FavouriteStore, out AmiIptvPlayer.Application.Ports.IHistoryStore! HistoryStore, out AmiIptvPlayer.App.ViewModels.PlayerViewModel! PlayerViewModel, out AmiIptvPlayer.Application.Ports.IAppSettingsStore! AppSettingsStore, out Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.ChannelsViewModel!>! Logger, out AmiIptvPlayer.Application.Ports.IEpgService! EpgService, out AmiIptvPlayer.Application.Ports.IEpgMatchStore! EpgMatchStore, out System.TimeProvider! TimeProvider, out AmiIptvPlayer.Application.Ports.IEpgDiagnosticsStore! EpgDiagnosticsStore, out AmiIptvPlayer.Application.Ports.IChannelVariantPicker! VariantPicker, out AmiIptvPlayer.App.Services.IPlaybackCoordinator! PlaybackCoordinator, out AmiIptvPlayer.Application.Ports.ILogService! LogService, out AmiIptvPlayer.Application.Ports.IPlaylistCacheStore? PlaylistCacheStore, out AmiIptvPlayer.Application.Ports.INotificationService? NotificationService, out AmiIptvPlayer.App.Services.IPlayerSettingsStore? PlayerSettingsStore, out AmiIptvPlayer.App.Services.INavigationService? NavigationService, out AmiIptvPlayer.App.Services.IUiDispatcher? UiDispatcher) -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.EpgDiagnosticsStore.get -> AmiIptvPlayer.Application.Ports.IEpgDiagnosticsStore!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.EpgDiagnosticsStore.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.EpgMatchStore.get -> AmiIptvPlayer.Application.Ports.IEpgMatchStore!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.EpgMatchStore.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.EpgService.get -> AmiIptvPlayer.Application.Ports.IEpgService!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.EpgService.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.Equals(AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies? other) -> bool
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.FavouriteStore.get -> AmiIptvPlayer.Application.Ports.IFavouriteStore!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.FavouriteStore.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.HistoryStore.get -> AmiIptvPlayer.Application.Ports.IHistoryStore!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.HistoryStore.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.Logger.get -> Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.ChannelsViewModel!>!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.Logger.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.LogService.get -> AmiIptvPlayer.Application.Ports.ILogService!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.LogService.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.NavigationService.get -> AmiIptvPlayer.App.Services.INavigationService?
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.NavigationService.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.NotificationService.get -> AmiIptvPlayer.Application.Ports.INotificationService?
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.NotificationService.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.PlaybackCoordinator.get -> AmiIptvPlayer.App.Services.IPlaybackCoordinator!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.PlaybackCoordinator.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.PlayerSettingsStore.get -> AmiIptvPlayer.App.Services.IPlayerSettingsStore?
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.PlayerSettingsStore.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.PlayerViewModel.get -> AmiIptvPlayer.App.ViewModels.PlayerViewModel!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.PlayerViewModel.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.PlaylistCacheStore.get -> AmiIptvPlayer.Application.Ports.IPlaylistCacheStore?
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.PlaylistCacheStore.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.PlaylistService.get -> AmiIptvPlayer.Application.Playlists.PlaylistService!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.PlaylistService.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.PlaylistStore.get -> AmiIptvPlayer.Application.Ports.IPlaylistStore!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.PlaylistStore.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.TimeProvider.get -> System.TimeProvider!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.TimeProvider.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.UiDispatcher.get -> AmiIptvPlayer.App.Services.IUiDispatcher?
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.UiDispatcher.init -> void
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.VariantPicker.get -> AmiIptvPlayer.Application.Ports.IChannelVariantPicker!
+AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.VariantPicker.init -> void
+AmiIptvPlayer.App.ViewModels.ContentSection
+AmiIptvPlayer.App.ViewModels.ContentSection.<Clone>$() -> AmiIptvPlayer.App.ViewModels.ContentSection!
+AmiIptvPlayer.App.ViewModels.ContentSection.ContentSection(string! Title, System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!>! Items) -> void
+AmiIptvPlayer.App.ViewModels.ContentSection.Deconstruct(out string! Title, out System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!>! Items) -> void
+AmiIptvPlayer.App.ViewModels.ContentSection.Equals(AmiIptvPlayer.App.ViewModels.ContentSection? other) -> bool
+AmiIptvPlayer.App.ViewModels.ContentSection.Items.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!>!
+AmiIptvPlayer.App.ViewModels.ContentSection.Items.init -> void
+AmiIptvPlayer.App.ViewModels.ContentSection.Title.get -> string!
+AmiIptvPlayer.App.ViewModels.ContentSection.Title.init -> void
+AmiIptvPlayer.App.ViewModels.EpisodeDetailViewModel
+AmiIptvPlayer.App.ViewModels.EpisodeDetailViewModel.EpisodeDetailViewModel(AmiIptvPlayer.App.ViewModels.ChannelsViewModel! channelsViewModel, AmiIptvPlayer.Application.Ports.IAppSettingsStore! appSettingsStore, AmiIptvPlayer.App.ViewModels.PlayerViewModel! playerViewModel, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.EpisodeDetailViewModel!>! logger, AmiIptvPlayer.App.Services.INavigationService? navigation = null) -> void
+AmiIptvPlayer.App.ViewModels.EpisodeDetailViewModel.HasEpisode.get -> bool
+AmiIptvPlayer.App.ViewModels.EpisodeDetailViewModel.HasNoEpisode.get -> bool
+AmiIptvPlayer.App.ViewModels.EpisodeDetailViewModel.LoadEpisodeAsync(string? episodeKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.EpisodeNavigator
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.<Clone>$() -> AmiIptvPlayer.App.ViewModels.GuideProgrammeItem!
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.Channel.get -> AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.Channel.init -> void
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.Deconstruct(out AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! Channel, out AmiIptvPlayer.Domain.Models.EpgProgramme! Programme, out double Width, out bool IsLive, out System.Windows.Input.ICommand! SelectCommand) -> void
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.Equals(AmiIptvPlayer.App.ViewModels.GuideProgrammeItem? other) -> bool
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.GuideProgrammeItem(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! Channel, AmiIptvPlayer.Domain.Models.EpgProgramme! Programme, double Width, bool IsLive, System.Windows.Input.ICommand! SelectCommand) -> void
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.IsLive.get -> bool
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.IsLive.init -> void
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.Offset.get -> double
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.Offset.init -> void
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.PlaceholderText.get -> string?
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.PlaceholderText.init -> void
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.Programme.get -> AmiIptvPlayer.Domain.Models.EpgProgramme!
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.Programme.init -> void
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.SelectCommand.get -> System.Windows.Input.ICommand!
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.SelectCommand.init -> void
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.TimeRange.get -> string!
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.Title.get -> string!
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.Width.get -> double
+AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.Width.init -> void
+AmiIptvPlayer.App.ViewModels.GuideRow
+AmiIptvPlayer.App.ViewModels.GuideRow.<Clone>$() -> AmiIptvPlayer.App.ViewModels.GuideRow!
+AmiIptvPlayer.App.ViewModels.GuideRow.Channel.get -> AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!
+AmiIptvPlayer.App.ViewModels.GuideRow.Channel.init -> void
+AmiIptvPlayer.App.ViewModels.GuideRow.Deconstruct(out AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! Channel, out System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.GuideProgrammeItem!>! Programmes) -> void
+AmiIptvPlayer.App.ViewModels.GuideRow.Equals(AmiIptvPlayer.App.ViewModels.GuideRow? other) -> bool
+AmiIptvPlayer.App.ViewModels.GuideRow.GuideRow(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! Channel, System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.GuideProgrammeItem!>! Programmes) -> void
+AmiIptvPlayer.App.ViewModels.GuideRow.Programmes.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.GuideProgrammeItem!>!
+AmiIptvPlayer.App.ViewModels.GuideRow.Programmes.init -> void
+AmiIptvPlayer.App.ViewModels.GuideViewModel
+AmiIptvPlayer.App.ViewModels.GuideViewModel.GroupNames.get -> System.Collections.ObjectModel.ObservableCollection<string!>!
+AmiIptvPlayer.App.ViewModels.GuideViewModel.GuideViewModel(AmiIptvPlayer.App.ViewModels.ChannelsViewModel! channelsViewModel, AmiIptvPlayer.Application.Ports.IEpgService! epgService, AmiIptvPlayer.App.ViewModels.PlayerViewModel! playerViewModel, System.TimeProvider! timeProvider, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.GuideViewModel!>! logger, AmiIptvPlayer.Application.Ports.IChannelVariantPicker? variantPicker = null, AmiIptvPlayer.App.Services.INavigationService? navigation = null) -> void
+AmiIptvPlayer.App.ViewModels.GuideViewModel.HasNoSelection.get -> bool
+AmiIptvPlayer.App.ViewModels.GuideViewModel.InitializeAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.GuideViewModel.IsNotLiveSelected.get -> bool
+AmiIptvPlayer.App.ViewModels.GuideViewModel.ReloadAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.GuideViewModel.Rows.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvPlayer.App.ViewModels.GuideRow!>!
+AmiIptvPlayer.App.ViewModels.HomeFullscreenPolicy
+AmiIptvPlayer.App.ViewModels.MovieDetailViewModel
+AmiIptvPlayer.App.ViewModels.MovieDetailViewModel.HasMovie.get -> bool
+AmiIptvPlayer.App.ViewModels.MovieDetailViewModel.HasNoMovie.get -> bool
+AmiIptvPlayer.App.ViewModels.MovieDetailViewModel.LoadMovieAsync(string? movieKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.MovieDetailViewModel.MovieDetailViewModel(AmiIptvPlayer.App.ViewModels.ChannelsViewModel! channelsViewModel, AmiIptvPlayer.Application.Ports.IAppSettingsStore! appSettingsStore, AmiIptvPlayer.App.ViewModels.PlayerViewModel! playerViewModel, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.MovieDetailViewModel!>! logger, AmiIptvPlayer.App.Services.INavigationService? navigation = null) -> void
+AmiIptvPlayer.App.ViewModels.MoviesAllViewModel
+AmiIptvPlayer.App.ViewModels.MoviesAllViewModel.ApplyMovieFilterAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.MoviesAllViewModel.EnterAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.MoviesAllViewModel.MovieGroupNames.get -> System.Collections.ObjectModel.ObservableCollection<string!>!
+AmiIptvPlayer.App.ViewModels.MoviesAllViewModel.MoviesAllViewModel(AmiIptvPlayer.App.ViewModels.ChannelsViewModel! channelsViewModel, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.MoviesAllViewModel!>! logger, AmiIptvPlayer.App.Services.INavigationService? navigation = null) -> void
+AmiIptvPlayer.App.ViewModels.MoviesAllViewModel.VisibleMovies.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!>!
+AmiIptvPlayer.App.ViewModels.MoviesAllViewModel.WhenMovieFilterAppliedAsync() -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.NotificationItemViewModel
+AmiIptvPlayer.App.ViewModels.NotificationItemViewModel.DismissCommand.get -> System.Windows.Input.ICommand!
+AmiIptvPlayer.App.ViewModels.NotificationItemViewModel.IsUnread.get -> bool
+AmiIptvPlayer.App.ViewModels.NotificationItemViewModel.LevelColorHex.get -> string!
+AmiIptvPlayer.App.ViewModels.NotificationItemViewModel.Message.get -> string!
+AmiIptvPlayer.App.ViewModels.NotificationItemViewModel.Notification.get -> AmiIptvPlayer.Domain.Models.AppNotification!
+AmiIptvPlayer.App.ViewModels.NotificationItemViewModel.NotificationItemViewModel(AmiIptvPlayer.Domain.Models.AppNotification! notification, System.Windows.Input.ICommand! dismissCommand, System.DateTimeOffset now, bool? isUnread = null) -> void
+AmiIptvPlayer.App.ViewModels.NotificationItemViewModel.TimeText.get -> string!
+AmiIptvPlayer.App.ViewModels.NotificationsViewModel
+AmiIptvPlayer.App.ViewModels.NotificationsViewModel.HasStatusMessage.get -> bool
+AmiIptvPlayer.App.ViewModels.NotificationsViewModel.Items.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvPlayer.App.ViewModels.NotificationItemViewModel!>!
+AmiIptvPlayer.App.ViewModels.NotificationsViewModel.NotificationsViewModel(AmiIptvPlayer.Application.Ports.INotificationService! notificationService, System.TimeProvider? timeProvider = null, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.NotificationsViewModel!>? logger = null) -> void
+AmiIptvPlayer.App.ViewModels.NotificationsViewModel.Refresh() -> void
+AmiIptvPlayer.App.ViewModels.NotificationsViewModel.SortOrderText.get -> string!
+AmiIptvPlayer.App.ViewModels.PlaybackEndedOutcome
+AmiIptvPlayer.App.ViewModels.PlaybackEndedOutcome.AdvancedToNextEpisode = 0 -> AmiIptvPlayer.App.ViewModels.PlaybackEndedOutcome
+AmiIptvPlayer.App.ViewModels.PlaybackEndedOutcome.Ignored = 3 -> AmiIptvPlayer.App.ViewModels.PlaybackEndedOutcome
+AmiIptvPlayer.App.ViewModels.PlaybackEndedOutcome.PausedAtEnd = 1 -> AmiIptvPlayer.App.ViewModels.PlaybackEndedOutcome
+AmiIptvPlayer.App.ViewModels.PlaybackEndedOutcome.StoppedAndCleared = 2 -> AmiIptvPlayer.App.ViewModels.PlaybackEndedOutcome
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.AudioTracks.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvPlayer.App.ViewModels.PlayerTrackOption!>!
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.AudioTrackSelected -> System.EventHandler<AmiIptvPlayer.App.ViewModels.PlayerTrackOption!>?
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.BeginSeek() -> void
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.EndSeek(double positionSeconds) -> void
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.FullscreenRequested -> System.EventHandler?
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.HasAudioChoice.get -> bool
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.HasSubtitleChoice.get -> bool
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.IsSeekEnabled.get -> bool
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.IsTrackListVisible.get -> bool
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.IsVod.get -> bool
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.MaxVisibleTrackRows.get -> int
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.NextEpisodeRequested -> System.EventHandler?
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.PlayerOsdViewModel(System.TimeProvider? timeProvider = null, System.Action<System.Action!>? uiDispatcher = null) -> void
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.PlayPauseGlyph.get -> string!
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.PlayPauseRequested -> System.EventHandler?
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.PositionText.get -> string!
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.RemainingText.get -> string!
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.SeekBy(System.TimeSpan delta) -> void
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.SeekRequested -> System.EventHandler<System.TimeSpan>?
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.SetHasNextEpisode(bool hasNextEpisode) -> void
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.SetMaxVisibleTrackRows(int rows) -> void
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.SetSelection(string? title, bool isLive, bool isPlaying, int? entryNumber) -> void
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.SetTracks(System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.PlayerTrackOption!>! audioTracks, System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.PlayerTrackOption!>! subtitleTracks) -> void
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.Show() -> void
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.ShowNextEpisode.get -> bool
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.ShowPlayGlyph.get -> bool
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.ShowSeekFeedbackLeft.get -> bool
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.ShowSeekFeedbackRight.get -> bool
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.StopRequested -> System.EventHandler?
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.SubtitleTracks.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvPlayer.App.ViewModels.PlayerTrackOption!>!
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.SubtitleTrackSelected -> System.EventHandler<AmiIptvPlayer.App.ViewModels.PlayerTrackOption!>?
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.ToggleVisible() -> void
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.TrackListHeight.get -> double
+AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.UpdatePosition(System.TimeSpan position, System.TimeSpan duration) -> void
+AmiIptvPlayer.App.ViewModels.PlayerSidebarRowViewModel
+AmiIptvPlayer.App.ViewModels.PlayerSidebarRowViewModel.IsHeader.get -> bool
+AmiIptvPlayer.App.ViewModels.PlayerSidebarRowViewModel.Item.get -> AmiIptvPlayer.App.ViewModels.ChannelItemViewModel?
+AmiIptvPlayer.App.ViewModels.PlayerSidebarRowViewModel.Label.get -> string!
+AmiIptvPlayer.App.ViewModels.PlayerSidebarRowViewModel.LogoUrl.get -> string?
+AmiIptvPlayer.App.ViewModels.PlayerSidebarRowViewModel.PlayCommand.get -> System.Windows.Input.ICommand?
+AmiIptvPlayer.App.ViewModels.PlayerSidebarRowViewModel.PlayerSidebarRowViewModel(string! label, AmiIptvPlayer.App.ViewModels.ChannelItemViewModel? item, System.Windows.Input.ICommand? playCommand) -> void
+AmiIptvPlayer.App.ViewModels.PlayerSidebarViewModel
+AmiIptvPlayer.App.ViewModels.PlayerSidebarViewModel.Close() -> void
+AmiIptvPlayer.App.ViewModels.PlayerSidebarViewModel.CloseRequested -> System.EventHandler?
+AmiIptvPlayer.App.ViewModels.PlayerSidebarViewModel.CurrentRow.get -> AmiIptvPlayer.App.ViewModels.PlayerSidebarRowViewModel?
+AmiIptvPlayer.App.ViewModels.PlayerSidebarViewModel.CurrentRowIndex.get -> int
+AmiIptvPlayer.App.ViewModels.PlayerSidebarViewModel.HasNoGroups.get -> bool
+AmiIptvPlayer.App.ViewModels.PlayerSidebarViewModel.OpenForAsync(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! current, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.PlayerSidebarViewModel.PlayerSidebarViewModel(AmiIptvPlayer.App.ViewModels.ChannelsViewModel! channelsViewModel, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.PlayerSidebarViewModel!>! logger, AmiIptvPlayer.Application.Ports.ILogService? logService = null) -> void
+AmiIptvPlayer.App.ViewModels.PlayerSidebarViewModel.Rows.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvPlayer.App.ViewModels.PlayerSidebarRowViewModel!>!
+AmiIptvPlayer.App.ViewModels.PlayerTrackOption
+AmiIptvPlayer.App.ViewModels.PlayerTrackOption.<Clone>$() -> AmiIptvPlayer.App.ViewModels.PlayerTrackOption!
+AmiIptvPlayer.App.ViewModels.PlayerTrackOption.Deconstruct(out string! Id, out string! Label, out bool IsSelected) -> void
+AmiIptvPlayer.App.ViewModels.PlayerTrackOption.Equals(AmiIptvPlayer.App.ViewModels.PlayerTrackOption? other) -> bool
+AmiIptvPlayer.App.ViewModels.PlayerTrackOption.Id.get -> string!
+AmiIptvPlayer.App.ViewModels.PlayerTrackOption.Id.init -> void
+AmiIptvPlayer.App.ViewModels.PlayerTrackOption.IsSelected.get -> bool
+AmiIptvPlayer.App.ViewModels.PlayerTrackOption.IsSelected.init -> void
+AmiIptvPlayer.App.ViewModels.PlayerTrackOption.Label.get -> string!
+AmiIptvPlayer.App.ViewModels.PlayerTrackOption.Label.init -> void
+AmiIptvPlayer.App.ViewModels.PlayerTrackOption.PlayerTrackOption(string! Id, string! Label, bool IsSelected) -> void
+AmiIptvPlayer.App.ViewModels.PlayerTrackOption.SelectedGlyph.get -> string!
+AmiIptvPlayer.App.ViewModels.PlayerTrackOption.TapCommand.get -> System.Windows.Input.ICommand?
+AmiIptvPlayer.App.ViewModels.PlayerTrackOption.TapCommand.set -> void
+AmiIptvPlayer.App.ViewModels.PlayerViewModel
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.ClearError() -> void
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.DoubleTapSeekAsync(bool forward, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.ExitFullscreen() -> void
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.ExitToInline() -> void
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.FullscreenResumePosition.get -> System.TimeSpan?
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.IsCurrentFullscreen(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! channel) -> bool
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.LoadPlaybackSettingsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.Osd.get -> AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel!
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.PlayChannelAndNavigateAsync(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! channel, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task!>! navigateAsync, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.PlayChannelAsync(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! channel, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.PlayerViewModel(AmiIptvPlayer.App.Services.IPlaybackCoordinator! playbackCoordinator, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.PlayerViewModel!>! logger, System.TimeProvider? timeProvider = null, AmiIptvPlayer.Application.Ports.ILogService? logService = null, AmiIptvPlayer.Application.Ports.INotificationService? notificationService = null, AmiIptvPlayer.Application.Ports.IAppSettingsStore? appSettingsStore = null, AmiIptvPlayer.App.Services.IPlayerSettingsStore? playerSettingsStore = null, AmiIptvPlayer.App.Services.IUiDispatcher? uiDispatcher = null) -> void
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.PreparePausedEntry() -> void
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.ReportFullscreenNativePlaybackState(bool playWhenReady) -> void
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.ReportFullscreenPosition(System.TimeSpan position, System.TimeSpan duration) -> void
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.ReportFullscreenTracks(System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.PlayerTrackOption!>! audioTracks, System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.PlayerTrackOption!>! subtitleTracks) -> void
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.ReportPlaybackFailure(string? errorDetail) -> void
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.ReportPlaybackOpened() -> void
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.ResumeFullscreen() -> bool
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.StopAndClearSelection() -> void
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.StopFullscreen() -> void
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.StopSelectionRequested -> System.EventHandler?
+AmiIptvPlayer.App.ViewModels.PlayerViewModel.ToggleFullscreenPlayPause() -> void
+AmiIptvPlayer.App.ViewModels.SavedPlaylistItemViewModel
+AmiIptvPlayer.App.ViewModels.SavedPlaylistItemViewModel.ActivateButtonText.get -> string!
+AmiIptvPlayer.App.ViewModels.SavedPlaylistItemViewModel.DeleteCommand.get -> System.Windows.Input.ICommand!
+AmiIptvPlayer.App.ViewModels.SavedPlaylistItemViewModel.EditCommand.get -> System.Windows.Input.ICommand!
+AmiIptvPlayer.App.ViewModels.SavedPlaylistItemViewModel.Host.get -> string!
+AmiIptvPlayer.App.ViewModels.SavedPlaylistItemViewModel.IsActive.get -> bool
+AmiIptvPlayer.App.ViewModels.SavedPlaylistItemViewModel.IsNotActive.get -> bool
+AmiIptvPlayer.App.ViewModels.SavedPlaylistItemViewModel.Name.get -> string!
+AmiIptvPlayer.App.ViewModels.SavedPlaylistItemViewModel.SavedPlaylist.get -> AmiIptvPlayer.Domain.Models.SavedPlaylist!
+AmiIptvPlayer.App.ViewModels.SavedPlaylistItemViewModel.SavedPlaylistItemViewModel(AmiIptvPlayer.Domain.Models.SavedPlaylist! playlist, System.Windows.Input.ICommand! setActiveCommand, System.Windows.Input.ICommand! editCommand, System.Windows.Input.ICommand! deleteCommand, bool isActive) -> void
+AmiIptvPlayer.App.ViewModels.SavedPlaylistItemViewModel.SetActiveCommand.get -> System.Windows.Input.ICommand!
+AmiIptvPlayer.App.ViewModels.SeriesDetailViewModel
+AmiIptvPlayer.App.ViewModels.SeriesDetailViewModel.HasNoSeasons.get -> bool
+AmiIptvPlayer.App.ViewModels.SeriesDetailViewModel.LoadSeasonEpisodesAsync(AmiIptvPlayer.App.ViewModels.SeriesSeasonViewModel! season) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.SeriesDetailViewModel.LoadSeries(string? seriesKey) -> void
+AmiIptvPlayer.App.ViewModels.SeriesDetailViewModel.LoadSeriesAsync(string? seriesKey) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.SeriesDetailViewModel.Seasons.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvPlayer.App.ViewModels.SeriesSeasonViewModel!>!
+AmiIptvPlayer.App.ViewModels.SeriesDetailViewModel.SeriesDetailViewModel(AmiIptvPlayer.App.ViewModels.ChannelsViewModel! channelsViewModel, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.SeriesDetailViewModel!>! logger, AmiIptvPlayer.App.Services.INavigationService? navigation = null) -> void
+AmiIptvPlayer.App.ViewModels.SeriesListViewModel
+AmiIptvPlayer.App.ViewModels.SeriesListViewModel.ApplyFilterAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.SeriesListViewModel.EnterAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.SeriesListViewModel.FilteredSeriesGroups.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvParser.SeriesItem!>!
+AmiIptvPlayer.App.ViewModels.SeriesListViewModel.HasNoSeriesGroups.get -> bool
+AmiIptvPlayer.App.ViewModels.SeriesListViewModel.SeriesGroupNames.get -> System.Collections.ObjectModel.ObservableCollection<string!>!
+AmiIptvPlayer.App.ViewModels.SeriesListViewModel.SeriesListViewModel(AmiIptvPlayer.App.ViewModels.ChannelsViewModel! channelsViewModel, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.SeriesListViewModel!>! logger) -> void
+AmiIptvPlayer.App.ViewModels.SeriesListViewModel.WhenSeriesFilterAppliedAsync() -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.SeriesSeasonViewModel
+AmiIptvPlayer.App.ViewModels.SeriesSeasonViewModel.Episodes.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!>!
+AmiIptvPlayer.App.ViewModels.SeriesSeasonViewModel.ExpandGlyph.get -> string!
+AmiIptvPlayer.App.ViewModels.SeriesSeasonViewModel.Label.get -> string!
+AmiIptvPlayer.App.ViewModels.SeriesSeasonViewModel.SeriesSeasonViewModel(string! label, System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.App.ViewModels.ChannelItemViewModel!>! episodes) -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModel
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.AudioLanguageOptions.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.TrackLanguageOption!>!
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.ConfirmDeleteAsync.get -> System.Func<string!, string!, System.Threading.Tasks.Task<bool>!>!
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.ConfirmDeleteAsync.set -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.ConfirmImportAsync.get -> System.Func<string!, string!, System.Threading.Tasks.Task<bool>!>!
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.ConfirmImportAsync.set -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.DetachFromChannels() -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.EpgRefreshIntervalOptions.get -> System.Collections.Generic.IReadOnlyList<int>!
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.PlaylistRefreshIntervalOptions.get -> System.Collections.Generic.IReadOnlyList<int>!
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.SeekIntervalOptions.get -> System.Collections.Generic.IReadOnlyList<int>!
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.SettingsViewModel(AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies! dependencies) -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.ShareConfigurationFileAsync.get -> System.Func<string!, System.Threading.Tasks.Task!>!
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.ShareConfigurationFileAsync.set -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.SubtitleLanguageOptions.get -> System.Collections.Generic.IReadOnlyList<AmiIptvPlayer.Domain.Models.TrackLanguageOption!>!
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.WhenEpgRefreshCompletedAsync() -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.SettingsViewModel.WhenPlaylistRefreshCompletedAsync() -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.<Clone>$() -> AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies!
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.AppSettingsStore.get -> AmiIptvPlayer.Application.Ports.IAppSettingsStore!
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.AppSettingsStore.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.AppVersion.get -> string!
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.AppVersion.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.ChannelsViewModel.get -> AmiIptvPlayer.App.ViewModels.ChannelsViewModel?
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.ChannelsViewModel.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.ConfigurationTransfer.get -> AmiIptvPlayer.Application.Configuration.ConfigurationTransferService?
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.ConfigurationTransfer.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.Deconstruct(out AmiIptvPlayer.Application.Playlists.PlaylistService! PlaylistService, out AmiIptvPlayer.Application.Ports.IPlaylistStore! PlaylistStore, out AmiIptvPlayer.Application.Ports.IFavouriteStore! FavouriteStore, out AmiIptvPlayer.Application.Ports.IHistoryStore! HistoryStore, out AmiIptvPlayer.Application.Ports.IAppSettingsStore! AppSettingsStore, out Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.SettingsViewModel!>! Logger, out string! AppVersion, out AmiIptvPlayer.Application.Ports.IEpgService! EpgService, out AmiIptvPlayer.Application.Ports.IEpgDiagnosticsStore! EpgDiagnosticsStore, out AmiIptvPlayer.Application.Ports.ILogService! LogService, out AmiIptvPlayer.App.ViewModels.ChannelsViewModel? ChannelsViewModel, out AmiIptvPlayer.Application.Ports.IPlaylistCacheStore? PlaylistCacheStore, out AmiIptvPlayer.Application.Ports.INotificationService? NotificationService, out AmiIptvPlayer.Application.Configuration.ConfigurationTransferService? ConfigurationTransfer, out AmiIptvPlayer.Application.Themes.ThemeService? ThemeService, out AmiIptvPlayer.Application.Ports.IExportedConfigurationFileStore? ExportedConfigurationFile, out AmiIptvPlayer.App.Services.IPlayerSettingsStore? PlayerSettingsStore, out AmiIptvPlayer.App.Services.INavigationService? NavigationService, out AmiIptvPlayer.App.Services.IPlatformFileService? PlatformFileService) -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.EpgDiagnosticsStore.get -> AmiIptvPlayer.Application.Ports.IEpgDiagnosticsStore!
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.EpgDiagnosticsStore.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.EpgService.get -> AmiIptvPlayer.Application.Ports.IEpgService!
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.EpgService.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.Equals(AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies? other) -> bool
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.ExportedConfigurationFile.get -> AmiIptvPlayer.Application.Ports.IExportedConfigurationFileStore?
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.ExportedConfigurationFile.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.FavouriteStore.get -> AmiIptvPlayer.Application.Ports.IFavouriteStore!
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.FavouriteStore.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.HistoryStore.get -> AmiIptvPlayer.Application.Ports.IHistoryStore!
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.HistoryStore.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.Logger.get -> Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.SettingsViewModel!>!
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.Logger.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.LogService.get -> AmiIptvPlayer.Application.Ports.ILogService!
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.LogService.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.NavigationService.get -> AmiIptvPlayer.App.Services.INavigationService?
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.NavigationService.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.NotificationService.get -> AmiIptvPlayer.Application.Ports.INotificationService?
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.NotificationService.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.PlatformFileService.get -> AmiIptvPlayer.App.Services.IPlatformFileService?
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.PlatformFileService.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.PlayerSettingsStore.get -> AmiIptvPlayer.App.Services.IPlayerSettingsStore?
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.PlayerSettingsStore.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.PlaylistCacheStore.get -> AmiIptvPlayer.Application.Ports.IPlaylistCacheStore?
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.PlaylistCacheStore.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.PlaylistService.get -> AmiIptvPlayer.Application.Playlists.PlaylistService!
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.PlaylistService.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.PlaylistStore.get -> AmiIptvPlayer.Application.Ports.IPlaylistStore!
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.PlaylistStore.init -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.SettingsViewModelDependencies(AmiIptvPlayer.Application.Playlists.PlaylistService! PlaylistService, AmiIptvPlayer.Application.Ports.IPlaylistStore! PlaylistStore, AmiIptvPlayer.Application.Ports.IFavouriteStore! FavouriteStore, AmiIptvPlayer.Application.Ports.IHistoryStore! HistoryStore, AmiIptvPlayer.Application.Ports.IAppSettingsStore! AppSettingsStore, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.SettingsViewModel!>! Logger, string! AppVersion, AmiIptvPlayer.Application.Ports.IEpgService! EpgService, AmiIptvPlayer.Application.Ports.IEpgDiagnosticsStore! EpgDiagnosticsStore, AmiIptvPlayer.Application.Ports.ILogService! LogService, AmiIptvPlayer.App.ViewModels.ChannelsViewModel? ChannelsViewModel = null, AmiIptvPlayer.Application.Ports.IPlaylistCacheStore? PlaylistCacheStore = null, AmiIptvPlayer.Application.Ports.INotificationService? NotificationService = null, AmiIptvPlayer.Application.Configuration.ConfigurationTransferService? ConfigurationTransfer = null, AmiIptvPlayer.Application.Themes.ThemeService? ThemeService = null, AmiIptvPlayer.Application.Ports.IExportedConfigurationFileStore? ExportedConfigurationFile = null, AmiIptvPlayer.App.Services.IPlayerSettingsStore? PlayerSettingsStore = null, AmiIptvPlayer.App.Services.INavigationService? NavigationService = null, AmiIptvPlayer.App.Services.IPlatformFileService? PlatformFileService = null) -> void
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.ThemeService.get -> AmiIptvPlayer.Application.Themes.ThemeService?
+AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.ThemeService.init -> void
+AmiIptvPlayer.App.ViewModels.SidebarWindow
+AmiIptvPlayer.App.ViewModels.StartupViewModel
+AmiIptvPlayer.App.ViewModels.StartupViewModel.AppVersion.get -> string!
+AmiIptvPlayer.App.ViewModels.StartupViewModel.CanContinue.get -> bool
+AmiIptvPlayer.App.ViewModels.StartupViewModel.LoadCompleted -> System.EventHandler?
+AmiIptvPlayer.App.ViewModels.StartupViewModel.StartAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AmiIptvPlayer.App.ViewModels.StartupViewModel.StartupViewModel(AmiIptvPlayer.App.ViewModels.ChannelsViewModel! channelsViewModel, AmiIptvPlayer.Application.Ports.IPlaylistStore! playlistStore, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.StartupViewModel!>! logger, string! appVersion, AmiIptvPlayer.Application.Ports.ILogService! logService) -> void
+AmiIptvPlayer.App.ViewModels.ThemesViewModel
+AmiIptvPlayer.App.ViewModels.ThemesViewModel.Presets.get -> System.Collections.ObjectModel.ObservableCollection<AmiIptvPlayer.Domain.Models.ThemePresetDefinition!>!
+AmiIptvPlayer.App.ViewModels.ThemesViewModel.ThemesViewModel(AmiIptvPlayer.Application.Themes.ThemeService! themeService, Microsoft.Extensions.Logging.ILogger<AmiIptvPlayer.App.ViewModels.ThemesViewModel!>! logger) -> void
+AmiIptvPlayer.App.ViewModels.TrackPreferencePolicy
+const AmiIptvPlayer.App.Services.BackNavigationPolicy.HomeRoute = "//HomePage" -> string!
+const AmiIptvPlayer.App.Services.IPlayerSettingsStore.DefaultSeekIntervalSeconds = 10 -> int
+const AmiIptvPlayer.App.ViewModels.ChangelogSelector.NoNewsText = "No hay novedades registradas para esta versión." -> string!
+const AmiIptvPlayer.App.ViewModels.ChannelsViewModel.AllGroupsLabel = "Todos" -> string!
+const AmiIptvPlayer.App.ViewModels.ChannelsViewModel.VisiblePageSize = 20 -> int
+const AmiIptvPlayer.App.ViewModels.ChannelsViewModel.WindowSize = 40 -> int
+const AmiIptvPlayer.App.ViewModels.EpisodeDetailViewModel.NoRating = "-" -> string!
+const AmiIptvPlayer.App.ViewModels.EpisodeDetailViewModel.NoTmdbActors = "Configura tu apikey de TMDB en Ajustes para ver el reparto." -> string!
+const AmiIptvPlayer.App.ViewModels.EpisodeDetailViewModel.NoTmdbDescription = "Si quieres información extra del episodio configura tu apikey de TMDB en Ajustes" -> string!
+const AmiIptvPlayer.App.ViewModels.GuideViewModel.NoEpgForChannelText = "EPG no encontrado para este canal" -> string!
+const AmiIptvPlayer.App.ViewModels.GuideViewModel.RowWindowSize = 40 -> int
+const AmiIptvPlayer.App.ViewModels.MovieDetailViewModel.NoRating = "-" -> string!
+const AmiIptvPlayer.App.ViewModels.MovieDetailViewModel.NoTmdbActors = "Configura tu apikey de TMDB en Ajustes para ver el reparto." -> string!
+const AmiIptvPlayer.App.ViewModels.MovieDetailViewModel.NoTmdbDescription = "Si quieres información extra de la película configura tu apikey de TMDB en Ajustes" -> string!
+const AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.TrackRowHeight = 44 -> double
+const AmiIptvPlayer.App.ViewModels.PlayerTrackOption.SubtitlesOffId = "off" -> string!
+const AmiIptvPlayer.App.ViewModels.PlayerViewModel.PlaybackErrorMessage = "No se pudo reproducir este canal. El dispositivo no puede decodificar el stream o la señal no está disponible." -> string!
+const AmiIptvPlayer.App.ViewModels.StartupViewModel.PlaylistLoadErrorMessage = "No se pudo cargar la lista. Puedes continuar a la app y probar de nuevo en Ajustes." -> string!
+const AmiIptvPlayer.App.ViewModels.StartupViewModel.UnexpectedErrorMessage = "La app no se pudo iniciar. Puedes continuar a la app y probar de nuevo." -> string!
+override AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.Equals(object? obj) -> bool
+override AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.GetHashCode() -> int
+override AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.ToString() -> string!
+override AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.Equals(object? obj) -> bool
+override AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.GetHashCode() -> int
+override AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.ToString() -> string!
+override AmiIptvPlayer.App.ViewModels.ContentSection.Equals(object? obj) -> bool
+override AmiIptvPlayer.App.ViewModels.ContentSection.GetHashCode() -> int
+override AmiIptvPlayer.App.ViewModels.ContentSection.ToString() -> string!
+override AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.Equals(object? obj) -> bool
+override AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.GetHashCode() -> int
+override AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.ToString() -> string!
+override AmiIptvPlayer.App.ViewModels.GuideRow.Equals(object? obj) -> bool
+override AmiIptvPlayer.App.ViewModels.GuideRow.GetHashCode() -> int
+override AmiIptvPlayer.App.ViewModels.GuideRow.ToString() -> string!
+override AmiIptvPlayer.App.ViewModels.PlayerTrackOption.Equals(object? obj) -> bool
+override AmiIptvPlayer.App.ViewModels.PlayerTrackOption.GetHashCode() -> int
+override AmiIptvPlayer.App.ViewModels.PlayerTrackOption.ToString() -> string!
+override AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.Equals(object? obj) -> bool
+override AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.GetHashCode() -> int
+override AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.ToString() -> string!
+static AmiIptvPlayer.App.Services.BackNavigationPolicy.Decide(string? currentRoute, int navigationStackCount, bool flyoutPresented) -> AmiIptvPlayer.App.Services.BackNavigationAction
+static AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.operator !=(AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult? left, AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult? right) -> bool
+static AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult.operator ==(AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult? left, AmiIptvPlayer.App.Services.EpgMatchingService.MatchingResult? right) -> bool
+static AmiIptvPlayer.App.Services.EpgMatchingService.SlugKey(string? value) -> string!
+static AmiIptvPlayer.App.Services.NullNavigationService.Instance.get -> AmiIptvPlayer.App.Services.NullNavigationService!
+static AmiIptvPlayer.App.Services.NullPlatformFileService.Instance.get -> AmiIptvPlayer.App.Services.NullPlatformFileService!
+static AmiIptvPlayer.App.Services.SafeFireAndForget.RunAsync(System.Threading.Tasks.Task! task, Microsoft.Extensions.Logging.ILogger! logger, System.Action<System.Exception!>? onError = null) -> System.Threading.Tasks.Task!
+static AmiIptvPlayer.App.ViewModels.ChangelogSelector.IsUnread(string? changelogVersion, string? lastReadVersion) -> bool
+static AmiIptvPlayer.App.ViewModels.ChangelogSelector.Select(string! runningVersion, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! filesByVersion, string? publishedVersion = null) -> (string! Version, string! Markdown)?
+static AmiIptvPlayer.App.ViewModels.ChangelogSelector.TitleFor(string! runningVersion, string! changelogVersion, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! filesByVersion) -> string!
+static AmiIptvPlayer.App.ViewModels.ChangelogSelector.ToDisplayText(string! markdown) -> string!
+static AmiIptvPlayer.App.ViewModels.ChannelsViewModel.BuildChannelInfo(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! item) -> (string! Title, string! Message)
+static AmiIptvPlayer.App.ViewModels.ChannelsViewModel.SeriesDetailRoute(string! seriesKey) -> string!
+static AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.operator !=(AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies? left, AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies? right) -> bool
+static AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies.operator ==(AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies? left, AmiIptvPlayer.App.ViewModels.ChannelsViewModelDependencies? right) -> bool
+static AmiIptvPlayer.App.ViewModels.ContentSection.operator !=(AmiIptvPlayer.App.ViewModels.ContentSection? left, AmiIptvPlayer.App.ViewModels.ContentSection? right) -> bool
+static AmiIptvPlayer.App.ViewModels.ContentSection.operator ==(AmiIptvPlayer.App.ViewModels.ContentSection? left, AmiIptvPlayer.App.ViewModels.ContentSection? right) -> bool
+static AmiIptvPlayer.App.ViewModels.EpisodeDetailViewModel.EpisodeDetailRoute(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! episode) -> string!
+static AmiIptvPlayer.App.ViewModels.EpisodeDetailViewModel.EpisodeDetailRoute(string! streamUrl) -> string!
+static AmiIptvPlayer.App.ViewModels.EpisodeNavigator.FirstEntryNumber(System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<int>!>! seasonsInOrder) -> int?
+static AmiIptvPlayer.App.ViewModels.EpisodeNavigator.NextEntryNumber(System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<int>!>! seasonsInOrder, int currentEntryNumber) -> int?
+static AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.operator !=(AmiIptvPlayer.App.ViewModels.GuideProgrammeItem? left, AmiIptvPlayer.App.ViewModels.GuideProgrammeItem? right) -> bool
+static AmiIptvPlayer.App.ViewModels.GuideProgrammeItem.operator ==(AmiIptvPlayer.App.ViewModels.GuideProgrammeItem? left, AmiIptvPlayer.App.ViewModels.GuideProgrammeItem? right) -> bool
+static AmiIptvPlayer.App.ViewModels.GuideRow.operator !=(AmiIptvPlayer.App.ViewModels.GuideRow? left, AmiIptvPlayer.App.ViewModels.GuideRow? right) -> bool
+static AmiIptvPlayer.App.ViewModels.GuideRow.operator ==(AmiIptvPlayer.App.ViewModels.GuideRow? left, AmiIptvPlayer.App.ViewModels.GuideRow? right) -> bool
+static AmiIptvPlayer.App.ViewModels.GuideViewModel.ProgrammeStatusText(AmiIptvPlayer.Domain.Models.EpgProgramme! programme, System.DateTimeOffset now) -> string!
+static AmiIptvPlayer.App.ViewModels.HomeFullscreenPolicy.ShouldEnterFullscreen(double width, double height, bool pageVisible, bool seenPortraitWhileVisible, bool hasSelection) -> bool
+static AmiIptvPlayer.App.ViewModels.MovieDetailViewModel.MovieDetailRoute(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! movie) -> string!
+static AmiIptvPlayer.App.ViewModels.MovieDetailViewModel.MovieDetailRoute(string! streamUrl) -> string!
+static AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.FormatTime(System.TimeSpan time) -> string!
+static AmiIptvPlayer.App.ViewModels.PlayerTrackOption.operator !=(AmiIptvPlayer.App.ViewModels.PlayerTrackOption? left, AmiIptvPlayer.App.ViewModels.PlayerTrackOption? right) -> bool
+static AmiIptvPlayer.App.ViewModels.PlayerTrackOption.operator ==(AmiIptvPlayer.App.ViewModels.PlayerTrackOption? left, AmiIptvPlayer.App.ViewModels.PlayerTrackOption? right) -> bool
+static AmiIptvPlayer.App.ViewModels.PlayerViewModel.OriginRouteFromPageTypeNames(System.Collections.Generic.IReadOnlyList<string?>? pageTypeNames) -> string?
+static AmiIptvPlayer.App.ViewModels.PlayerViewModel.PlayerRoute(string? originPageTypeName) -> string!
+static AmiIptvPlayer.App.ViewModels.PlayerViewModel.ResolveExitRoute(string? originRoute) -> string!
+static AmiIptvPlayer.App.ViewModels.PlayerViewModel.RouteForOriginPage(string! pageTypeName) -> string?
+static AmiIptvPlayer.App.ViewModels.SeriesDetailViewModel.BuildSummary(int episodeCount, int seasonCount) -> string!
+static AmiIptvPlayer.App.ViewModels.SeriesDetailViewModel.EpisodeDetailRoute(AmiIptvPlayer.App.ViewModels.ChannelItemViewModel! episode) -> string!
+static AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.operator !=(AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies? left, AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies? right) -> bool
+static AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies.operator ==(AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies? left, AmiIptvPlayer.App.ViewModels.SettingsViewModelDependencies? right) -> bool
+static AmiIptvPlayer.App.ViewModels.SidebarWindow.CycleGroup(System.Collections.Generic.IReadOnlyList<string!>! groups, string! current, int delta) -> string!
+static AmiIptvPlayer.App.ViewModels.SidebarWindow.HasMore(int total, int loaded) -> bool
+static AmiIptvPlayer.App.ViewModels.SidebarWindow.NextSkip(int total, int loaded) -> int
+static AmiIptvPlayer.App.ViewModels.StartupViewModel.Create(System.IServiceProvider! services, string! appVersion) -> AmiIptvPlayer.App.ViewModels.StartupViewModel!
+static AmiIptvPlayer.App.ViewModels.TrackPreferencePolicy.ShouldApplySettingsChange(bool hasLoadedSource) -> bool
+static readonly AmiIptvPlayer.App.ViewModels.PlayerOsdViewModel.NextEpisodeWindow -> System.TimeSpan

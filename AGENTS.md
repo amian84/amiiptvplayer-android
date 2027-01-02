@@ -14,8 +14,8 @@
   núcleo se hacen en su repo, se publica versión nueva y aquí se
   sube la versión central. Nada de referencias a plataforma en
   el núcleo: lo vigila `CorePackagingTests` contra el paquete.
-  El contrato del reproductor (Player.Abstractions) y los
-  ViewModels quedan para pasos posteriores.
+  El contrato del reproductor (Player.Abstractions) queda para
+  un paso posterior.
 - AmiIptvParser 1.1.0 (NuGet), el motor común de las apps IPTV de
   David: `PlaylistLoader` carga la lista por URL o desde el path del
   JSON local ya procesado, `PlaylistCatalog` exporta ese JSON para la
@@ -27,12 +27,39 @@
   consulta. El motor propio anterior (agrupación, separadores, filtro
   de adultos, series, caché de lista en Domain) se borró: no
   reimplementarlo en la app. Favoritos, historial, EPG y ajustes
-  viven en el núcleo `AmiIptv.Core`; en esta app quedan la UI y el
-  reproductor. La fila de la UI sigue
+  viven en el núcleo `AmiIptv.Core`; en esta app quedan las
+  vistas y el reproductor. La fila de la UI sigue
   siendo `Domain.Models.Channel` + `ChannelItemViewModel`, creada solo
   para la ventana visible mapeando desde `PlaylistEntry` con la URL
   resuelta contra la URL de la lista (la librería no resuelve URL
   relativas; favoritos/historial/matching siguen con URL absoluta).
+- Presentación `AmiIptv.Presentation` (2027-01-02): los
+  ViewModels y la lógica de presentación viven en
+  `src/AmiIptvPlayer.Presentation` (net10.0, sin MAUI ni
+  Android), packable como paquete `AmiIptv.Presentation` 0.1.0
+  con API pública controlada (PublicAPI Shipped/Unshipped, la
+  actual en Unshipped) y consumido por la app por referencia de
+  proyecto en local, listo para mudarse a su propio repo y
+  publicarse en NuGet para compartirlo con la app de Android
+  TV. Los namespaces se quedan como estaban
+  (`AmiIptvPlayer.App.ViewModels` / `.Services`), igual que el
+  núcleo conservó los suyos; en XAML el `clr-namespace` de
+  ViewModels lleva `assembly=AmiIptvPlayer.Presentation`. Lo de
+  plataforma entra por contratos en la presentación
+  (`INavigationService` navegación/diálogos por ruta,
+  `IPlatformFileService` compartir/elegir ficheros,
+  `IUiDispatcher` hilo de UI) implementados en la app
+  (`ShellNavigationService`, `MauiPlatformFileService`,
+  `MauiUiDispatcher`), con null-objects para tests que
+  conservan el comportamiento sin Shell (confirmar sigue,
+  navegar/alertar lanza). En la app se quedan las vistas, el
+  reproductor y lo de plataforma (`EmbeddedChangelog`,
+  `MauiThemeApplier`, `PreferenceAppSettingsStore`,
+  `ShellChannelVariantPicker`, `ThemeResourceKeys`). Los tests
+  referencian el proyecto de presentación, ya sin compilar
+  ViewModels enlazados ni paquetes MAUI; lo vigila
+  `PresentationPackagingTests`. README/CHANGELOG del paquete en
+  `docs/presentation/`.
 - Reproductor propio `ExoPlayerView` (pauta 50): `View` MAUI +
   `ViewHandler` en `Platforms/Android` que construye ExoPlayer
   (Media3 1.8.0) a mano con `DefaultRenderersFactory` en
@@ -455,8 +482,8 @@
   mandaba atrás a Canales aunque se hubiera abierto desde Inicio
   (arreglo de David del 2026-12-15); la pila queda como respaldo y
   se calcula con `PlayerViewModel.OriginRouteFromPageTypeNames` (nombres
-  de página, nunca tipos: los ViewModels se compilan enlazados en tests
-  sin el ensamblado de vistas; null si la pila tiene menos de 2 páginas,
+  de página, nunca tipos: la presentación no conoce las vistas;
+  null si la pila tiene menos de 2 páginas,
   la penúltima es null/vacía o no es una sección conocida) y
   `PlayerPage.OriginRouteFromStack()` lee la pila con `?.` y try/catch
   con log: durante el push inicial de `PlayerPage` (`OnAppearing` desde

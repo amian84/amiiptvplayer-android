@@ -64,6 +64,12 @@ public static class MauiProgram
         builder.Services.AddSingleton<IThemeApplier, MauiThemeApplier>();
         builder.Services.AddSingleton<IChannelVariantPicker, ShellChannelVariantPicker>();
         builder.Services.AddSingleton<IPlaybackCoordinator, PlaybackCoordinator>();
+        // Contratos de plataforma de la presentación compartida:
+        // navegación/diálogos del Shell, Share/selector de
+        // ficheros y despachador al hilo principal.
+        builder.Services.AddSingleton<INavigationService, ShellNavigationService>();
+        builder.Services.AddSingleton<IPlatformFileService, MauiPlatformFileService>();
+        builder.Services.AddSingleton<IUiDispatcher, MauiUiDispatcher>();
         builder.Services.AddSingleton<ChannelsViewModelDependencies>();
         builder.Services.AddSingleton(sp => new SettingsViewModelDependencies(
             sp.GetRequiredService<PlaylistService>(),
@@ -82,7 +88,9 @@ public static class MauiProgram
             sp.GetRequiredService<ConfigurationTransferService>(),
             sp.GetRequiredService<ThemeService>(),
             sp.GetRequiredService<IExportedConfigurationFileStore>(),
-            sp.GetRequiredService<IPlayerSettingsStore>()));
+            sp.GetRequiredService<IPlayerSettingsStore>(),
+            sp.GetRequiredService<INavigationService>(),
+            sp.GetRequiredService<IPlatformFileService>()));
         builder.Services.AddSingleton<ChannelsViewModel>();
         builder.Services.AddSingleton<PlayerViewModel>();
         builder.Services.AddTransient<SeriesDetailViewModel>();

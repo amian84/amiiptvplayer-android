@@ -1,0 +1,24 @@
+<Project>
+  <!-- Presentación AmiIptv.Presentation (ViewModels y lógica de
+       presentación): net10.0 sin MAUI ni Android, lista para
+       mudarse a su propio repositorio y publicarse en NuGet.
+       Mientras tanto la app lo consume por referencia de
+       proyecto en local. -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <Authors>David Amian</Authors>
+    <Copyright>Copyright (c) 2026 David Amian</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/amian84/amiiptvplayer-presentation</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/amian84/amiiptvplayer-presentation</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+</Project>

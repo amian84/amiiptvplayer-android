@@ -12,19 +12,10 @@
     <NoWarn>$(NoWarn);CA1707</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <!-- The view-models live in the MAUI head (net10.0-android) and cannot be
-    project-referenced from this net10.0 test host. Their sources are compiled
-    here, linked, against the net10.0 targets of the MAUI packages, so the
-    same files are tested. They navigate by Shell route name, never by page
-    type, which keeps them free of the Views assembly. -->
-    <Compile Include="..\..\src\AmiIptvPlayer.App\ViewModels\**\*.cs" Link="Linked\ViewModels\%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="..\..\src\AmiIptvPlayer.App\Services\SafeFireAndForget.cs" Link="Linked\Services\SafeFireAndForget.cs" />
-    <Compile Include="..\..\src\AmiIptvPlayer.App\Services\EpgMatchingService.cs" Link="Linked\Services\EpgMatchingService.cs" />
-    <Compile Include="..\..\src\AmiIptvPlayer.App\Services\IPlaybackCoordinator.cs" Link="Linked\Services\IPlaybackCoordinator.cs" />
-    <Compile Include="..\..\src\AmiIptvPlayer.App\Services\PlaybackCoordinator.cs" Link="Linked\Services\PlaybackCoordinator.cs" />
-    <Compile Include="..\..\src\AmiIptvPlayer.App\Services\PlaybackTarget.cs" Link="Linked\Services\PlaybackTarget.cs" />
-    <Compile Include="..\..\src\AmiIptvPlayer.App\Services\BackNavigationPolicy.cs" Link="Linked\Services\BackNavigationPolicy.cs" />
-    <Compile Include="..\..\src\AmiIptvPlayer.App\Services\IPlayerSettingsStore.cs" Link="Linked\Services\IPlayerSettingsStore.cs" />
+    <!-- Los ViewModels y la lógica de presentación viven en
+    AmiIptvPlayer.Presentation (net10.0 sin MAUI): los tests lo
+    referencian como proyecto, sin compilar fuentes enlazadas.
+    Solo VideoTapHandler sigue enlazado: vive con las vistas. -->
     <Compile Include="..\..\src\AmiIptvPlayer.App\Views\Controls\VideoTapHandler.cs" Link="Linked\Views\VideoTapHandler.cs" />
   </ItemGroup>
   <ItemGroup>
@@ -34,11 +25,11 @@
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
-    <PackageReference Include="Microsoft.Maui.Controls" />
-    <PackageReference Include="Microsoft.Maui.Controls.Core" />
-    <PackageReference Include="Microsoft.Maui.Essentials" />
     <PackageReference Include="Microsoft.Testing.Platform" />
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AmiIptvPlayer.Presentation\AmiIptvPlayer.Presentation.csproj" />
   </ItemGroup>
 </Project>
