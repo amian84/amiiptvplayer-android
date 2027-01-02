@@ -43,6 +43,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     private readonly IPlaybackCoordinator _playbackCoordinator;
     private readonly ILogService _logService;
     private readonly IPlaylistCacheStore _playlistCacheStore;
+    private readonly INavigationService _navigation;
     private readonly INotificationService _notificationService;
     private readonly TimeProvider _timeProvider;
 
@@ -193,7 +194,9 @@ public sealed partial class ChannelsViewModel : ObservableObject
         _playlistCacheStore = dependencies.PlaylistCacheStore ?? NullPlaylistCacheStore.Instance;
         _notificationService = dependencies.NotificationService ?? NullNotificationService.Instance;
         _timeProvider = dependencies.TimeProvider;
-        Osd = new PlayerOsdViewModel(_timeProvider);
+        _navigation = dependencies.NavigationService ?? NullNavigationService.Instance;
+        NavigateToPlayerAsync = NavigateToPlayerCoreAsync;
+        Osd = new PlayerOsdViewModel(_timeProvider, dependencies.UiDispatcher is { } dispatcher ? dispatcher.Dispatch : null);
         Osd.PlayPauseRequested += (_, _) => ToggleInlinePlayPause();
         Osd.StopRequested += (_, _) => StopInlineSelection();
         Osd.NextEpisodeRequested += (_, _) =>
@@ -205,14 +208,13 @@ public sealed partial class ChannelsViewModel : ObservableObject
     // tests (en ellos no hay Shell y la navegación real siempre
     // falla, así que sin esto no se puede fijar el camino con
     // éxito). Recibe la página de origen capturada al tocar.
-    public Func<string?, CancellationToken, Task> NavigateToPlayerAsync { get; set; } =
-        static async (originPage, cancellationToken) =>
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Shell shell = Shell.Current
-                ?? throw new InvalidOperationException("The player needs an active Shell.");
-            await shell.GoToAsync(PlayerViewModel.PlayerRoute(originPage));
-        };
+    public Func<string?, CancellationToken, Task> NavigateToPlayerAsync { get; set; }
+
+    private async Task NavigateToPlayerCoreAsync(string? originPage, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await _navigation.GoToAsync(PlayerViewModel.PlayerRoute(originPage));
+    }
 
     public const string AllGroupsLabel = "Todos";
 
@@ -2037,12 +2039,12 @@ public sealed partial class ChannelsViewModel : ObservableObject
             // Las películas no muestran el popup de EPG: abren su ficha.
             if (item.Channel.Kind is DomainContentKind.Movie)
             {
-                await Shell.Current.GoToAsync(MovieDetailViewModel.MovieDetailRoute(item));
+                await _navigation.GoToAsync(MovieDetailViewModel.MovieDetailRoute(item));
                 return;
             }
 
             (string title, string message) = BuildChannelInfo(item);
-            bool play = await Shell.Current.DisplayAlertAsync(title, message, "Reproducir", "Cerrar");
+            bool play = await _navigation.DisplayAlertAsync(title, message, "Reproducir", "Cerrar");
             if (play)
             {
                 await SelectChannelAsync(item, cancellationToken);
@@ -3108,7 +3110,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
         // Origen capturado al entrar, antes de cualquier await: si
         // durante el selector o la carga el usuario cambia de
         // sección, atrás debe volver a donde tocó el canal.
-        string? originPage = Shell.Current?.CurrentPage?.GetType().Name;
+        string? originPage = _navigation.CurrentPageName;
         try
         {
             ChannelItemViewModel? toPlay = await ResolveVariantAsync(channel, cancellationToken);
@@ -3286,7 +3288,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     {
         try
         {
-            await Shell.Current.GoToAsync("//ChannelsPage");
+            await _navigation.GoToAsync("//ChannelsPage");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -3300,7 +3302,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     {
         try
         {
-            await Shell.Current.GoToAsync("//MoviesPage");
+            await _navigation.GoToAsync("//MoviesPage");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -3314,7 +3316,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     {
         try
         {
-            await Shell.Current.GoToAsync("MoviesAllPage");
+            await _navigation.GoToAsync("MoviesAllPage");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -3328,7 +3330,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     {
         try
         {
-            await Shell.Current.GoToAsync("//SeriesPage");
+            await _navigation.GoToAsync("//SeriesPage");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -3338,18 +3340,18 @@ public sealed partial class ChannelsViewModel : ObservableObject
     }
 
     // Ruta al detalle de una serie, con su clave como parámetro. La
-    // ruta va por nombre, nunca por tipo de página: los ViewModels se
-    // compilan enlazados en el proyecto de tests.
+    // ruta va por nombre, nunca por tipo de página: la presentación
+    // no conoce las vistas de cada app.
     public static string SeriesDetailRoute(string seriesKey)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(seriesKey);
         return $"SeriesDetailPage?series={Uri.EscapeDataString(seriesKey)}";
     }
 
-    private static async Task NavigateToSeriesDetailAsync(string seriesKey, CancellationToken cancellationToken)
+    private async Task NavigateToSeriesDetailAsync(string seriesKey, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await Shell.Current.GoToAsync(SeriesDetailRoute(seriesKey));
+        await _navigation.GoToAsync(SeriesDetailRoute(seriesKey));
     }
 
     [RelayCommand]
@@ -3357,7 +3359,7 @@ public sealed partial class ChannelsViewModel : ObservableObject
     {
         try
         {
-            await Shell.Current.GoToAsync("AddPlaylistPage");
+            await _navigation.GoToAsync("AddPlaylistPage");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

@@ -46,4 +46,9 @@ public sealed record SettingsViewModelDependencies(
     // Intervalo del doble toque en el vídeo (ajuste solo de la
     // app): opcional, sin él Ajustes enseña el defecto y no
     // guarda nada.
-    IPlayerSettingsStore? PlayerSettingsStore = null);
+    IPlayerSettingsStore? PlayerSettingsStore = null,
+    // Navegación/diálogos y compartir/elegir ficheros de la
+    // plataforma: opcionales, sin ellos confirmar sigue (como sin
+    // Shell) y compartir/elegir no están disponibles (tests).
+    INavigationService? NavigationService = null,
+    IPlatformFileService? PlatformFileService = null);

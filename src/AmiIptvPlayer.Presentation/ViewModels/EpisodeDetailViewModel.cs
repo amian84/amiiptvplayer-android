@@ -1,3 +1,4 @@
+using AmiIptvParser;
 using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Ports;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -7,22 +8,24 @@ using DomainContentKind = AmiIptvPlayer.Domain.Models.ContentKind;
 
 namespace AmiIptvPlayer.App.ViewModels;
 
-// Ficha de una película como pantalla (pauta 28): portada arriba, título
-// justo debajo, descripción y actores abajo, puntuación al lado de la
-// portada y el botón de reproducir abajo del todo, con el reproductor
-// único (PlayerViewModel + PlayerPage, como la Guía).
+// Ficha de un episodio como pantalla (pauta 41), igual que la de
+// películas (pauta 28): portada de la serie arriba con la puntuación
+// al lado, título del episodio debajo, descripción y actores abajo y
+// el botón de reproducir abajo del todo, con el reproductor único
+// (PlayerViewModel + PlayerPage, como la ficha de película).
 //
 // Sin clave TMDB: el título es el de la lista M3U, la descripción dice
 // que hay que configurar la apikey en Ajustes y la puntuación es "-".
 // Con clave TMDB puesta en Ajustes, estos campos se rellenarán con la
-// información de TMDB: el punto de extensión es LoadMovieAsync, donde
-// ya se lee la clave (TmdbApiKeyConfigured) y Description/ActorsText se
-// dejan vacíos para que el matching TMDB los rellene. La llamada a TMDB
-// NO está implementada todavía.
-public sealed partial class MovieDetailViewModel : ObservableObject
+// información de TMDB: el punto de extensión es LoadEpisodeAsync,
+// donde ya se lee la clave (TmdbApiKeyConfigured) y Description/
+// ActorsText se dejan vacíos para que el matching TMDB los rellene.
+// La llamada a TMDB NO está implementada todavía.
+public sealed partial class EpisodeDetailViewModel : ObservableObject
 {
-    // Texto que se muestra en descripción sin clave TMDB.
-    public const string NoTmdbDescription = "Si quieres información extra de la película configura tu apikey de TMDB en Ajustes";
+    // Texto que se muestra en descripción sin clave TMDB: el mismo
+    // aviso que en la ficha de película, referido al episodio.
+    public const string NoTmdbDescription = "Si quieres información extra del episodio configura tu apikey de TMDB en Ajustes";
 
     // Texto que se muestra en actores sin clave TMDB.
     public const string NoTmdbActors = "Configura tu apikey de TMDB en Ajustes para ver el reparto.";
@@ -33,8 +36,8 @@ public sealed partial class MovieDetailViewModel : ObservableObject
     private readonly ChannelsViewModel _channelsViewModel;
     private readonly IAppSettingsStore _appSettingsStore;
     private readonly PlayerViewModel _playerViewModel;
-    private readonly ILogger<MovieDetailViewModel> _logger;
-    private ChannelItemViewModel? _movie;
+    private readonly ILogger<EpisodeDetailViewModel> _logger;
+    private ChannelItemViewModel? _episode;
     private bool _navigatingToPlayer;
 
     // Secuencia de carga y contador de spinner: una carga vieja no
@@ -42,17 +45,21 @@ public sealed partial class MovieDetailViewModel : ObservableObject
     private int _loadSequence;
     private int _busyCount;
 
-    public MovieDetailViewModel(
+    private readonly INavigationService _navigation;
+
+    public EpisodeDetailViewModel(
         ChannelsViewModel channelsViewModel,
         IAppSettingsStore appSettingsStore,
         PlayerViewModel playerViewModel,
-        ILogger<MovieDetailViewModel> logger)
+        ILogger<EpisodeDetailViewModel> logger,
+        INavigationService? navigation = null)
     {
         ArgumentNullException.ThrowIfNull(channelsViewModel);
         ArgumentNullException.ThrowIfNull(appSettingsStore);
         ArgumentNullException.ThrowIfNull(playerViewModel);
         ArgumentNullException.ThrowIfNull(logger);
         _channelsViewModel = channelsViewModel;
+        _navigation = navigation ?? NullNavigationService.Instance;
         _appSettingsStore = appSettingsStore;
         _playerViewModel = playerViewModel;
         _logger = logger;
@@ -60,6 +67,10 @@ public sealed partial class MovieDetailViewModel : ObservableObject
 
     [ObservableProperty]
     private string _title = string.Empty;
+
+    // Título base de la serie a la que pertenece el episodio.
+    [ObservableProperty]
+    private string _seriesTitle = string.Empty;
 
     [ObservableProperty]
     private string? _logoUrl;
@@ -82,28 +93,28 @@ public sealed partial class MovieDetailViewModel : ObservableObject
     [ObservableProperty]
     private string? _errorMessage;
 
-    public bool HasMovie => _movie is not null;
+    public bool HasEpisode => _episode is not null;
 
-    public bool HasNoMovie => _movie is null;
+    public bool HasNoEpisode => _episode is null;
 
-    // Ruta al detalle de una película, con su URL de stream como clave.
-    // Se prueba sin navegar: Shell.Current no existe en los tests.
-    public static string MovieDetailRoute(ChannelItemViewModel movie)
+    // Ruta al detalle de un episodio, con su URL de stream como clave.
+    // Se prueba sin navegar: la navegación de plataforma no existe en los tests.
+    public static string EpisodeDetailRoute(ChannelItemViewModel episode)
     {
-        ArgumentNullException.ThrowIfNull(movie);
-        return MovieDetailRoute(movie.Channel.StreamUrl.ToString());
+        ArgumentNullException.ThrowIfNull(episode);
+        return EpisodeDetailRoute(episode.Channel.StreamUrl.ToString());
     }
 
-    public static string MovieDetailRoute(string streamUrl)
+    public static string EpisodeDetailRoute(string streamUrl)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(streamUrl);
-        return $"MovieDetailPage?movie={Uri.EscapeDataString(streamUrl)}";
+        return $"EpisodeDetailPage?episode={Uri.EscapeDataString(streamUrl)}";
     }
 
     // Entrada con spinner al navegar al detalle: se activa y se cede
-    // una vez para que se pinte aunque la película ya esté en memoria;
+    // una vez para que se pinte aunque el episodio ya esté en memoria;
     // al terminar se baja siempre.
-    public async Task LoadMovieAsync(string? movieKey, CancellationToken cancellationToken = default)
+    public async Task LoadEpisodeAsync(string? episodeKey, CancellationToken cancellationToken = default)
     {
         int sequence = ++_loadSequence;
         _busyCount++;
@@ -112,13 +123,13 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         try
         {
             await Task.Yield();
-            await LoadMovieInternalAsync(movieKey, sequence, cancellationToken);
+            await LoadEpisodeInternalAsync(episodeKey, sequence, cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             if (sequence == _loadSequence)
             {
-                ErrorMessage = "No se pudo cargar la película.";
+                ErrorMessage = "No se pudo cargar el episodio.";
                 LogLoadFailed(ex);
             }
         }
@@ -129,20 +140,21 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         }
     }
 
-    private async Task LoadMovieInternalAsync(string? movieKey, int sequence, CancellationToken cancellationToken)
+    private async Task LoadEpisodeInternalAsync(string? episodeKey, int sequence, CancellationToken cancellationToken)
     {
-        _movie = null;
+        _episode = null;
         Title = string.Empty;
+        SeriesTitle = string.Empty;
         LogoUrl = null;
         Description = string.Empty;
         ActorsText = string.Empty;
         RatingText = NoRating;
         TmdbApiKeyConfigured = false;
-        OnPropertyChanged(nameof(HasMovie));
-        OnPropertyChanged(nameof(HasNoMovie));
-        if (string.IsNullOrWhiteSpace(movieKey))
+        OnPropertyChanged(nameof(HasEpisode));
+        OnPropertyChanged(nameof(HasNoEpisode));
+        if (string.IsNullOrWhiteSpace(episodeKey))
         {
-            ErrorMessage = "No se encontró la película.";
+            ErrorMessage = "No se encontró el episodio.";
             return;
         }
 
@@ -151,33 +163,34 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         {
             return;
         }
-        if (!Uri.TryCreate(movieKey, UriKind.Absolute, out Uri? streamUrl))
+        if (!Uri.TryCreate(episodeKey, UriKind.Absolute, out Uri? streamUrl))
         {
-            LogMovieNotFound();
-            ErrorMessage = "No se encontró la película.";
+            LogEpisodeNotFound();
+            ErrorMessage = "No se encontró el episodio.";
             return;
         }
 
-        ChannelItemViewModel? movie = _channelsViewModel.FindItemByStreamUrl(streamUrl);
-        if (movie is null)
+        ChannelItemViewModel? episode = _channelsViewModel.FindItemByStreamUrl(streamUrl);
+        if (episode is null)
         {
-            LogMovieNotFound();
-            ErrorMessage = "No se encontró la película.";
+            LogEpisodeNotFound();
+            ErrorMessage = "No se encontró el episodio.";
             return;
         }
 
-        if (movie.Channel.Kind is not DomainContentKind.Movie)
+        if (episode.Channel.Kind is not DomainContentKind.Episode)
         {
-            LogMovieNotFound();
-            ErrorMessage = "Ese contenido no es una película.";
+            LogEpisodeNotFound();
+            ErrorMessage = "Ese contenido no es un episodio.";
             return;
         }
 
-        _movie = movie;
-        Title = movie.Title;
-        LogoUrl = movie.LogoUrl;
-        OnPropertyChanged(nameof(HasMovie));
-        OnPropertyChanged(nameof(HasNoMovie));
+        _episode = episode;
+        Title = episode.Title;
+        SeriesTitle = SeriesGrouping.BaseTitle(episode.Title);
+        LogoUrl = episode.LogoUrl;
+        OnPropertyChanged(nameof(HasEpisode));
+        OnPropertyChanged(nameof(HasNoEpisode));
 
         // Punto de extensión TMDB: la clave ya se lee aquí. Sin clave,
         // los textos de ayuda; con clave, Description/ActorsText quedan
@@ -203,14 +216,14 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         RatingText = NoRating;
     }
 
-    // Reproduce la película con el reproductor único, directo: las
-    // películas nunca tienen variantes ni selector (pauta 78). Guard
+    // Reproduce el episodio con el reproductor único, directo: los
+    // episodios nunca tienen variantes ni selector (pauta 78). Guard
     // de reentrada contra dos toques seguidos, como en
-    // ChannelsViewModel.
+    // MovieDetailViewModel.
     [RelayCommand]
-    private async Task PlayMovieAsync(CancellationToken cancellationToken)
+    private async Task PlayEpisodeAsync(CancellationToken cancellationToken)
     {
-        if (_movie is null)
+        if (_episode is null)
         {
             return;
         }
@@ -224,18 +237,18 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         try
         {
             await _playerViewModel.PlayChannelAndNavigateAsync(
-                _movie,
+                _episode,
                 async token =>
                 {
                     token.ThrowIfCancellationRequested();
-                    await Shell.Current.GoToAsync(PlayerViewModel.PlayerRoute("MovieDetailPage"));
+                    await _navigation.GoToAsync(PlayerViewModel.PlayerRoute("EpisodeDetailPage"));
                 },
                 cancellationToken);
             ErrorMessage = null;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ErrorMessage = "No se pudo reproducir la película.";
+            ErrorMessage = "No se pudo reproducir el episodio.";
             LogPlayFailed(ex);
         }
         finally
@@ -244,14 +257,14 @@ public sealed partial class MovieDetailViewModel : ObservableObject
         }
     }
 
-    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the movie detail.")]
+    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Failed to load the episode detail.")]
     private partial void LogLoadFailed(Exception exception);
 
     // La clave es la URL del stream y puede llevar credenciales:
     // nunca se loguea, solo que no se encontró.
-    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Movie detail requested for an unknown movie.")]
-    private partial void LogMovieNotFound();
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Episode detail requested for an unknown episode.")]
+    private partial void LogEpisodeNotFound();
 
-    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "Failed to play the movie from its detail.")]
+    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "Failed to play the episode from its detail.")]
     private partial void LogPlayFailed(Exception exception);
 }

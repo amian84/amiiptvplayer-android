@@ -13,8 +13,6 @@ using AmiIptvPlayer.Domain.Results;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
-using Microsoft.Maui.ApplicationModel;
-using Microsoft.Maui.Storage;
 
 namespace AmiIptvPlayer.App.ViewModels;
 
@@ -26,6 +24,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IHistoryStore _historyStore;
     private readonly IAppSettingsStore _appSettingsStore;
     private readonly IPlayerSettingsStore? _playerSettingsStore;
+    private readonly INavigationService _navigation;
+    private readonly IPlatformFileService _platformFiles;
     private readonly ILogger<SettingsViewModel> _logger;
     private readonly IEpgService _epgService;
     private readonly IEpgDiagnosticsStore _epgDiagnosticsStore;
@@ -84,6 +84,14 @@ public sealed partial class SettingsViewModel : ObservableObject
         _historyStore = dependencies.HistoryStore;
         _appSettingsStore = dependencies.AppSettingsStore;
         _playerSettingsStore = dependencies.PlayerSettingsStore;
+        _navigation = dependencies.NavigationService ?? NullNavigationService.Instance;
+        _platformFiles = dependencies.PlatformFileService ?? NullPlatformFileService.Instance;
+        ConfirmDeleteAsync = (title, message) =>
+            _navigation.ConfirmAsync(title, message, "Borrar", "Cancelar");
+        ConfirmImportAsync = (title, message) =>
+            _navigation.ConfirmAsync(title, message, "Importar", "Cancelar");
+        ShareConfigurationFileAsync = path =>
+            _platformFiles.ShareFileAsync("Configuración de AmiIptvPlayer", path);
         _logger = dependencies.Logger;
         _appVersion = dependencies.AppVersion;
         _epgService = dependencies.EpgService;
@@ -101,27 +109,16 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     // Confirmación antes de borrar el historial (decisión David
     // 2026-12-13): diálogo del Shell; sustituible en tests.
-    public Func<string, string, Task<bool>> ConfirmDeleteAsync { get; set; } =
-        static async (title, message) =>
-            Shell.Current is null
-            || await Shell.Current.DisplayAlertAsync(title, message, "Borrar", "Cancelar");
+    public Func<string, string, Task<bool>> ConfirmDeleteAsync { get; set; }
 
     // Confirmación antes de importar configuración: importar
     // sustituye listas, ajustes, favoritos e historial actuales.
     // Sustituible en tests.
-    public Func<string, string, Task<bool>> ConfirmImportAsync { get; set; } =
-        static async (title, message) =>
-            Shell.Current is null
-            || await Shell.Current.DisplayAlertAsync(title, message, "Importar", "Cancelar");
+    public Func<string, string, Task<bool>> ConfirmImportAsync { get; set; }
 
     // Compartir el fichero de configuración exportado con el Share
-    // del sistema; sustituible en tests (Share.Default es estático).
-    public Func<string, Task> ShareConfigurationFileAsync { get; set; } =
-        static path => Share.Default.RequestAsync(new ShareFileRequest
-        {
-            Title = "Configuración de AmiIptvPlayer",
-            File = new ShareFile(path),
-        });
+    // del sistema; sustituible en tests.
+    public Func<string, Task> ShareConfigurationFileAsync { get; set; }
 
     private void BeginBusy()
     {
@@ -653,11 +650,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 return;
             }
 
-            await Share.Default.RequestAsync(new ShareFileRequest
-            {
-                Title = "Registro EPG",
-                File = new ShareFile(_epgDiagnosticsStore.FilePath),
-            });
+            await _platformFiles.ShareFileAsync("Registro EPG", _epgDiagnosticsStore.FilePath);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -681,11 +674,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 return;
             }
 
-            await Share.Default.RequestAsync(new ShareFileRequest
-            {
-                Title = "Registro de depuración",
-                File = new ShareFile(_logService.FilePath),
-            });
+            await _platformFiles.ShareFileAsync("Registro de depuración", _logService.FilePath);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -746,13 +735,10 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
-        FileResult? picked;
+        Stream? picked;
         try
         {
-            picked = await FilePicker.Default.PickAsync(new PickOptions
-            {
-                PickerTitle = "Elige tu configuración exportada",
-            });
+            picked = await _platformFiles.PickFileAsync("Elige tu configuración exportada");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -771,7 +757,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             await Task.Yield();
             string? json;
-            await using (Stream stream = await picked.OpenReadAsync())
+            await using (Stream stream = picked)
             using (var reader = new StreamReader(stream))
             {
                 json = await ReadBoundedAsync(reader, cancellationToken);
@@ -894,7 +880,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         try
         {
-            await Shell.Current.GoToAsync("//FavouritesPage");
+            await _navigation.GoToAsync("//FavouritesPage");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -909,7 +895,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         try
         {
-            await Shell.Current.GoToAsync("AddPlaylistPage");
+            await _navigation.GoToAsync("AddPlaylistPage");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -924,7 +910,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         try
         {
-            await Shell.Current.GoToAsync("ThemesPage");
+            await _navigation.GoToAsync("ThemesPage");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

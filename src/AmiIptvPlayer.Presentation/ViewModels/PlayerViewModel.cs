@@ -62,7 +62,7 @@ public sealed partial class PlayerViewModel : ObservableObject
     // segunda ya está reproduciendo.
     private bool _navigatingToPlayer;
 
-    public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null, ILogService? logService = null, INotificationService? notificationService = null, IAppSettingsStore? appSettingsStore = null, IPlayerSettingsStore? playerSettingsStore = null)
+    public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null, ILogService? logService = null, INotificationService? notificationService = null, IAppSettingsStore? appSettingsStore = null, IPlayerSettingsStore? playerSettingsStore = null, IUiDispatcher? uiDispatcher = null)
     {
         ArgumentNullException.ThrowIfNull(playbackCoordinator);
         ArgumentNullException.ThrowIfNull(logger);
@@ -73,7 +73,7 @@ public sealed partial class PlayerViewModel : ObservableObject
         _appSettingsStore = appSettingsStore;
         _playerSettingsStore = playerSettingsStore;
         _timeProvider = timeProvider ?? TimeProvider.System;
-        Osd = new PlayerOsdViewModel(_timeProvider);
+        Osd = new PlayerOsdViewModel(_timeProvider, uiDispatcher is { } dispatcher ? dispatcher.Dispatch : null);
         Osd.PlayPauseRequested += (_, _) => ToggleFullscreenPlayPause();
         Osd.StopRequested += (_, _) => StopSelectionRequested?.Invoke(this, EventArgs.Empty);
         _playbackCoordinator.PlaybackChanged += OnPlaybackChanged;
@@ -216,10 +216,9 @@ public sealed partial class PlayerViewModel : ObservableObject
     [ObservableProperty]
     private bool _fullscreenIsPlaying;
 
-    // Rutas Shell de las secciones de origen, por nombre de página y
-    // nunca por tipo: los ViewModels se compilan enlazados en el
-    // proyecto de tests, sin el ensamblado de las vistas (igual que
-    // SeriesDetailRoute en ChannelsViewModel).
+    // Rutas de las secciones de origen, por nombre de página y
+    // nunca por tipo: la presentación no conoce las vistas de cada
+    // app (igual que SeriesDetailRoute en ChannelsViewModel).
     public static string? RouteForOriginPage(string pageTypeName) => pageTypeName switch
     {
         "HomePage" => "//HomePage",
@@ -248,8 +247,8 @@ public sealed partial class PlayerViewModel : ObservableObject
     // reproductor). Null si la pila no se puede leer, tiene menos de dos
     // páginas o la penúltima no es una sección conocida: la salida usa
     // //ChannelsPage (ResolveExitRoute). Recibe nombres y nunca tipos:
-    // los ViewModels se compilan enlazados en el proyecto de tests, sin
-    // el ensamblado de las vistas (pauta 54: OriginRouteFromStack
+    // la presentación no conoce las vistas de cada app (pauta 54:
+    // OriginRouteFromStack
     // reventaba con NullReferenceException al calcular la ruta desde la
     // pila durante el push inicial de la página).
     public static string? OriginRouteFromPageTypeNames(IReadOnlyList<string?>? pageTypeNames)

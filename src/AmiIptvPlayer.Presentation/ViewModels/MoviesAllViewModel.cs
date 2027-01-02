@@ -28,11 +28,14 @@ public sealed partial class MoviesAllViewModel : ObservableObject
     private bool _suppressGroupRefilter;
     private bool _navigatingToDetail;
 
-    public MoviesAllViewModel(ChannelsViewModel channelsViewModel, ILogger<MoviesAllViewModel> logger)
+    private readonly INavigationService _navigation;
+
+    public MoviesAllViewModel(ChannelsViewModel channelsViewModel, ILogger<MoviesAllViewModel> logger, INavigationService? navigation = null)
     {
         ArgumentNullException.ThrowIfNull(channelsViewModel);
         ArgumentNullException.ThrowIfNull(logger);
         _channelsViewModel = channelsViewModel;
+        _navigation = navigation ?? NullNavigationService.Instance;
         _logger = logger;
     }
 
@@ -275,7 +278,7 @@ public sealed partial class MoviesAllViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(movie);
         try
         {
-            await Shell.Current.GoToAsync(MovieDetailViewModel.MovieDetailRoute(movie));
+            await _navigation.GoToAsync(MovieDetailViewModel.MovieDetailRoute(movie));
         }
         finally
         {

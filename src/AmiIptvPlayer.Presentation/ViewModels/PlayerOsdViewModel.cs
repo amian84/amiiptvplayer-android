@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Microsoft.Maui.ApplicationModel;
 
 namespace AmiIptvPlayer.App.ViewModels;
 
@@ -35,10 +34,9 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
 
     // Cómo llevar el auto-hide al hilo de UI: el temporizador
     // vence en un hilo del pool y tocar IsVisible (binding) desde
-    // ahí no es seguro. Por defecto se usa MainThread de MAUI;
-    // los tests pueden inyectar un despachador síncrono, y si
-    // MainThread no existe en el host (tests sin plataforma) se
-    // aplica directamente en vez de reventar.
+    // ahí no es seguro. La app inyecta su despachador de UI
+    // (IUiDispatcher); sin él se aplica directamente en el hilo
+    // que llama, que es lo que necesitan los tests.
     private readonly Action<Action> _uiDispatcher;
     private ITimer? _autoHideTimer;
     private ITimer? _seekFeedbackTimer;
@@ -61,30 +59,7 @@ public sealed partial class PlayerOsdViewModel : ObservableObject
         Action<Action>? uiDispatcher = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _uiDispatcher = uiDispatcher ?? DispatchToMainThread;
-    }
-
-    private static void DispatchToMainThread(Action action)
-    {
-        try
-        {
-            if (MainThread.IsMainThread)
-            {
-                action();
-            }
-            else
-            {
-                MainThread.BeginInvokeOnMainThread(action);
-            }
-        }
-        catch (Exception ex) when (ex is PlatformNotSupportedException
-            or NotImplementedException)
-        {
-            // Sin plataforma MAUI (host de tests) MainThread puede
-            // no existir: se aplica en el hilo actual, que es lo
-            // que hacía el temporizador antes.
-            action();
-        }
+        _uiDispatcher = uiDispatcher ?? (static action => action());
     }
 
     public event EventHandler? PlayPauseRequested;

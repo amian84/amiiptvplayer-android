@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels"
+             xmlns:viewmodels="clr-namespace:AmiIptvPlayer.App.ViewModels;assembly=AmiIptvPlayer.Presentation"
              x:Class="AmiIptvPlayer.App.Views.NotificationsPage"
              x:DataType="viewmodels:NotificationsViewModel"
              Title="Notificaciones">

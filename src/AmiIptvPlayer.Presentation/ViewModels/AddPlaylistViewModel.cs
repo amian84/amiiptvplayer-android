@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using AmiIptvParser;
+using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Application.Options;
 using AmiIptvPlayer.Application.Playlists;
 using AmiIptvPlayer.Application.Ports;
@@ -24,6 +25,8 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     private readonly IEpgGuideStore? _epgGuideStore;
     private readonly IEpgMatchStore? _epgMatchStore;
 
+    private readonly INavigationService _navigation;
+
     public AddPlaylistViewModel(
         PlaylistService playlistService,
         IPlaylistStore playlistStore,
@@ -32,13 +35,16 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
         ILogService? logService = null,
         IPlaylistCacheStore? playlistCacheStore = null,
         IEpgGuideStore? epgGuideStore = null,
-        IEpgMatchStore? epgMatchStore = null)
+        IEpgMatchStore? epgMatchStore = null,
+        INavigationService? navigation = null)
     {
         ArgumentNullException.ThrowIfNull(playlistService);
         ArgumentNullException.ThrowIfNull(playlistStore);
         ArgumentNullException.ThrowIfNull(channelsViewModel);
         ArgumentNullException.ThrowIfNull(logger);
         _playlistService = playlistService;
+        _navigation = navigation ?? NullNavigationService.Instance;
+        ConfirmDeleteAsync = ConfirmDeleteCoreAsync;
         _playlistStore = playlistStore;
         _channelsViewModel = channelsViewModel;
         _logger = logger;
@@ -55,10 +61,10 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
     // Confirmación antes de borrar (decisión David 2026-12-13):
     // diálogo del Shell; sustituible en tests. Sin Shell (headless)
     // no hay diálogo que mostrar y se sigue.
-    public Func<string, string, Task<bool>> ConfirmDeleteAsync { get; set; } =
-        static async (title, message) =>
-            Shell.Current is null
-            || await Shell.Current.DisplayAlertAsync(title, message, "Borrar", "Cancelar");
+    public Func<string, string, Task<bool>> ConfirmDeleteAsync { get; set; }
+
+    private Task<bool> ConfirmDeleteCoreAsync(string title, string message) =>
+        _navigation.ConfirmAsync(title, message, "Borrar", "Cancelar");
 
     [ObservableProperty]
     private string _playlistUrl = string.Empty;
@@ -363,7 +369,7 @@ public sealed partial class AddPlaylistViewModel : ObservableObject
                 {
                     await LoadSavedPlaylistsCoreAsync(cancellationToken);
                     await _channelsViewModel.ReloadAsync(cancellationToken);
-                    await Shell.Current.GoToAsync("//ChannelsPage");
+                    await _navigation.GoToAsync("//ChannelsPage");
                 }
                 catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {

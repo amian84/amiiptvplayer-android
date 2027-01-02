@@ -29,4 +29,9 @@ public sealed record ChannelsViewModelDependencies(
     INotificationService? NotificationService = null,
     // Intervalo del doble toque en el vídeo en línea: opcional,
     // sin él se usa el defecto de 10 s.
-    IPlayerSettingsStore? PlayerSettingsStore = null);
+    IPlayerSettingsStore? PlayerSettingsStore = null,
+    // Navegación y despachador de UI de la plataforma: opcionales,
+    // sin ellos no se navega (tests) y el OSD se aplica en el hilo
+    // que llama, como antes sin plataforma.
+    INavigationService? NavigationService = null,
+    IUiDispatcher? UiDispatcher = null);

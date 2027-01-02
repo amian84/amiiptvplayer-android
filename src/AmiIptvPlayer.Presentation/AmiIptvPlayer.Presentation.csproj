@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\AmiIptvPlayer.Presentation.props" />
+  <PropertyGroup>
+    <AssemblyName>AmiIptvPlayer.Presentation</AssemblyName>
+    <RootNamespace>AmiIptvPlayer.Presentation</RootNamespace>
+    <!-- Proyecto packable de presentación: el paquete
+         AmiIptv.Presentation lleva los ViewModels y la lógica de
+         presentación que comparten las apps (móvil y TV). Los
+         namespaces se quedan como estaban
+         (AmiIptvPlayer.App.ViewModels / .Services), igual que el
+         núcleo conservó los suyos, para no tocar vistas ni tests. -->
+    <IsPackable>true</IsPackable>
+    <PackageId>AmiIptv.Presentation</PackageId>
+    <Title>AmiIptv.Presentation</Title>
+    <Description>Shared presentation layer of the AmiIptv apps: view-models and presentation logic over AmiIptv.Core and AmiIptvParser. Platform-free net10.0; each app plugs in its own views, navigation, file sharing and player.</Description>
+    <PackageTags>iptv;epg;playlist;presentation;mvvm</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>0.1.0: first packable presentation layer extracted from AmiIptvPlayer Android, no behaviour change. See CHANGELOG.md in the repository.</PackageReleaseNotes>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="AmiIptv.Core" />
+    <PackageReference Include="AmiIptvParser" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\docs\presentation\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\docs\presentation\CHANGELOG.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

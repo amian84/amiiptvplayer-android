@@ -54,13 +54,16 @@ public sealed partial class GuideViewModel : ObservableObject
     // no case ninguno.
     public const string NoEpgForChannelText = "EPG no encontrado para este canal";
 
+    private readonly INavigationService _navigation;
+
     public GuideViewModel(
         ChannelsViewModel channelsViewModel,
         IEpgService epgService,
         PlayerViewModel playerViewModel,
         TimeProvider timeProvider,
         ILogger<GuideViewModel> logger,
-        IChannelVariantPicker? variantPicker = null)
+        IChannelVariantPicker? variantPicker = null,
+        INavigationService? navigation = null)
     {
         ArgumentNullException.ThrowIfNull(channelsViewModel);
         ArgumentNullException.ThrowIfNull(epgService);
@@ -68,6 +71,7 @@ public sealed partial class GuideViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
         _channelsViewModel = channelsViewModel;
+        _navigation = navigation ?? NullNavigationService.Instance;
         _epgService = epgService;
         _playerViewModel = playerViewModel;
         _timeProvider = timeProvider;
@@ -479,7 +483,7 @@ public sealed partial class GuideViewModel : ObservableObject
                 async token =>
                 {
                     token.ThrowIfCancellationRequested();
-                    await Shell.Current.GoToAsync(PlayerViewModel.PlayerRoute("GuidePage"));
+                    await _navigation.GoToAsync(PlayerViewModel.PlayerRoute("GuidePage"));
                 },
                 cancellationToken);
         }

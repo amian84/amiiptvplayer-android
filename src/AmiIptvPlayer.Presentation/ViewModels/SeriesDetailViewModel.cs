@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using AmiIptvParser;
+using AmiIptvPlayer.App.Services;
 using AmiIptvPlayer.Domain.Models;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -30,11 +31,14 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
     private readonly HashSet<SeriesSeasonViewModel> _seasonsLoadedOrLoading = [];
     private readonly Dictionary<SeriesSeasonViewModel, Task> _seasonLoadTasks = [];
 
-    public SeriesDetailViewModel(ChannelsViewModel channelsViewModel, ILogger<SeriesDetailViewModel> logger)
+    private readonly INavigationService _navigation;
+
+    public SeriesDetailViewModel(ChannelsViewModel channelsViewModel, ILogger<SeriesDetailViewModel> logger, INavigationService? navigation = null)
     {
         ArgumentNullException.ThrowIfNull(channelsViewModel);
         ArgumentNullException.ThrowIfNull(logger);
         _channelsViewModel = channelsViewModel;
+        _navigation = navigation ?? NullNavigationService.Instance;
         _logger = logger;
     }
 
@@ -369,7 +373,7 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
     }
 
     // Ruta a la ficha de un episodio, con su URL de stream como clave.
-    // Se prueba sin navegar: Shell.Current no existe en los tests. La
+    // Se prueba sin navegar: la navegación de plataforma no existe en los tests. La
     // ruta va por nombre, nunca por tipo de página.
     public static string EpisodeDetailRoute(ChannelItemViewModel episode)
     {
@@ -393,7 +397,7 @@ public sealed partial class SeriesDetailViewModel : ObservableObject
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await Shell.Current.GoToAsync(EpisodeDetailRoute(episode));
+            await _navigation.GoToAsync(EpisodeDetailRoute(episode));
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

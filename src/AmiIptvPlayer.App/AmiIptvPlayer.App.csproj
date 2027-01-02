@@ -54,6 +54,11 @@
          el AAR se empaqueta en el APK y DefaultRenderersFactory lo carga
          por reflexión; sin esta referencia el AAR no llegaría a la app. -->
     <ProjectReference Include="..\AmiIptvPlayer.Media3.Ffmpeg\AmiIptvPlayer.Media3.Ffmpeg.csproj" />
+    <!-- Presentación compartida (ViewModels y lógica de
+         presentación, net10.0 sin MAUI): de momento por referencia
+         de proyecto en local, lista para mudarse a su repo y
+         publicarse como AmiIptv.Presentation. -->
+    <ProjectReference Include="..\AmiIptvPlayer.Presentation\AmiIptvPlayer.Presentation.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="AmiIptv.Core" />
