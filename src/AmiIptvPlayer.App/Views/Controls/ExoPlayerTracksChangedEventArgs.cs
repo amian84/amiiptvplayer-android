@@ -3,8 +3,8 @@ using AmiIptvPlayer.App.ViewModels;
 namespace AmiIptvPlayer.App.Views.Controls;
 
 // Pistas de audio y subtítulos del stream (pauta 51), ya
-// etiquetadas en español por el manejador, para la rueda de
-// configuración del OSD. Los subtítulos incluyen «Desactivados»
+// etiquetadas en español por el manejador, para las listas
+// del OSD. Los subtítulos incluyen «Desactivados»
 // como primera opción si hay alguna pista de texto.
 public sealed class ExoPlayerTracksChangedEventArgs : EventArgs
 {

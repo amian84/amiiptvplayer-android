@@ -567,14 +567,39 @@
   app superpone `PlayerOsdView` + `PlayerOsdViewModel` en Inicio
   (en línea) y en `PlayerPage` (pantalla completa). Tocar el
   vídeo enseña/oculta el OSD (se oculta solo a los 4 s sonando,
-  no en pausa ni con la rueda o el panel abiertos). Controles:
-  play/pausa (pausa mantiene lo seleccionado en pausa por donde
+  no en pausa ni con una lista de pistas o el panel abiertos;
+  el toque simple espera la ventana del doble, 350 ms, porque
+  el doble toque en el lado derecho avanza y en el izquierdo
+  retrocede el intervalo de Ajustes «Reproductor» —10 s por
+  defecto, opciones 10/20/30/60, ajuste solo de la app en
+  `IPlayerSettingsStore`, no del núcleo— enseñando el OSD
+  para ver el salto y un símbolo «▶▶ 10 s» / «◀◀ 10 s» a su
+  lado, con los segundos configurados, que se desvanece;
+  `VideoTapHandler` en las dos páginas, decisión de David
+  del 2027-01-01). Controles:
+  play/pausa (la pausa se dibuja con dos barras `BoxView`, el
+  glifo ❚❚ salía recortado a una sola barra y el CC a una
+  sola C por el padding del botón, que va a cero en los
+  iconos; pausa mantiene lo seleccionado en pausa por donde
   iba), STOP (ningún canal seleccionado: «Canal no seleccionado»
   en Inicio; a pantalla completa además sale a la vista de
   origen), directo con puntito rojo y «EN VIVO» sin barra, VOD
   con barra de progreso con seek y tiempo transcurrido/restante,
-  rueda ⚙ con pista de audio si hay más de una y subtítulos si
-  hay alguna (con «Desactivados»), botón de pantalla completa y
+  iconos separados de audio (♪) y subtítulos (CC) —pauta 82,
+  sustituyen a la rueda—: cada uno sale solo si hay elección
+  (audio con más de una pista, subtítulos con alguna y su
+  «Desactivados») y abre solo su lista, nunca las dos; la lista
+  va en hoja anclada abajo ocupando toda la altura del OSD (en
+  línea a todo el ancho sobre la barra de controles, con tres
+  filas visibles porque el vídeo mide 220 de alto; a pantalla
+  completa a la derecha con ancho máximo y por encima de la
+  barra, con cinco), scroll siempre visible, y se cierra al
+  tocar una pista, también la que ya está elegida (comando de
+  toque en el item, porque la selección no cambia al re-tocarla;
+  decisión de David en la revisión de la PR #10). La barra inferior va en dos filas (progreso
+  con sus tiempos en la suya, encogiendo entre ellos;
+  controles en la otra) para que los tiempos no se pisen en
+  el reproductor pequeño, botón de pantalla completa y
   «Siguiente capítulo» abajo a la derecha en los últimos 10 s de
   un episodio con siguiente, visible aunque el OSD esté oculto
   (va fuera de la capa del OSD en `PlayerOsdView`). Posición: el coordinador guarda la
@@ -586,7 +611,7 @@
   y subtítulos preferidos (desactivados por defecto), aplicados
   al cargar cada fuente con `TrackSelectionParameters`
   (`preferredAudioLanguage`/`preferredTextLanguage` y tipo de
-  texto desactivado; la elección manual de la rueda es override
+  texto desactivado; la elección manual en la lista es override
   exacto de grupo+pista, vale solo para esa reproducción y se
   limpia al cargar otra fuente, que coge los valores por
   defecto; un cambio de la preferencia en Ajustes no se reaplica
@@ -594,9 +619,13 @@
   Panel lateral solo a pantalla completa: la flechita del borde
   izquierdo (visible con el OSD) abre `PlayerSidebarView`
   deslizándose hacia la derecha con transición; canal →
-  canales con flechas ◀ ▶ de grupo arriba (defecto «Todos»,
+  canales con flechas ◀ ▶ de grupo arriba (abre en el grupo
+  desde el que se abrió lo que suena y posicionado en su fila,
+  con carga de ventana hacia arriba y hacia abajo desde ahí;
   variantes como en Canales), película → grupos y películas
-  igual, episodio → solo temporadas y episodios de esa serie;
+  igual, episodio → solo temporadas y episodios de esa serie,
+  nada más, posicionado en el episodio que suena (decisión de
+  David del 2027-01-01);
   ventana de objetos visibles (40 y siguientes al scroll, pauta
   70), películas de la A a la Z como en Cine
   (`QueryMoviesWindow`, orden por título), spinner overlay si

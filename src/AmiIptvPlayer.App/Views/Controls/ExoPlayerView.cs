@@ -168,7 +168,7 @@ public sealed class ExoPlayerView : View
     // vista mientras está activa.
     public event EventHandler<ExoPlayerPositionChangedEventArgs>? PositionChanged;
 
-    // Pistas de audio/subtítulos del stream para la rueda del OSD.
+    // Pistas de audio/subtítulos del stream para las listas del OSD.
     public event EventHandler<ExoPlayerTracksChangedEventArgs>? TracksChanged;
 
     // El VOD terminó (pauta 51): siguiente capítulo automático si

@@ -133,12 +133,12 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         }
     }
 
-    // Pista de audio elegida en la rueda del OSD: override exacto
+    // Pista de audio elegida en la lista del OSD: override exacto
     // de grupo+pista, así vale aunque haya dos pistas en el mismo
     // idioma.
     public void SelectAudioTrack(string trackId) => SelectTrack(trackId, C.TrackTypeAudio);
 
-    // Subtítulos elegidos en la rueda: «off» desactiva el tipo de
+    // Subtítulos elegidos en la lista: «off» desactiva el tipo de
     // texto entero; otra opción pone su override y lo reactiva.
     public void SelectSubtitleTrack(string trackId)
     {
@@ -243,7 +243,7 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     // TrackSelectionParameters: audio preferido y subtítulos
     // preferidos o tipo de texto desactivado. Se aplica al cargar
     // cada fuente, limpiando los overrides manuales de la
-    // anterior: cambiar idioma o subtítulos en la rueda vale
+    // anterior: cambiar idioma o subtítulos en la lista vale
     // solo para esa reproducción y la siguiente coge los valores
     // por defecto (decisión de David en la revisión de la PR #7).
     private void ApplyTrackPreferences(bool clearManualOverrides)
@@ -294,7 +294,7 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         _ = view;
         // La preferencia de Ajustes cambió: con una fuente ya
         // cargada no se reaplica, porque desharía la elección
-        // manual de la rueda (o cambiaría lo que se ve en pausa);
+        // manual de la lista (o cambiaría lo que se ve en pausa);
         // vale para la siguiente película o canal, al cargar su
         // fuente. Sin fuente cargada se deja puesta para esa
         // primera carga.
@@ -664,7 +664,7 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
         RaiseTracks();
     }
 
-    // Pistas para la rueda del OSD (pauta 51): audio y texto del
+    // Pistas para las listas del OSD (pauta 51): audio y texto del
     // stream con etiqueta en español y cuál está seleccionada.
     // Groups es la ImmutableList sin genéricos de Guava: por
     // índice con TryJavaCast, como el log de códec (pauta 54).
@@ -740,7 +740,7 @@ internal sealed class ExoPlayerViewHandler : ViewHandler<ExoPlayerView, PlayerVi
     }
 
     // Dos pistas con la misma etiqueta se numeran para poder
-    // distinguirlas en la rueda.
+    // distinguirlas en la lista.
     private static List<PlayerTrackOption> DeduplicateLabels(List<PlayerTrackOption> tracks)
     {
         var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);

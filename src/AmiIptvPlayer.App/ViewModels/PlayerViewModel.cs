@@ -30,6 +30,7 @@ public sealed partial class PlayerViewModel : ObservableObject
     private readonly ILogService _logService;
     private readonly INotificationService _notificationService;
     private readonly IAppSettingsStore? _appSettingsStore;
+    private readonly IPlayerSettingsStore? _playerSettingsStore;
     private readonly TimeProvider _timeProvider;
 
     // Temporizador del borrado automático del error y secuencia del
@@ -61,7 +62,7 @@ public sealed partial class PlayerViewModel : ObservableObject
     // segunda ya está reproduciendo.
     private bool _navigatingToPlayer;
 
-    public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null, ILogService? logService = null, INotificationService? notificationService = null, IAppSettingsStore? appSettingsStore = null)
+    public PlayerViewModel(IPlaybackCoordinator playbackCoordinator, ILogger<PlayerViewModel> logger, TimeProvider? timeProvider = null, ILogService? logService = null, INotificationService? notificationService = null, IAppSettingsStore? appSettingsStore = null, IPlayerSettingsStore? playerSettingsStore = null)
     {
         ArgumentNullException.ThrowIfNull(playbackCoordinator);
         ArgumentNullException.ThrowIfNull(logger);
@@ -70,6 +71,7 @@ public sealed partial class PlayerViewModel : ObservableObject
         _logService = logService ?? NullLogService.Instance;
         _notificationService = notificationService ?? NullNotificationService.Instance;
         _appSettingsStore = appSettingsStore;
+        _playerSettingsStore = playerSettingsStore;
         _timeProvider = timeProvider ?? TimeProvider.System;
         Osd = new PlayerOsdViewModel(_timeProvider);
         Osd.PlayPauseRequested += (_, _) => ToggleFullscreenPlayPause();
@@ -116,6 +118,19 @@ public sealed partial class PlayerViewModel : ObservableObject
             await _appSettingsStore.GetPreferredAudioLanguageAsync(cancellationToken));
         PreferredSubtitleLanguage = TrackLanguages.NormalizeSubtitleCode(
             await _appSettingsStore.GetPreferredSubtitleLanguageAsync(cancellationToken));
+    }
+
+    // Doble toque en el vídeo a pantalla completa (decisión de David del
+    // 2027-01-01): lado derecho avanza y lado izquierdo
+    // retrocede el intervalo de Ajustes (10 s por defecto).
+    // El intervalo se lee en cada doble toque para que un
+    // cambio en Ajustes valga sin reiniciar.
+    public async Task DoubleTapSeekAsync(bool forward, CancellationToken cancellationToken = default)
+    {
+        int seconds = _playerSettingsStore is null
+            ? IPlayerSettingsStore.DefaultSeekIntervalSeconds
+            : await _playerSettingsStore.GetSeekIntervalSecondsAsync(cancellationToken);
+        Osd.SeekBy(TimeSpan.FromSeconds(forward ? seconds : -seconds));
     }
 
     // Play/pausa del OSD a pantalla completa (pauta 51): pausa

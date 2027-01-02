@@ -23,7 +23,7 @@ public sealed partial class MoviesAllViewModel : ObservableObject
     // Refiltro asíncrono (pauta 59): secuencia, tarea pendiente y
     // contador del spinner; solo aplica el último cambio.
     private int _filterSequence;
-    private Task _pendingFilterTask = Task.CompletedTask;
+    private readonly List<Task> _pendingFilterTasks = [];
     private int _busyCount;
     private bool _suppressGroupRefilter;
     private bool _navigatingToDetail;
@@ -168,19 +168,29 @@ public sealed partial class MoviesAllViewModel : ObservableObject
         int sequence = ++_filterSequence;
         BeginBusy();
         Task task = ApplyMovieFilterCoreAsync(sequence, snapshot);
-        _pendingFilterTask = task;
+        _pendingFilterTasks.Add(task);
         return task;
     }
 
+    // Espera a TODOS los refiltros lanzados, no solo al último:
+    // los descartados por secuencia también cuentan en el
+    // contador del spinner hasta que terminan, y esperar solo
+    // el último dejaba IsBusy a true al comprobar (flake del
+    // CI #20, reproducido en local).
     public async Task WhenMovieFilterAppliedAsync()
     {
-        Task pending;
-        do
+        while (true)
         {
-            pending = _pendingFilterTask;
-            await pending;
+            Task[] pending = [.. _pendingFilterTasks.Where(task => !task.IsCompleted)];
+            if (pending.Length == 0)
+            {
+                break;
+            }
+
+            await Task.WhenAll(pending);
         }
-        while (!ReferenceEquals(pending, _pendingFilterTask));
+
+        _pendingFilterTasks.RemoveAll(task => task.IsCompleted);
     }
 
     private async Task ApplyMovieFilterCoreAsync(int sequence, MovieFilterSnapshot snapshot)

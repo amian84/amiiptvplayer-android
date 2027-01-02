@@ -24,6 +24,8 @@
     <Compile Include="..\..\src\AmiIptvPlayer.App\Services\PlaybackCoordinator.cs" Link="Linked\Services\PlaybackCoordinator.cs" />
     <Compile Include="..\..\src\AmiIptvPlayer.App\Services\PlaybackTarget.cs" Link="Linked\Services\PlaybackTarget.cs" />
     <Compile Include="..\..\src\AmiIptvPlayer.App\Services\BackNavigationPolicy.cs" Link="Linked\Services\BackNavigationPolicy.cs" />
+    <Compile Include="..\..\src\AmiIptvPlayer.App\Services\IPlayerSettingsStore.cs" Link="Linked\Services\IPlayerSettingsStore.cs" />
+    <Compile Include="..\..\src\AmiIptvPlayer.App\Views\Controls\VideoTapHandler.cs" Link="Linked\Views\VideoTapHandler.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="AmiIptv.Core" />

@@ -31,7 +31,7 @@
             <TapGestureRecognizer Tapped="OnInlineVideoTapped" />
           </BoxView.GestureRecognizers>
         </BoxView>
-        <controls:PlayerOsdView x:Name="InlineOsdView" BindingContext="{Binding Osd}" />
+        <controls:PlayerOsdView x:Name="InlineOsdView" IsCompact="True" BindingContext="{Binding Osd}" />
         <Label Text="Canal no seleccionado"
                IsVisible="{Binding HasNoInlineChannel}"
                TextColor="White"
